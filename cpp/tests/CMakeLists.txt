@@ -3,21 +3,33 @@
 # Copyright (C) 2020ff NanoVNA-Saver Authors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-qt_add_executable(test_golden_loader
-    test_golden_loader.cpp
-)
-target_link_libraries(test_golden_loader
-    PRIVATE
-        nanovna_core
-        Qt6::Test
-)
-target_compile_definitions(test_golden_loader
-    PRIVATE
-        NANOVNA_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
-)
-nanovna_set_warnings(test_golden_loader)
+function(nanovna_add_test target)
+    qt_add_executable(${target} ${ARGN})
+    target_link_libraries(${target}
+        PRIVATE
+            nanovna_core
+            Qt6::Test
+    )
+    target_include_directories(${target}
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    target_compile_definitions(${target}
+        PRIVATE
+            NANOVNA_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
+            NANOVNA_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/../tests/data"
+    )
+    nanovna_set_warnings(${target})
+    add_test(NAME ${target} COMMAND ${target})
+    set_tests_properties(${target} PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+endfunction()
 
-add_test(NAME test_golden_loader COMMAND test_golden_loader)
-set_tests_properties(test_golden_loader PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-)
+nanovna_add_test(test_golden_loader test_golden_loader.cpp)
+nanovna_add_test(test_rftools test_rftools.cpp)
+nanovna_add_test(test_sitools test_sitools.cpp)
+nanovna_add_test(test_touchstone test_touchstone.cpp)
+nanovna_add_test(test_calibration test_calibration.cpp)
+nanovna_add_test(test_tdr test_tdr.cpp)
+nanovna_add_test(test_analysis test_analysis.cpp)

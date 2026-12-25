@@ -23,7 +23,7 @@ namespace nanovna {
 
 QString coreVersion()
 {
-    return QStringLiteral("0.0.0-phase0");
+    return QStringLiteral("0.1.0-phase1");
 }
 
 QString coreLicense()

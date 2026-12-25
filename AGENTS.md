@@ -28,7 +28,7 @@ Authors (2020ff). New C++ work in this fork is likewise GPL-3.0-or-later.
 | Build | CMake 3.21+, Ninja preferred |
 | UI / platform | Qt 6.12+ (`Widgets`, `SerialPort`, `CanvasPainter`, `Test`) |
 | Chart engine | `QCanvasPainterWidget` (GPU / QRhi), not QPainter charts |
-| FFT | PocketFFT (header-only) for TDR, matching NumPy IFFT behaviour |
+| FFT | PocketFFT (header-only, vendored under `cpp/third_party/pocketfft/`, BSD-3-Clause) for TDR, matching NumPy IFFT behaviour |
 | License | GPL-3.0-or-later |
 | Layout | `nanovna_core` (headless) + `nanovna_ui` + `nanovna-saver-cpp` |
 
@@ -72,7 +72,9 @@ Straight port first: match the Python reference, then polish.
 - Port `RFTools`, `SITools` / `Formatting`, Touchstone 1.1 RI/MA/DB
 - 1-port SOL and 2-port SOLT calibration (`Calibration.py`)
 - TDR windowing + PocketFFT IFFT, distance axis, step response
+- Headless analysis helpers from `AnalyticTools.py`
 - All of the above checked against `cpp/tests/golden/`
+- `nanovna_core` stays headless and links only `Qt6::Core`
 
 ### Phase 2 — Hardware layer and async sweep
 

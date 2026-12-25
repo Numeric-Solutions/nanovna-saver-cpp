@@ -21,14 +21,34 @@ cpp/
   src/                 C++ sources (core, ui, main)
   tests/               QtTest binaries
   tests/golden/        Python-generated JSON reference vectors
+  third_party/pocketfft/  vendored PocketFFT (BSD-3-Clause)
   tools/               generate_golden.py and helpers
 ```
 
 Libraries:
 
-- `nanovna_core` — headless math, calibration, Touchstone, serial logic
+- `nanovna_core` — headless math, SI formatting, Touchstone, SOL/SOLT
+  calibration, TDR, and analysis (`Qt6::Core` only)
 - `nanovna_ui` — Qt Widgets + Canvas Painter UI
 - `nanovna-saver-cpp` — application executable
+
+### Phase 1 core modules
+
+| Module | Files | Python reference |
+| --- | --- | --- |
+| RF math | `src/core/RFTools.*` | `RFTools.py` |
+| SI parse/format | `src/core/SITools.*`, `Formatting.*` | `SITools.py`, `Formatting.py` |
+| Touchstone | `src/core/Touchstone.*` | `Touchstone.py` |
+| Calibration | `src/core/Calibration.*` | `Calibration.py` |
+| TDR | `src/core/TDR.*` | `Windows/TDR.py` math |
+| Analysis | `src/core/Analysis.*` | `AnalyticTools.py` |
+
+TDR uses the vendored header-only PocketFFT library from
+[mreineck/pocketfft](https://github.com/mreineck/pocketfft) (`cpp` branch),
+licensed BSD-3-Clause. See `third_party/pocketfft/LICENSE.md`. PocketFFT is
+GPL-3.0-compatible. Cable-length peak picking follows the Python reference:
+`np.argmax` on the complex IFFT (real part, then imaginary part), not
+`argmax(|td|)`.
 
 ## Requirements
 
@@ -88,6 +108,20 @@ python3 -m venv /tmp/nanovna-golden-venv
 Do not commit virtualenvs. The QtTest target `test_golden_loader` parses
 the committed JSON and checks the schema so `ctest` exercises the files
 on every CI run.
+
+Phase 1 adds module tests that compare C++ results with those golden
+vectors:
+
+- `test_rftools` ↔ `rftools_golden.json`
+- `test_sitools` ↔ `sitools_golden.json`
+- `test_touchstone` ↔ `touchstone_golden.json`
+- `test_calibration` ↔ `calibration_golden.json`
+- `test_tdr` ↔ `tdr_golden.json`
+- `test_analysis` ↔ `analysis_golden.json`
+
+Typical numeric tolerances are `1e-12` absolute / relative for RF,
+Touchstone, and calibration, and about `1e-8` to `1e-10` for TDR FFT
+and window coefficients. Formatting comparisons are exact strings.
 
 ## License
 
