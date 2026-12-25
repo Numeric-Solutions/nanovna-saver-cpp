@@ -33,3 +33,30 @@ nanovna_add_test(test_touchstone test_touchstone.cpp)
 nanovna_add_test(test_calibration test_calibration.cpp)
 nanovna_add_test(test_tdr test_tdr.cpp)
 nanovna_add_test(test_analysis test_analysis.cpp)
+
+function(nanovna_add_hardware_test target)
+    qt_add_executable(${target} ${ARGN})
+    target_link_libraries(${target}
+        PRIVATE
+            nanovna_hardware
+            Qt6::Test
+    )
+    target_include_directories(${target}
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    target_compile_definitions(${target}
+        PRIVATE
+            NANOVNA_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/../tests/data"
+    )
+    nanovna_set_warnings(${target})
+    add_test(NAME ${target} COMMAND ${target})
+    set_tests_properties(${target} PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 30
+    )
+endfunction()
+
+nanovna_add_hardware_test(test_vna_v1 test_vna_v1.cpp)
+nanovna_add_hardware_test(test_vna_v2 test_vna_v2.cpp)
+nanovna_add_hardware_test(test_sweep_worker test_sweep_worker.cpp)
