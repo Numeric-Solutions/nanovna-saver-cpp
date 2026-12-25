@@ -1,0 +1,243 @@
+{
+  "cases": [
+    {
+      "format_frequency": "0.00000Hz",
+      "format_frequency_short": "0.000Hz",
+      "formatted": "0.00000Hz",
+      "formatted_short": "0.000Hz",
+      "formatted_space": "0.00000 Hz",
+      "formatted_sweep": "0Hz",
+      "id": "format_0",
+      "kind": "format",
+      "unit": "Hz",
+      "value": 0
+    },
+    {
+      "format_frequency": "1.00000Hz",
+      "format_frequency_short": "1.000Hz",
+      "formatted": "1.00000Hz",
+      "formatted_short": "1.000Hz",
+      "formatted_space": "1.00000 Hz",
+      "formatted_sweep": "1Hz",
+      "id": "format_1",
+      "kind": "format",
+      "unit": "Hz",
+      "value": 1
+    },
+    {
+      "format_frequency": "12.5000Hz",
+      "format_frequency_short": "12.50Hz",
+      "formatted": "12.5000Hz",
+      "formatted_short": "12.50Hz",
+      "formatted_space": "12.5000 Hz",
+      "formatted_sweep": "12.5Hz",
+      "id": "format_12.5",
+      "kind": "format",
+      "unit": "Hz",
+      "value": 12.5
+    },
+    {
+      "format_frequency": "999.000Hz",
+      "format_frequency_short": "999.0Hz",
+      "formatted": "999.000Hz",
+      "formatted_short": "999.0Hz",
+      "formatted_space": "999.000 Hz",
+      "formatted_sweep": "999Hz",
+      "id": "format_999",
+      "kind": "format",
+      "unit": "Hz",
+      "value": 999
+    },
+    {
+      "format_frequency": "1.00000kHz",
+      "format_frequency_short": "1.000kHz",
+      "formatted": "1.00000kHz",
+      "formatted_short": "1.000kHz",
+      "formatted_space": "1.00000 kHz",
+      "formatted_sweep": "1kHz",
+      "id": "format_1000",
+      "kind": "format",
+      "unit": "Hz",
+      "value": 1000
+    },
+    {
+      "format_frequency": "145.500MHz",
+      "format_frequency_short": "145.5MHz",
+      "formatted": "145.500MHz",
+      "formatted_short": "145.5MHz",
+      "formatted_space": "145.500 MHz",
+      "formatted_sweep": "145.5MHz",
+      "id": "format_145500000",
+      "kind": "format",
+      "unit": "Hz",
+      "value": 145500000
+    },
+    {
+      "format_frequency": "1.25000GHz",
+      "format_frequency_short": "1.250GHz",
+      "formatted": "1.25000GHz",
+      "formatted_short": "1.250GHz",
+      "formatted_space": "1.25000 GHz",
+      "formatted_sweep": "1.25GHz",
+      "id": "format_1250000000",
+      "kind": "format",
+      "unit": "Hz",
+      "value": 1250000000
+    },
+    {
+      "format_frequency": "6.30000GHz",
+      "format_frequency_short": "6.300GHz",
+      "formatted": "6.30000GHz",
+      "formatted_short": "6.300GHz",
+      "formatted_space": "6.30000 GHz",
+      "formatted_sweep": "6.3GHz",
+      "id": "format_6300000000.0",
+      "kind": "format",
+      "unit": "Hz",
+      "value": 6300000000.0
+    },
+    {
+      "format_frequency": "1.20000nHz",
+      "format_frequency_short": "1.200nHz",
+      "formatted": "1.20000nHz",
+      "formatted_short": "1.200nHz",
+      "formatted_space": "1.20000 nHz",
+      "formatted_sweep": "1.2nHz",
+      "id": "format_1.2e-09",
+      "kind": "format",
+      "unit": "Hz",
+      "value": 1.2e-09
+    },
+    {
+      "format_frequency": "4.70000pHz",
+      "format_frequency_short": "4.700pHz",
+      "formatted": "4.70000pHz",
+      "formatted_short": "4.700pHz",
+      "formatted_space": "4.70000 pHz",
+      "formatted_sweep": "4.7pHz",
+      "id": "format_4.7e-12",
+      "kind": "format",
+      "unit": "Hz",
+      "value": 4.7e-12
+    },
+    {
+      "format_frequency": "-33.2000Hz",
+      "format_frequency_short": "-33.20Hz",
+      "formatted": "-33.2000Hz",
+      "formatted_short": "-33.20Hz",
+      "formatted_space": "-33.2000 Hz",
+      "formatted_sweep": "-33.2Hz",
+      "id": "format_-33.2",
+      "kind": "format",
+      "unit": "Hz",
+      "value": -33.2
+    },
+    {
+      "format_frequency": "1.00000fHz",
+      "format_frequency_short": "1.000fHz",
+      "formatted": "1.00000fHz",
+      "formatted_short": "1.000fHz",
+      "formatted_space": "1.00000 fHz",
+      "formatted_sweep": "1fHz",
+      "id": "format_1e-15",
+      "kind": "format",
+      "unit": "Hz",
+      "value": 1e-15
+    },
+    {
+      "formatted": "145.500MHz",
+      "id": "parse_145500000",
+      "input": "145500000",
+      "kind": "parse",
+      "parse_frequency": 145500000,
+      "parse_value": 145500000.0,
+      "parsed": 145500000.0
+    },
+    {
+      "formatted": "145.500MHz",
+      "id": "parse_145.5M",
+      "input": "145.5M",
+      "kind": "parse",
+      "parse_frequency": 145500000,
+      "parse_value": 145500000.0,
+      "parsed": 145500000.0
+    },
+    {
+      "formatted": "145.500MHz",
+      "id": "parse_145.5 MHz",
+      "input": "145.5 MHz",
+      "kind": "parse",
+      "parse_frequency": 145500000,
+      "parse_value": 145500000.0,
+      "parsed": 145500000.0
+    },
+    {
+      "formatted": "1.25000GHz",
+      "id": "parse_1.25GHz",
+      "input": "1.25GHz",
+      "kind": "parse",
+      "parse_frequency": 1250000000,
+      "parse_value": 1250000000.0,
+      "parsed": 1250000000.0
+    },
+    {
+      "formatted": "433.920MHz",
+      "id": "parse_433.920MHz",
+      "input": "433.920MHz",
+      "kind": "parse",
+      "parse_frequency": 433920000,
+      "parse_value": 433920000.0,
+      "parsed": 433920000.0
+    },
+    {
+      "formatted": "50.0000kHz",
+      "id": "parse_50k",
+      "input": "50k",
+      "kind": "parse",
+      "parse_frequency": 50000,
+      "parse_value": 50000.0,
+      "parsed": 50000.0
+    },
+    {
+      "formatted": "50.0000kHz",
+      "id": "parse_50 kHz",
+      "input": "50 kHz",
+      "kind": "parse",
+      "parse_frequency": 50000,
+      "parse_value": 50000.0,
+      "parsed": 50000.0
+    },
+    {
+      "formatted": "7.10000MHz",
+      "id": "parse_7.1e6",
+      "input": "7.1e6",
+      "kind": "parse",
+      "parse_frequency": 7100000,
+      "parse_value": 7100000.0,
+      "parsed": 7100000.0
+    },
+    {
+      "formatted": "6.50000MHz",
+      "id": "parse_6.5e6",
+      "input": "6.5e6",
+      "kind": "parse",
+      "parse_frequency": 6500000,
+      "parse_value": 6500000.0,
+      "parsed": 6500000.0
+    },
+    {
+      "formatted": "14.2000MHz",
+      "id": "parse_14.2 MHz",
+      "input": "  14.2 MHz ",
+      "kind": "parse",
+      "parse_frequency": 14200000,
+      "parse_value": 14200000.0,
+      "parsed": 14200000.0
+    }
+  ],
+  "generator": "cpp/tools/generate_golden.py",
+  "license": "GPL-3.0-or-later",
+  "module": "SITools",
+  "schema_version": 1,
+  "source": "src/NanoVNASaver (untouched Python reference)"
+}
