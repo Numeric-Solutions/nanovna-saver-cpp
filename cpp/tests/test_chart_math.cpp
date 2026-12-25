@@ -65,7 +65,14 @@ private slots:
     void swrTransforms();
     void phaseTransforms();
     void groupDelayTransforms();
+    void groupDelayConstantDelayAcrossWraps();
     void tdrTransforms();
+    void tdrOpenIsNotZeroOhm();
+    void flatTraceMinimumSpan();
+    void narrowFrequencyTicks();
+    void unitToggleResetsZoomedViewport();
+    void fractionalWheelZoom();
+    void frequencyAxisZoomLimits();
 };
 
 void TestChartMath::themePalettes()
@@ -275,11 +282,31 @@ void TestChartMath::groupDelayTransforms()
     QVERIFY(std::abs(ns[3].y - sec[3].y * 1e9) < 1e-6);
 }
 
+void TestChartMath::groupDelayConstantDelayAcrossWraps()
+{
+    constexpr double kDelayS = 10.0e-9;
+    std::vector<nanovna::Datapoint> data;
+    for (int i = 0; i < 81; ++i) {
+        const auto freq = 50'000'000LL + 10'000'000LL * static_cast<std::int64_t>(i);
+        const double phase = -2.0 * std::numbers::pi * static_cast<double>(freq) * kDelayS;
+        data.push_back({freq, std::cos(phase), std::sin(phase)});
+    }
+    const auto delay = nanovna::groupDelaySeries(data, true, nanovna::GroupDelayUnit::Nanoseconds);
+    QCOMPARE(delay.size(), data.size());
+    for (const nanovna::ChartPoint &point : delay) {
+        QVERIFY2(std::abs(point.y - 10.0) < 0.05,
+                 qPrintable(QStringLiteral("group delay spike %1 ns at %2 Hz")
+                                .arg(point.y)
+                                .arg(point.x)));
+    }
+}
+
 void TestChartMath::tdrTransforms()
 {
     auto data = sampleSweep();
     const nanovna::TdrResult tdr = nanovna::computeTdrLowpass(
-        data, 0.66, nanovna::TdrWindow::Kaiser6, 256, nanovna::TdrFormat::MagZLowpass);
+        data, 0.66, nanovna::TdrWindow::Kaiser6, nanovna::tdrFftPoints(data.size()),
+        nanovna::TdrFormat::MagZLowpass);
     const auto meters =
         nanovna::tdrSeries(tdr, nanovna::TdrXUnit::Meters, nanovna::TdrYUnit::ImpedanceOhm);
     const auto feet =
@@ -290,6 +317,106 @@ void TestChartMath::tdrTransforms()
     QVERIFY(std::abs(feet[10].x - meters[10].x * nanovna::kFeetPerMeter) < 1e-9);
     QVERIFY(nanos[10].x >= 0.0);
     QVERIFY(std::isfinite(meters[10].y));
+    QCOMPARE(tdr.fft_points, 4096);
+    bool impulse_differs_from_step = false;
+    for (std::size_t i = 0; i < nanos.size() && i < tdr.step_response_raw.size(); ++i) {
+        if (std::abs(nanos[i].y - tdr.step_response_raw[i].real()) > 1e-6) {
+            impulse_differs_from_step = true;
+            break;
+        }
+    }
+    QVERIFY(impulse_differs_from_step);
+}
+
+void TestChartMath::tdrOpenIsNotZeroOhm()
+{
+    std::vector<nanovna::Datapoint> open;
+    for (int i = 0; i < 11; ++i) {
+        open.push_back({1'000'000LL * static_cast<std::int64_t>(i + 1), 1.0, 0.0});
+    }
+    const nanovna::TdrResult tdr = nanovna::computeTdrLowpass(
+        open, 0.66, nanovna::TdrWindow::Kaiser6, nanovna::tdrFftPoints(open.size()),
+        nanovna::TdrFormat::MagZLowpass);
+    const auto ohms =
+        nanovna::tdrSeries(tdr, nanovna::TdrXUnit::Meters, nanovna::TdrYUnit::ImpedanceOhm);
+    QVERIFY(!ohms.empty());
+    bool saw_open = false;
+    for (const nanovna::ChartPoint &point : ohms) {
+        if (!std::isfinite(point.y) || std::abs(point.y) > 1.0e3) {
+            saw_open = true;
+        }
+        QVERIFY2(!(std::isfinite(point.y) && std::abs(point.y) < 1e-9),
+                 "open TDR impedance was collapsed to 0 ohm");
+    }
+    QVERIFY(saw_open);
+}
+
+void TestChartMath::flatTraceMinimumSpan()
+{
+    std::vector<nanovna::ChartPoint> flat;
+    for (int i = 0; i < 5; ++i) {
+        flat.push_back({1.0e6 * static_cast<double>(i + 1), -10.0, 1'000'000LL * (i + 1)});
+    }
+    const nanovna::DataBounds bounds = nanovna::seriesBounds(flat, 0.05, 1.0);
+    QVERIFY(bounds.ySpan() >= 1.0);
+    QVERIFY(bounds.y_min < -10.0);
+    QVERIFY(bounds.y_max > -10.0);
+}
+
+void TestChartMath::narrowFrequencyTicks()
+{
+    const auto ticks = nanovna::generateNiceTicks(6.300e9, 6.301e9, 5, nanovna::TickKind::FrequencyHz);
+    QVERIFY(ticks.size() >= 2);
+    for (std::size_t i = 1; i < ticks.size(); ++i) {
+        QVERIFY2(ticks[i].label != ticks[i - 1].label,
+                 qPrintable(QStringLiteral("repeated frequency label %1").arg(ticks[i].label)));
+    }
+}
+
+void TestChartMath::unitToggleResetsZoomedViewport()
+{
+    nanovna::ChartViewport viewport;
+    viewport.setPlotRect({0.0, 0.0, 100.0, 100.0});
+    viewport.setHomeBounds({1.0e6, 10.0e6, -20.0, 0.0});
+    viewport.reset();
+    viewport.zoomAroundCursor(50.0, 50.0, 0.5);
+    QVERIFY(!viewport.autoRangeY());
+    QVERIFY(viewport.ySpan() < 20.0);
+
+    const std::vector<nanovna::ChartPoint> linear{
+        {1.0e6, 0.2, 1'000'000},
+        {10.0e6, 0.4, 10'000'000},
+    };
+    const nanovna::DataBounds next = nanovna::seriesBounds(linear, 0.05, 0.05);
+    viewport.resetForUnitChange();
+    viewport.setHomeBounds(next);
+    viewport.reset();
+    QVERIFY(0.3 >= viewport.yMin() && 0.3 <= viewport.yMax());
+}
+
+void TestChartMath::fractionalWheelZoom()
+{
+    const double full = nanovna::wheelZoomFactor(120.0);
+    const double half = nanovna::wheelZoomFactor(60.0);
+    const double out = nanovna::wheelZoomFactor(-120.0);
+    QVERIFY(std::abs(full - 0.9) < 1e-12);
+    QVERIFY(half > full);
+    QVERIFY(half < 1.0);
+    QVERIFY(out > 1.0);
+    QVERIFY(std::abs(nanovna::wheelZoomFactor(0.0) - 1.0) < 1e-12);
+}
+
+void TestChartMath::frequencyAxisZoomLimits()
+{
+    nanovna::ChartViewport viewport;
+    viewport.setFrequencyAxisLimits(true);
+    viewport.setPlotRect({0.0, 0.0, 100.0, 100.0});
+    viewport.setHomeBounds({1.0e6, 2.0e6, -10.0, 0.0});
+    viewport.reset();
+    viewport.panPixels(200.0, 0.0);
+    QVERIFY(viewport.xMin() >= 0.0);
+    viewport.zoomAroundCursor(50.0, 50.0, 1e-9);
+    QVERIFY(viewport.xSpan() >= 1.0);
 }
 
 QTEST_GUILESS_MAIN(TestChartMath)

@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
-#include <string>
+#include <system_error>
 
 namespace nanovna {
 namespace {
@@ -72,6 +72,9 @@ QString formatLinearTick(double value, double step)
     char buf[128];
     const auto result =
         std::to_chars(buf, buf + sizeof(buf), value, std::chars_format::fixed, decimals);
+    if (result.ec != std::errc{}) {
+        return QString::number(value, 'g', 12);
+    }
     QString text = QString::fromLatin1(buf, static_cast<int>(result.ptr - buf));
     if (text.contains(QLatin1Char('.'))) {
         while (text.endsWith(QLatin1Char('0'))) {
@@ -84,9 +87,53 @@ QString formatLinearTick(double value, double step)
     return text;
 }
 
-QString formatFrequencyTick(double freq_hz)
+QString formatFrequencyTick(double freq_hz, double step_hz)
 {
-    return formatFrequencyChart(freq_hz);
+    if (!std::isfinite(freq_hz)) {
+        return {};
+    }
+    if (!(step_hz > 0.0) || !std::isfinite(step_hz)) {
+        return formatFrequencyChart2(freq_hz);
+    }
+
+    const double magnitude = std::max(std::abs(freq_hz), step_hz);
+    double scale = 1.0;
+    QString suffix;
+    if (magnitude >= 1.0e9) {
+        scale = 1.0e9;
+        suffix = QStringLiteral("G");
+    } else if (magnitude >= 1.0e6) {
+        scale = 1.0e6;
+        suffix = QStringLiteral("M");
+    } else if (magnitude >= 1.0e3) {
+        scale = 1.0e3;
+        suffix = QStringLiteral("k");
+    }
+
+    const double scaled = freq_hz / scale;
+    const double step_scaled = step_hz / scale;
+    int decimals = 0;
+    if (step_scaled > 0.0 && step_scaled < 1.0) {
+        decimals = static_cast<int>(std::ceil(-std::log10(step_scaled) - 1e-12));
+    }
+    decimals = std::clamp(decimals, 0, 6);
+
+    char buf[128];
+    const auto result =
+        std::to_chars(buf, buf + sizeof(buf), scaled, std::chars_format::fixed, decimals);
+    if (result.ec != std::errc{}) {
+        return formatFrequencyChart2(freq_hz);
+    }
+    QString text = QString::fromLatin1(buf, static_cast<int>(result.ptr - buf));
+    if (text.contains(QLatin1Char('.'))) {
+        while (text.endsWith(QLatin1Char('0'))) {
+            text.chop(1);
+        }
+        if (text.endsWith(QLatin1Char('.'))) {
+            text.chop(1);
+        }
+    }
+    return text + suffix;
 }
 
 std::vector<AxisTick> generateNiceTicks(double min_value, double max_value, int target_count,
@@ -103,7 +150,7 @@ std::vector<AxisTick> generateNiceTicks(double min_value, double max_value, int 
     if (span < kMinPositiveSpan) {
         AxisTick tick;
         tick.value = min_value;
-        tick.label = kind == TickKind::FrequencyHz ? formatFrequencyTick(min_value)
+        tick.label = kind == TickKind::FrequencyHz ? formatFrequencyTick(min_value, span)
                                                    : formatLinearTick(min_value, 1.0);
         ticks.push_back(tick);
         return ticks;
@@ -124,18 +171,18 @@ std::vector<AxisTick> generateNiceTicks(double min_value, double max_value, int 
         }
         AxisTick tick;
         tick.value = value;
-        tick.label = kind == TickKind::FrequencyHz ? formatFrequencyTick(value)
+        tick.label = kind == TickKind::FrequencyHz ? formatFrequencyTick(value, step)
                                                    : formatLinearTick(value, step);
         ticks.push_back(tick);
     }
     if (ticks.empty()) {
         AxisTick lo;
         lo.value = min_value;
-        lo.label = kind == TickKind::FrequencyHz ? formatFrequencyTick(min_value)
+        lo.label = kind == TickKind::FrequencyHz ? formatFrequencyTick(min_value, step)
                                                  : formatLinearTick(min_value, step);
         AxisTick hi;
         hi.value = max_value;
-        hi.label = kind == TickKind::FrequencyHz ? formatFrequencyTick(max_value)
+        hi.label = kind == TickKind::FrequencyHz ? formatFrequencyTick(max_value, step)
                                                  : formatLinearTick(max_value, step);
         ticks.push_back(lo);
         ticks.push_back(hi);

@@ -25,6 +25,7 @@ function(nanovna_set_warnings target)
     else()
         target_compile_options(${target} PRIVATE
             -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
+            -ffp-contract=off
         )
     endif()
 endfunction()
@@ -168,10 +169,6 @@ target_link_libraries(nanovna_ui
         Qt6::Widgets
         Qt6::CanvasPainter
         Qt6::SerialPort
-)
-target_compile_definitions(nanovna_ui
-    PRIVATE
-        NANOVNA_SAMPLE_S2P="${CMAKE_CURRENT_SOURCE_DIR}/../tests/data/valid.s2p"
 )
 target_compile_features(nanovna_ui PUBLIC cxx_std_20)
 nanovna_set_warnings(nanovna_ui)

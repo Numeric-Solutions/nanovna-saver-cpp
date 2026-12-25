@@ -32,6 +32,7 @@
 
 class QAction;
 class QCanvasPainter;
+class QContextMenuEvent;
 class QMenu;
 class QMouseEvent;
 class QWheelEvent;
@@ -50,7 +51,6 @@ public:
 
     void setLiveData(std::vector<Datapoint> sweep);
     void setReferenceData(std::vector<Datapoint> sweep);
-    void setSecondaryLiveData(std::vector<Datapoint> sweep);
     [[nodiscard]] const std::vector<Datapoint> &liveData() const noexcept { return live_; }
     [[nodiscard]] const std::vector<Datapoint> &referenceData() const noexcept { return reference_; }
 
@@ -73,6 +73,7 @@ protected:
     void wheelEvent(QWheelEvent *event) override;
     void leaveEvent(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
 
     virtual void rebuildSeries();
     virtual void updateLayout();
@@ -90,13 +91,13 @@ protected:
     void drawPolyline(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
                       const QColor &color, double width) const;
     void requestRepaint();
+    void refreshHover();
 
     ChartTheme theme_ = ChartTheme::dark();
     ChartViewport viewport_;
     MarkerModel markers_;
     std::vector<Datapoint> live_;
     std::vector<Datapoint> reference_;
-    std::vector<Datapoint> live_secondary_;
     std::vector<ChartPoint> live_series_;
     std::vector<ChartPoint> reference_series_;
     HoverHit hover_{};

@@ -22,6 +22,7 @@
 #include "core/TDR.hpp"
 #include "ui/charts/ChartTypes.hpp"
 
+#include <cstddef>
 #include <vector>
 
 namespace nanovna {
@@ -38,7 +39,9 @@ inline constexpr double kSwrDisplayClamp = 25.0;
                                                        bool reflective, GroupDelayUnit unit);
 [[nodiscard]] std::vector<ChartPoint> tdrSeries(const TdrResult &tdr, TdrXUnit x_unit,
                                                 TdrYUnit y_unit);
-[[nodiscard]] DataBounds seriesBounds(const std::vector<ChartPoint> &series, double pad_fraction = 0.05);
+[[nodiscard]] DataBounds seriesBounds(const std::vector<ChartPoint> &series, double pad_fraction = 0.05,
+                                      double min_y_span = 0.0);
+[[nodiscard]] int tdrFftPoints(std::size_t sweep_size, int requested_points = 4096);
 [[nodiscard]] double groupDelayScale(GroupDelayUnit unit);
 [[nodiscard]] double tdrXFromMeters(double length_m, double velocity_factor, TdrXUnit unit);
 

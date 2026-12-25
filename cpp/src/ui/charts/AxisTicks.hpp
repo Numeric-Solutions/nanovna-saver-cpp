@@ -33,7 +33,7 @@ struct AxisTick {
 
 [[nodiscard]] double nice125Step(double raw_step);
 [[nodiscard]] QString formatLinearTick(double value, double step);
-[[nodiscard]] QString formatFrequencyTick(double freq_hz);
+[[nodiscard]] QString formatFrequencyTick(double freq_hz, double step_hz = 0.0);
 [[nodiscard]] std::vector<AxisTick> generateNiceTicks(double min_value, double max_value,
                                                       int target_count,
                                                       TickKind kind = TickKind::Linear);

@@ -187,8 +187,10 @@ combos, unit toggles, and Reset zoom are on the toolbar.
 
 Phase 3 CTest suites (headless, no GPU widget):
 
-- `test_chart_math` — viewport, ticks, hover, markers, series transforms
-- `test_smith_geometry` — Smith circles, clipping, Γ↔pixel, hit testing
+- `test_chart_math` — viewport, ticks, hover, markers, series transforms,
+  unwrapped group delay, TDR open impedance, unit-toggle reset, and wheel zoom
+- `test_smith_geometry` — Smith circles, clipping, negative `x`/`b` arcs,
+  Γ↔pixel, hit testing
 
 ## License
 

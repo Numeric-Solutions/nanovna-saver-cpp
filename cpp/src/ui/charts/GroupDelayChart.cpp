@@ -53,6 +53,7 @@ void GroupDelayChart::setUnit(GroupDelayUnit unit)
         setYAxisTitle(QStringLiteral("ps"));
         break;
     }
+    resetRangeForUnitChange();
     rebuildSeries();
     requestRepaint();
 }

@@ -130,7 +130,9 @@ QString pythonFloatStr(double value)
     if (digits.empty()) {
         const auto conv = std::to_chars(buf, buf + sizeof(buf), value,
                                         std::chars_format::scientific, 16);
-        digits.assign(buf, conv.ptr);
+        if (conv.ec == std::errc{}) {
+            digits.assign(buf, conv.ptr);
+        }
     }
 
     const bool negative = digits[0] == '-';

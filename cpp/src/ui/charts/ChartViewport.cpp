@@ -39,17 +39,6 @@ double clampSpan(double span, double min_span, double max_span)
 }  // namespace
 
 ChartViewport::ChartViewport()
-    : plot_{0.0, 0.0, 1.0, 1.0}
-    , home_{0.0, 1.0, 0.0, 1.0}
-    , bounds_{0.0, 1.0, 0.0, 1.0}
-    , auto_x_(true)
-    , auto_y_(true)
-    , x_scale_(AxisScale::Linear)
-    , y_scale_(AxisScale::Linear)
-    , min_x_span_(1e-12)
-    , min_y_span_(1e-12)
-    , max_x_span_(1e18)
-    , max_y_span_(1e18)
 {
     home_ = sanitizedBounds(home_);
     bounds_ = home_;
@@ -115,6 +104,23 @@ void ChartViewport::setMaxSpan(double max_x_span, double max_y_span)
 {
     max_x_span_ = std::max(max_x_span, min_x_span_);
     max_y_span_ = std::max(max_y_span, min_y_span_);
+}
+
+void ChartViewport::setFrequencyAxisLimits(bool enabled)
+{
+    frequency_axis_limits_ = enabled;
+    if (enabled) {
+        min_x_span_ = std::max(min_x_span_, 1.0);
+    } else if (min_x_span_ <= 1.0) {
+        min_x_span_ = 1e-12;
+    }
+}
+
+void ChartViewport::resetForUnitChange()
+{
+    auto_x_ = true;
+    auto_y_ = true;
+    bounds_ = home_;
 }
 
 double ChartViewport::mapXToUnit(double x) const
@@ -199,10 +205,17 @@ void ChartViewport::applyBounds(DataBounds bounds)
     const double y_span = clampSpan(bounds.ySpan(), min_y, max_y);
     const double x_mid = 0.5 * (bounds.x_min + bounds.x_max);
     const double y_mid = 0.5 * (bounds.y_min + bounds.y_max);
+    // Keep the max edge derived from the min edge so compilers cannot rewrite
+    // x_mid ± 0.5 * span into a contracted FMA with the wrong operands.
     bounds_.x_min = x_mid - 0.5 * x_span;
-    bounds_.x_max = x_mid + 0.5 * x_span;
+    bounds_.x_max = bounds_.x_min + x_span;
     bounds_.y_min = y_mid - 0.5 * y_span;
-    bounds_.y_max = y_mid + 0.5 * y_span;
+    bounds_.y_max = bounds_.y_min + y_span;
+    if (frequency_axis_limits_ && bounds_.x_min < 0.0) {
+        const double span = bounds_.xSpan();
+        bounds_.x_min = 0.0;
+        bounds_.x_max = bounds_.x_min + span;
+    }
 }
 
 void ChartViewport::zoomAroundCursor(double pixel_x, double pixel_y, double factor)
@@ -261,14 +274,13 @@ void ChartViewport::reset()
     bounds_ = home_;
 }
 
-double ChartViewport::libraryXMin() const noexcept
+double wheelZoomFactor(double angle_delta_y, double zoom_base)
 {
-    return bounds_.x_min;
-}
-
-double ChartViewport::libraryXMax() const noexcept
-{
-    return bounds_.x_max;
+    if (!std::isfinite(angle_delta_y) || angle_delta_y == 0.0 || !std::isfinite(zoom_base)
+        || zoom_base <= 0.0) {
+        return 1.0;
+    }
+    return std::pow(zoom_base, angle_delta_y / 120.0);
 }
 
 }  // namespace nanovna

@@ -56,5 +56,6 @@ struct HoverHit {
                                          double ref_impedance = kDefaultRefImpedance);
 [[nodiscard]] QString formatHoverReadout(const HoverHit &hit, const QString &y_unit = {});
 [[nodiscard]] QString formatSmithReadout(const HoverHit &hit);
+[[nodiscard]] QString formatTdrReadout(const HoverHit &hit, TdrXUnit x_unit, const QString &y_unit);
 
 }  // namespace nanovna

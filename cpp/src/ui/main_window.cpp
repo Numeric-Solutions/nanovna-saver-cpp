@@ -109,8 +109,6 @@ void MainWindow::buildUi()
         grid_->addWidget(cell, i / 2, i % 2);
         connect(panes_[static_cast<std::size_t>(i)].kind, &QComboBox::currentIndexChanged, this,
                 [this, i](int index) { replacePaneChart(i, static_cast<ChartKind>(index)); });
-        connect(panes_[static_cast<std::size_t>(i)].chart, &ChartWidget::hoverChanged, hover_label_,
-                &QLabel::setText);
     }
     root->addWidget(grid_host, 1);
     setCentralWidget(central);
@@ -142,12 +140,9 @@ ChartWidget *MainWindow::makeChart(ChartKind kind, QWidget *parent)
 {
     ChartWidget *chart = nullptr;
     switch (kind) {
-    case ChartKind::Smith: {
-        auto *smith = new SmithChart(parent);
-        smith->markers().addMarker(0, QColor(0xff, 0x70, 0x43), QStringLiteral("M1"));
-        chart = smith;
+    case ChartKind::Smith:
+        chart = new SmithChart(parent);
         break;
-    }
     case ChartKind::LogMagS11:
     case ChartKind::LogMagS21:
         chart = new LogMagChart(parent);
@@ -262,18 +257,15 @@ void MainWindow::toggleAllUnits()
 
 QString MainWindow::findSampleTouchstone() const
 {
-#ifdef NANOVNA_SAMPLE_S2P
-    const QString compiled = QString::fromUtf8(NANOVNA_SAMPLE_S2P);
-    if (QFileInfo::exists(compiled)) {
-        return compiled;
-    }
-#endif
     const QStringList candidates = {
+        QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(
+            QStringLiteral("valid.s2p")),
         QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(
             QStringLiteral("../../tests/data/valid.s2p")),
         QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(
             QStringLiteral("../tests/data/valid.s2p")),
         QStringLiteral("tests/data/valid.s2p"),
+        QStringLiteral("cpp/../tests/data/valid.s2p"),
     };
     for (const QString &path : candidates) {
         if (QFileInfo::exists(path)) {

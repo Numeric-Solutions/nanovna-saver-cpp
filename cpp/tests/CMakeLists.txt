@@ -82,4 +82,3 @@ endfunction()
 
 nanovna_add_chart_test(test_chart_math test_chart_math.cpp)
 nanovna_add_chart_test(test_smith_geometry test_smith_geometry.cpp)
-nanovna_add_chart_test(test_viewport_probe test_viewport_probe.cpp)

@@ -27,6 +27,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 
 namespace nanovna {
 namespace {
@@ -50,6 +51,9 @@ QString formatFixed(double value, int decimals, bool always_signed)
     char buf[128];
     const auto result =
         std::to_chars(buf, buf + sizeof(buf), value, std::chars_format::fixed, decimals);
+    if (result.ec != std::errc{}) {
+        return QString::number(value, 'g', 12);
+    }
     QString text = QString::fromLatin1(buf, static_cast<int>(result.ptr - buf));
     if (always_signed && value >= 0.0 && !text.startsWith(QLatin1Char('+'))) {
         text.prepend(QLatin1Char('+'));

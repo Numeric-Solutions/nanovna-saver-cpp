@@ -27,6 +27,7 @@
 #include <QFont>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QStringList>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -55,6 +56,7 @@ void ChartWidget::setLiveData(std::vector<Datapoint> sweep)
 {
     live_ = std::move(sweep);
     rebuildSeries();
+    refreshHover();
     requestRepaint();
 }
 
@@ -62,13 +64,7 @@ void ChartWidget::setReferenceData(std::vector<Datapoint> sweep)
 {
     reference_ = std::move(sweep);
     rebuildSeries();
-    requestRepaint();
-}
-
-void ChartWidget::setSecondaryLiveData(std::vector<Datapoint> sweep)
-{
-    live_secondary_ = std::move(sweep);
-    rebuildSeries();
+    refreshHover();
     requestRepaint();
 }
 
@@ -105,9 +101,6 @@ void ChartWidget::rebuildSeries()
 
 void ChartWidget::updateLayout()
 {
-    const double dpr = devicePixelRatioF();
-    const double scale = dpr > 0.0 ? 1.0 : 1.0;
-    (void)scale;
     PlotRect plot;
     plot.x = left_margin_;
     plot.y = top_margin_;
@@ -228,7 +221,20 @@ void ChartWidget::drawReadoutPill(QCanvasPainter *painter) const
     const double pad_y = 5.0;
     double x = hover_pos_.x() + 12.0;
     double y = hover_pos_.y() - text_box.height() - 12.0;
-    const double w = text_box.width() + pad_x * 2.0;
+    QString text = hover_.text;
+    const double max_text_w = std::max(32.0, static_cast<double>(width()) - 24.0);
+    if (text_box.width() > max_text_w) {
+        const int mid = std::max(1, static_cast<int>(text.size() / 2));
+        const qsizetype split_at = text.lastIndexOf(QLatin1Char(' '), mid);
+        const qsizetype split = split_at < 0 ? static_cast<qsizetype>(mid) : split_at;
+        text.replace(split, 1, QLatin1Char('\n'));
+        text_box = painter->textBoundingBox(text, 0.0, 0.0);
+        if (text_box.width() < 8.0) {
+            text_box.setWidth(max_text_w);
+            text_box.setHeight(32.0);
+        }
+    }
+    const double w = std::min(text_box.width() + pad_x * 2.0, static_cast<double>(width()) - 8.0);
     const double h = text_box.height() + pad_y * 2.0;
     if (x + w > static_cast<double>(width()) - 4.0) {
         x = hover_pos_.x() - w - 12.0;
@@ -250,7 +256,15 @@ void ChartWidget::drawReadoutPill(QCanvasPainter *painter) const
     painter->roundRect(x, y, w, h, 6.0);
     painter->fill();
     painter->setFillStyle(theme_.readout_text);
-    painter->fillText(hover_.text, x + pad_x, y + h * 0.5);
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    if (lines.size() <= 1) {
+        painter->fillText(text, x + pad_x, y + h * 0.5);
+    } else {
+        const double line_h = h / static_cast<double>(lines.size());
+        for (int i = 0; i < lines.size(); ++i) {
+            painter->fillText(lines[i], x + pad_x, y + line_h * (static_cast<double>(i) + 0.5));
+        }
+    }
 }
 
 void ChartWidget::drawMarkersCartesian(QCanvasPainter *painter,
@@ -324,10 +338,22 @@ void ChartWidget::requestRepaint()
     update();
 }
 
+void ChartWidget::refreshHover()
+{
+    if (!hover_active_) {
+        return;
+    }
+    hover_ = hitTest(hover_pos_.x(), hover_pos_.y());
+    emit hoverChanged(hover_.text);
+}
+
 void ChartWidget::mouseMoveEvent(QMouseEvent *event)
 {
     const QPointF pos = event->position();
     hover_pos_ = pos;
+    if (panning_ && !(event->buttons() & Qt::LeftButton)) {
+        panning_ = false;
+    }
     if (panning_) {
         applyPan(pos.x() - drag_last_.x(), pos.y() - drag_last_.y());
         drag_last_ = pos;
@@ -350,13 +376,6 @@ void ChartWidget::mouseMoveEvent(QMouseEvent *event)
 
 void ChartWidget::mousePressEvent(QMouseEvent *event)
 {
-    if (event->button() == Qt::RightButton) {
-        QMenu menu(this);
-        populateContextMenu(&menu);
-        menu.exec(event->globalPosition().toPoint());
-        event->accept();
-        return;
-    }
     if (event->button() == Qt::LeftButton) {
         if (event->modifiers().testFlag(Qt::ControlModifier)) {
             boxing_ = true;
@@ -404,7 +423,7 @@ void ChartWidget::wheelEvent(QWheelEvent *event)
         event->ignore();
         return;
     }
-    const double factor = delta > 0.0 ? 0.9 : 1.1;
+    const double factor = wheelZoomFactor(delta);
     applyZoomAround(event->position().x(), event->position().y(), factor);
     requestRepaint();
     event->accept();
@@ -422,6 +441,14 @@ void ChartWidget::resizeEvent(QResizeEvent *event)
 {
     QCanvasPainterWidget::resizeEvent(event);
     updateLayout();
+}
+
+void ChartWidget::contextMenuEvent(QContextMenuEvent *event)
+{
+    QMenu menu(this);
+    populateContextMenu(&menu);
+    menu.exec(event->globalPos());
+    event->accept();
 }
 
 }  // namespace nanovna

@@ -35,6 +35,8 @@ public:
     void setAxisScale(AxisScale x_scale, AxisScale y_scale);
     void setMinSpan(double min_x_span, double min_y_span);
     void setMaxSpan(double max_x_span, double max_y_span);
+    void setFrequencyAxisLimits(bool enabled);
+    void resetForUnitChange();
 
     [[nodiscard]] PlotRect plotRect() const noexcept { return plot_; }
     [[nodiscard]] DataBounds dataBounds() const noexcept { return bounds_; }
@@ -58,8 +60,6 @@ public:
     void panPixels(double delta_x, double delta_y);
     void zoomToBox(double pixel_x1, double pixel_y1, double pixel_x2, double pixel_y2);
     void reset();
-    [[nodiscard]] double libraryXMin() const noexcept;
-    [[nodiscard]] double libraryXMax() const noexcept;
 
 private:
     void applyBounds(DataBounds bounds);
@@ -79,6 +79,9 @@ private:
     double min_y_span_ = 1e-12;
     double max_x_span_ = 1e18;
     double max_y_span_ = 1e18;
+    bool frequency_axis_limits_ = false;
 };
+
+[[nodiscard]] double wheelZoomFactor(double angle_delta_y, double zoom_base = 0.9);
 
 }  // namespace nanovna

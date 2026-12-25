@@ -34,6 +34,7 @@ public:
     void setXUnit(TdrXUnit unit);
     void setYUnit(TdrYUnit unit);
     void setVelocityFactor(double velocity_factor);
+    void setFftPoints(int fft_points);
     void toggleUnits() override;
     [[nodiscard]] QString chartTitle() const override;
 
@@ -41,11 +42,17 @@ protected:
     void rebuildSeries() override;
     void populateContextMenu(QMenu *menu) override;
     HoverHit hitTest(double pixel_x, double pixel_y) const override;
+    [[nodiscard]] double minimumYSpan() const override;
+    [[nodiscard]] bool drawsFrequencyMarkers() const override;
 
 private:
+    void recomputeTdr();
+    void refreshSeriesFromCache();
+
     TdrXUnit x_unit_ = TdrXUnit::Meters;
     TdrYUnit y_unit_ = TdrYUnit::ImpedanceOhm;
     double velocity_factor_ = 0.66;
+    int fft_points_ = 4096;
     TdrResult tdr_{};
     TdrResult tdr_reference_{};
 };

@@ -28,7 +28,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 
 namespace nanovna {
 
@@ -166,24 +165,13 @@ void SmithChart::strokeGammaArc(QCanvasPainter *painter, const SmithArc &arc) co
         return;
     }
     constexpr int kSteps = 48;
+    const std::vector<Complex> samples = sampleSmithArc(arc, kSteps);
+    if (samples.empty()) {
+        return;
+    }
     painter->beginPath();
-    for (int i = 0; i <= kSteps; ++i) {
-        const double t = static_cast<double>(i) / static_cast<double>(kSteps);
-        const Complex gamma = arc.start_gamma + t * (arc.end_gamma - arc.start_gamma);
-        const double mag = std::abs(gamma);
-        Complex clipped = gamma;
-        if (mag > 1.0) {
-            clipped /= mag;
-        }
-        // Sample the circle itself rather than the chord so the arc stays circular.
-        double angle = arc.start_rad + t * (arc.end_rad - arc.start_rad);
-        if (arc.end_rad < arc.start_rad) {
-            angle = arc.start_rad + t * (arc.end_rad + 2.0 * std::numbers::pi - arc.start_rad);
-        }
-        const Complex on_circle{arc.circle.cx + arc.circle.radius * std::cos(angle),
-                                arc.circle.cy + arc.circle.radius * std::sin(angle)};
-        const Complex use = std::abs(on_circle) <= 1.02 ? on_circle : clipped;
-        const PixelPoint pixel = gammaToPixel(use, view_);
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        const PixelPoint pixel = gammaToPixel(samples[i], view_);
         if (i == 0) {
             painter->moveTo(pixel.x, pixel.y);
         } else {

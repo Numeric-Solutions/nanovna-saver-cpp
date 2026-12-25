@@ -19,6 +19,8 @@
 
 #include "ui/charts/ChartData.hpp"
 
+#include "core/RFTools.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -103,14 +105,35 @@ std::vector<ChartPoint> groupDelaySeries(const std::vector<Datapoint> &data, boo
     std::vector<ChartPoint> series;
     series.reserve(data.size());
     const double scale = groupDelayScale(unit);
-    for (std::size_t i = 0; i < data.size(); ++i) {
-        ChartPoint sample;
-        sample.x = static_cast<double>(data[i].freq_hz);
-        sample.freq_hz = data[i].freq_hz;
-        double delay_s = groupDelay(data, static_cast<int>(i));
+    if (data.size() <= 1) {
+        for (const Datapoint &point : data) {
+            ChartPoint sample;
+            sample.x = static_cast<double>(point.freq_hz);
+            sample.freq_hz = point.freq_hz;
+            sample.y = 0.0;
+            series.push_back(sample);
+        }
+        return series;
+    }
+    const std::vector<double> unwrapped = unwrapPhaseRad(data);
+    const int last = static_cast<int>(data.size()) - 1;
+    for (int i = 0; i <= last; ++i) {
+        const int idx0 = i == 0 ? 0 : i - 1;
+        const int idx1 = i == last ? last : i + 1;
+        const double delta_phase =
+            unwrapped[static_cast<std::size_t>(idx1)] - unwrapped[static_cast<std::size_t>(idx0)];
+        const double delta_freq = static_cast<double>(data[static_cast<std::size_t>(idx1)].freq_hz
+                                                      - data[static_cast<std::size_t>(idx0)].freq_hz);
+        double delay_s = 0.0;
+        if (delta_freq != 0.0) {
+            delay_s = -delta_phase / (2.0 * std::numbers::pi) / delta_freq;
+        }
         if (!reflective) {
             delay_s *= 0.5;
         }
+        ChartPoint sample;
+        sample.x = static_cast<double>(data[static_cast<std::size_t>(i)].freq_hz);
+        sample.freq_hz = data[static_cast<std::size_t>(i)].freq_hz;
         sample.y = delay_s * scale;
         series.push_back(sample);
     }
@@ -147,23 +170,35 @@ std::vector<ChartPoint> tdrSeries(const TdrResult &tdr, TdrXUnit x_unit, TdrYUni
         sample.x = tdrXFromMeters(length_m, tdr.velocity_factor, x_unit);
         sample.freq_hz = 0;
         if (y_unit == TdrYUnit::ReflectionGamma) {
-            if (i < tdr.step_response_raw.size()) {
-                sample.y = tdr.step_response_raw[i].real();
-            } else if (i < tdr.ifft.size()) {
-                sample.y = tdr.ifft[i].real();
+            if (i < tdr.ifft.size() && tdr.window_correction != 0.0) {
+                sample.y = (tdr.ifft[i] * static_cast<double>(tdr.fft_points) / tdr.window_correction)
+                               .real();
+            } else {
+                sample.y = std::numeric_limits<double>::quiet_NaN();
             }
         } else if (i < tdr.step_response.size()) {
             sample.y = tdr.step_response[i];
-        }
-        if (!std::isfinite(sample.y)) {
-            sample.y = 0.0;
+        } else {
+            sample.y = std::numeric_limits<double>::quiet_NaN();
         }
         series.push_back(sample);
     }
     return series;
 }
 
-DataBounds seriesBounds(const std::vector<ChartPoint> &series, double pad_fraction)
+int tdrFftPoints(std::size_t sweep_size, int requested_points)
+{
+    int fft_points = requested_points >= 16384 ? 16384 : 4096;
+    if (sweep_size >= 2) {
+        const int needed = static_cast<int>(2 * sweep_size - 1);
+        while (fft_points < needed) {
+            fft_points *= 2;
+        }
+    }
+    return fft_points;
+}
+
+DataBounds seriesBounds(const std::vector<ChartPoint> &series, double pad_fraction, double min_y_span)
 {
     DataBounds bounds;
     if (series.empty()) {
@@ -191,6 +226,11 @@ DataBounds seriesBounds(const std::vector<ChartPoint> &series, double pad_fracti
     const double y_pad = std::max(bounds.ySpan() * pad_fraction, 1e-9);
     bounds.y_min -= y_pad;
     bounds.y_max += y_pad;
+    if (min_y_span > 0.0 && bounds.ySpan() < min_y_span) {
+        const double mid = 0.5 * (bounds.y_min + bounds.y_max);
+        bounds.y_min = mid - 0.5 * min_y_span;
+        bounds.y_max = bounds.y_min + min_y_span;
+    }
     return sanitizedBounds(bounds);
 }
 

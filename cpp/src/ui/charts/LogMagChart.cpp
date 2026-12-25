@@ -36,6 +36,7 @@ void LogMagChart::setUnit(LogMagUnit unit)
 {
     unit_ = unit;
     setYAxisTitle(unit_ == LogMagUnit::Decibel ? QStringLiteral("dB") : QStringLiteral("|S|"));
+    resetRangeForUnitChange();
     rebuildSeries();
     requestRepaint();
 }
@@ -55,6 +56,11 @@ void LogMagChart::toggleUnits()
 QString LogMagChart::chartTitle() const
 {
     return unit_ == LogMagUnit::Decibel ? QStringLiteral("LogMag") : QStringLiteral("Magnitude");
+}
+
+double LogMagChart::minimumYSpan() const
+{
+    return unit_ == LogMagUnit::Decibel ? 1.0 : 0.05;
 }
 
 void LogMagChart::rebuildSeries()

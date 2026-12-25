@@ -20,26 +20,21 @@
 #include "ui/charts/TDRChart.hpp"
 
 #include "ui/charts/ChartData.hpp"
+#include "ui/charts/HoverReadout.hpp"
 
 #include <QAction>
 #include <QMenu>
 
 #include <algorithm>
+#include <exception>
 
 namespace nanovna {
-namespace {
-
-TdrFormat formatForY(TdrYUnit unit)
-{
-    return unit == TdrYUnit::ReflectionGamma ? TdrFormat::ReflLowpass : TdrFormat::MagZLowpass;
-}
-
-}  // namespace
 
 TDRChart::TDRChart(QWidget *parent)
     : FrequencyChart(parent)
 {
-    setXAxisTitle(QStringLiteral("Length"));
+    viewport_.setFrequencyAxisLimits(false);
+    setXAxisTitle(QStringLiteral("Length (m)"));
     setYAxisTitle(QStringLiteral("Ω"));
     setTickKindX(TickKind::Linear);
 }
@@ -58,7 +53,8 @@ void TDRChart::setXUnit(TdrXUnit unit)
         setXAxisTitle(QStringLiteral("Time (ns)"));
         break;
     }
-    rebuildSeries();
+    resetRangeForUnitChange();
+    refreshSeriesFromCache();
     requestRepaint();
 }
 
@@ -66,13 +62,21 @@ void TDRChart::setYUnit(TdrYUnit unit)
 {
     y_unit_ = unit;
     setYAxisTitle(y_unit_ == TdrYUnit::ImpedanceOhm ? QStringLiteral("Ω") : QStringLiteral("Γ"));
-    rebuildSeries();
+    resetRangeForUnitChange();
+    refreshSeriesFromCache();
     requestRepaint();
 }
 
 void TDRChart::setVelocityFactor(double velocity_factor)
 {
     velocity_factor_ = velocity_factor;
+    rebuildSeries();
+    requestRepaint();
+}
+
+void TDRChart::setFftPoints(int fft_points)
+{
+    fft_points_ = fft_points >= 16384 ? 16384 : 4096;
     rebuildSeries();
     requestRepaint();
 }
@@ -95,38 +99,48 @@ QString TDRChart::chartTitle() const
     return QStringLiteral("TDR");
 }
 
-void TDRChart::rebuildSeries()
+double TDRChart::minimumYSpan() const
 {
-    live_series_.clear();
-    reference_series_.clear();
+    return y_unit_ == TdrYUnit::ImpedanceOhm ? 1.0 : 0.05;
+}
+
+bool TDRChart::drawsFrequencyMarkers() const
+{
+    return false;
+}
+
+void TDRChart::recomputeTdr()
+{
     tdr_ = {};
     tdr_reference_ = {};
-    const TdrFormat format = formatForY(y_unit_);
     try {
         if (live_.size() >= 2) {
-            int fft_points = 256;
-            const int needed = static_cast<int>(2 * live_.size() - 1);
-            while (fft_points < needed) {
-                fft_points *= 2;
-            }
-            tdr_ = computeTdrLowpass(live_, velocity_factor_, TdrWindow::Kaiser6, fft_points, format);
-            live_series_ = tdrSeries(tdr_, x_unit_, y_unit_);
+            const int fft_points = tdrFftPoints(live_.size(), fft_points_);
+            tdr_ = computeTdrLowpass(live_, velocity_factor_, TdrWindow::Kaiser6, fft_points,
+                                     TdrFormat::MagZLowpass);
         }
         if (reference_.size() >= 2) {
-            int fft_points = 256;
-            const int needed = static_cast<int>(2 * reference_.size() - 1);
-            while (fft_points < needed) {
-                fft_points *= 2;
-            }
+            const int fft_points = tdrFftPoints(reference_.size(), fft_points_);
             tdr_reference_ = computeTdrLowpass(reference_, velocity_factor_, TdrWindow::Kaiser6,
-                                               fft_points, format);
-            reference_series_ = tdrSeries(tdr_reference_, x_unit_, y_unit_);
+                                               fft_points, TdrFormat::MagZLowpass);
         }
     } catch (const std::exception &) {
-        live_series_.clear();
-        reference_series_.clear();
+        tdr_ = {};
+        tdr_reference_ = {};
     }
+}
+
+void TDRChart::refreshSeriesFromCache()
+{
+    live_series_ = tdrSeries(tdr_, x_unit_, y_unit_);
+    reference_series_ = tdrSeries(tdr_reference_, x_unit_, y_unit_);
     autoRangeFromSeries();
+}
+
+void TDRChart::rebuildSeries()
+{
+    recomputeTdr();
+    refreshSeriesFromCache();
 }
 
 void TDRChart::populateContextMenu(QMenu *menu)
@@ -146,12 +160,11 @@ void TDRChart::populateContextMenu(QMenu *menu)
 
 HoverHit TDRChart::hitTest(double pixel_x, double pixel_y) const
 {
-    HoverHit hit = FrequencyChart::hitTest(pixel_x, pixel_y);
-    if (hit.valid && hit.index >= 0 && static_cast<std::size_t>(hit.index) < live_.size()) {
-        hit.freq_hz = live_.front().freq_hz;
-    }
+    (void)pixel_y;
+    HoverHit hit = nearestFrequencyPoint(live_series_, {}, viewport_, pixel_x);
     if (hit.valid) {
-        hit.text = formatHoverReadout(hit, y_axis_title_);
+        hit.freq_hz = 0;
+        hit.text = formatTdrReadout(hit, x_unit_, y_axis_title_);
     }
     return hit;
 }

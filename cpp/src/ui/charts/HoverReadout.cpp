@@ -20,6 +20,7 @@
 #include "ui/charts/HoverReadout.hpp"
 
 #include "core/Formatting.hpp"
+#include "ui/charts/AxisTicks.hpp"
 
 #include <cmath>
 #include <limits>
@@ -133,6 +134,36 @@ QString formatHoverReadout(const HoverHit &hit, const QString &y_unit)
     QString text = formatFrequencySpace(static_cast<double>(hit.freq_hz));
     text += QStringLiteral("  ");
     text += formatYAxis(hit.y, y_unit);
+    return text;
+}
+
+QString formatTdrReadout(const HoverHit &hit, TdrXUnit x_unit, const QString &y_unit)
+{
+    if (!hit.valid) {
+        return {};
+    }
+    QString text = formatLinearTick(hit.x, 0.001);
+    switch (x_unit) {
+    case TdrXUnit::Meters:
+        text += QStringLiteral(" m");
+        break;
+    case TdrXUnit::Feet:
+        text += QStringLiteral(" ft");
+        break;
+    case TdrXUnit::Nanoseconds:
+        text += QStringLiteral(" ns");
+        break;
+    }
+    text += QStringLiteral("  ");
+    if (std::isfinite(hit.y)) {
+        text += formatYAxis(hit.y, y_unit);
+    } else {
+        text += QStringLiteral("—");
+        if (!y_unit.isEmpty()) {
+            text += QLatin1Char(' ');
+            text += y_unit;
+        }
+    }
     return text;
 }
 

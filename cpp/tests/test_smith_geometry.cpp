@@ -22,6 +22,7 @@
 
 #include <QtTest>
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -37,6 +38,8 @@ private slots:
     void gammaPixelRoundTrip();
     void zoomedPan();
     void nearestHit();
+    void negativeReactanceArc();
+    void negativeSusceptanceArc();
 };
 
 void TestSmithGeometry::resistanceCircles()
@@ -147,6 +150,45 @@ void TestSmithGeometry::nearestHit()
     QCOMPARE(hit.freq_hz, 2000000);
     QVERIFY(hit.vswr > 1.0);
     QVERIFY(!hit.text.isEmpty());
+}
+
+namespace {
+
+void verifyArcFollowsCircle(const nanovna::SmithArc &arc)
+{
+    QVERIFY(arc.valid);
+    QVERIFY(arc.circle.valid);
+    const auto samples = nanovna::sampleSmithArc(arc, 48);
+    QCOMPARE(samples.size(), std::size_t{49});
+    const nanovna::Complex chord_mid =
+        0.5 * (arc.start_gamma + arc.end_gamma);
+    double max_circle_error = 0.0;
+    double max_unit_mag = 0.0;
+    for (const nanovna::Complex &gamma : samples) {
+        const double radius = std::hypot(gamma.real() - arc.circle.cx, gamma.imag() - arc.circle.cy);
+        max_circle_error = std::max(max_circle_error, std::abs(radius - arc.circle.radius));
+        max_unit_mag = std::max(max_unit_mag, std::abs(gamma));
+    }
+    QVERIFY(max_circle_error < 1e-9);
+    QVERIFY(max_unit_mag < 1.02);
+    const nanovna::Complex mid = samples[samples.size() / 2];
+    const double chord_error =
+        std::hypot(mid.real() - chord_mid.real(), mid.imag() - chord_mid.imag());
+    QVERIFY2(chord_error > 0.02, "negative arc collapsed to the chord");
+}
+
+}  // namespace
+
+void TestSmithGeometry::negativeReactanceArc()
+{
+    verifyArcFollowsCircle(nanovna::clipReactanceArcToUnitCircle(-1.0));
+    verifyArcFollowsCircle(nanovna::clipReactanceArcToUnitCircle(-0.5));
+}
+
+void TestSmithGeometry::negativeSusceptanceArc()
+{
+    verifyArcFollowsCircle(nanovna::clipSusceptanceArcToUnitCircle(-1.0));
+    verifyArcFollowsCircle(nanovna::clipSusceptanceArcToUnitCircle(-2.0));
 }
 
 QTEST_GUILESS_MAIN(TestSmithGeometry)

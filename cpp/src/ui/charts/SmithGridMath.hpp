@@ -57,6 +57,8 @@ struct SmithView {
 [[nodiscard]] SmithCircle susceptanceCircle(double b);
 [[nodiscard]] SmithArc clipReactanceArcToUnitCircle(double x);
 [[nodiscard]] SmithArc clipSusceptanceArcToUnitCircle(double b);
+[[nodiscard]] double shortestSignedAngle(double start_rad, double end_rad);
+[[nodiscard]] std::vector<Complex> sampleSmithArc(const SmithArc &arc, int steps);
 [[nodiscard]] std::vector<double> defaultResistanceGrid();
 [[nodiscard]] std::vector<double> defaultReactanceGrid();
 

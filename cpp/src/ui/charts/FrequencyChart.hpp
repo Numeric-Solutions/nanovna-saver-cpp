@@ -37,6 +37,7 @@ public:
     void setXAxisTitle(QString title);
     void setHorizontalReferences(std::vector<double> values);
     void setTickKindX(TickKind kind);
+    void resetRangeForUnitChange();
 
 protected:
     void updateLayout() override;
@@ -49,6 +50,8 @@ protected:
     void drawAxisTitles(QCanvasPainter *painter) const;
     void drawReferenceLines(QCanvasPainter *painter) const;
     void autoRangeFromSeries();
+    [[nodiscard]] virtual double minimumYSpan() const;
+    [[nodiscard]] virtual bool drawsFrequencyMarkers() const;
 
     QString y_axis_title_;
     QString x_axis_title_ = QStringLiteral("Frequency");

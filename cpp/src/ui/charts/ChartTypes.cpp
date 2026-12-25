@@ -73,12 +73,12 @@ DataBounds sanitizedBounds(DataBounds bounds)
     if (bounds.xSpan() < kMinPositiveSpan) {
         const double mid = 0.5 * (bounds.x_min + bounds.x_max);
         bounds.x_min = mid - 0.5;
-        bounds.x_max = mid + 0.5;
+        bounds.x_max = bounds.x_min + 1.0;
     }
     if (bounds.ySpan() < kMinPositiveSpan) {
         const double mid = 0.5 * (bounds.y_min + bounds.y_max);
         bounds.y_min = mid - 0.5;
-        bounds.y_max = mid + 0.5;
+        bounds.y_max = bounds.y_min + 1.0;
     }
     return bounds;
 }

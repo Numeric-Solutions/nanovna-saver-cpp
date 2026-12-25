@@ -35,6 +35,7 @@ PhaseChart::PhaseChart(QWidget *parent)
 void PhaseChart::setUnwrap(bool unwrap)
 {
     unwrap_ = unwrap;
+    resetRangeForUnitChange();
     rebuildSeries();
     requestRepaint();
 }
@@ -43,6 +44,7 @@ void PhaseChart::setUnit(PhaseUnit unit)
 {
     unit_ = unit;
     setYAxisTitle(unit_ == PhaseUnit::Degrees ? QStringLiteral("deg") : QStringLiteral("rad"));
+    resetRangeForUnitChange();
     rebuildSeries();
     requestRepaint();
 }

@@ -35,6 +35,8 @@ namespace nanovna {
 FrequencyChart::FrequencyChart(QWidget *parent)
     : ChartWidget(parent)
 {
+    viewport_.setFrequencyAxisLimits(true);
+    top_margin_ = 42.0;
 }
 
 void FrequencyChart::setYAxisTitle(QString title)
@@ -67,6 +69,21 @@ void FrequencyChart::rebuildSeries()
     autoRangeFromSeries();
 }
 
+double FrequencyChart::minimumYSpan() const
+{
+    return 0.0;
+}
+
+bool FrequencyChart::drawsFrequencyMarkers() const
+{
+    return true;
+}
+
+void FrequencyChart::resetRangeForUnitChange()
+{
+    viewport_.resetForUnitChange();
+}
+
 void FrequencyChart::autoRangeFromSeries()
 {
     std::vector<ChartPoint> combined = live_series_;
@@ -74,7 +91,7 @@ void FrequencyChart::autoRangeFromSeries()
     if (combined.empty()) {
         return;
     }
-    DataBounds bounds = seriesBounds(combined);
+    DataBounds bounds = seriesBounds(combined, 0.05, minimumYSpan());
     if (viewport_.autoRangeX() || viewport_.autoRangeY()) {
         DataBounds home = viewport_.homeBounds();
         if (viewport_.autoRangeX()) {
@@ -119,7 +136,9 @@ void FrequencyChart::paintChart(QCanvasPainter *painter)
     drawPolyline(painter, live_series_, theme_.live_trace, 2.0);
     painter->restore();
     painter->resetClipping();
-    drawMarkersCartesian(painter, live_series_);
+    if (drawsFrequencyMarkers()) {
+        drawMarkersCartesian(painter, live_series_);
+    }
     if (boxing_) {
         painter->setStrokeStyle(theme_.zoom_box);
         painter->setLineWidth(1.0);
@@ -199,7 +218,7 @@ void FrequencyChart::drawAxisTitles(QCanvasPainter *painter) const
     if (!y_axis_title_.isEmpty()) {
         painter->setTextAlign(QCanvasPainter::TextAlign::Left);
         painter->setTextBaseline(QCanvasPainter::TextBaseline::Bottom);
-        painter->fillText(y_axis_title_, 8.0, viewport_.plotRect().y - 4.0);
+        painter->fillText(y_axis_title_, 8.0, 20.0);
     }
 }
 

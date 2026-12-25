@@ -133,6 +133,40 @@ SmithArc clipSusceptanceArcToUnitCircle(double b)
     return clipCircleToUnit(susceptanceCircle(b), Complex{-1.0, 0.0}, susceptanceIntersection(b));
 }
 
+double shortestSignedAngle(double start_rad, double end_rad)
+{
+    double delta = end_rad - start_rad;
+    while (delta > std::numbers::pi) {
+        delta -= 2.0 * std::numbers::pi;
+    }
+    while (delta < -std::numbers::pi) {
+        delta += 2.0 * std::numbers::pi;
+    }
+    return delta;
+}
+
+std::vector<Complex> sampleSmithArc(const SmithArc &arc, int steps)
+{
+    std::vector<Complex> samples;
+    if (!arc.valid || steps < 1) {
+        return samples;
+    }
+    if (!arc.circle.valid) {
+        samples.push_back(arc.start_gamma);
+        samples.push_back(arc.end_gamma);
+        return samples;
+    }
+    const double delta = shortestSignedAngle(arc.start_rad, arc.end_rad);
+    samples.reserve(static_cast<std::size_t>(steps) + 1);
+    for (int i = 0; i <= steps; ++i) {
+        const double t = static_cast<double>(i) / static_cast<double>(steps);
+        const double angle = arc.start_rad + t * delta;
+        samples.push_back(Complex{arc.circle.cx + arc.circle.radius * std::cos(angle),
+                                  arc.circle.cy + arc.circle.radius * std::sin(angle)});
+    }
+    return samples;
+}
+
 std::vector<double> defaultResistanceGrid()
 {
     return {0.0, 0.2, 0.5, 1.0, 2.0, 3.0, 5.0};
