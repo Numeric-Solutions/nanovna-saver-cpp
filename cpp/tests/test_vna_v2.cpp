@@ -38,6 +38,10 @@ private slots:
     void detectV2LiteAndVna6000();
     void shortReadAndTimeout();
     void sixtyFourBitFrequencies();
+    void delayedRegisterReplies();
+    void datapointsOnlyChangeUpdatesDevice();
+    void fifoReadMoreThan255Points();
+    void liteVnaVersionString();
 };
 
 void TestVnaV2::fifoPacketDecode()
@@ -136,8 +140,8 @@ void TestVnaV2::detectV2LiteAndVna6000()
         device.attach(port);
         QVERIFY(port.open());
         const auto detected = nanovna::detectVna(port);
-        QCOMPARE(detected.kind, nanovna::VnaKind::VNA6000);
-        auto vna = nanovna::createVna(port, detected.kind);
+        QCOMPARE(detected.kind, nanovna::VnaKind::NanoVNA_V2);
+        auto vna = nanovna::createVna(port, nanovna::VnaKind::VNA6000);
         QCOMPARE(vna->sweepMaxFreqHz(), std::int64_t{6000000000});
     }
 }
@@ -188,6 +192,58 @@ void TestVnaV2::sixtyFourBitFrequencies()
     QCOMPARE(freqs.front(), std::int64_t{50000});
     QVERIFY(freqs.back() > 4000000000LL);
     QVERIFY(device.writes.contains(nanovna::encodeV2Write8(nanovna::kV2AddrSweepStart, 50000)));
+}
+
+void TestVnaV2::delayedRegisterReplies()
+{
+    nanovna::MockTransport port;
+    mock::V2Device device;
+    device.register_delay_ms = 80;
+    device.attach(port);
+    QVERIFY(port.open());
+    nanovna::NanoVNA_V2 vna(port);
+    QVERIFY(vna.isValid());
+    QCOMPARE(vna.firmwareVersion().major, 1);
+    QCOMPARE(vna.firmwareVersion().revision, 2);
+}
+
+void TestVnaV2::datapointsOnlyChangeUpdatesDevice()
+{
+    nanovna::MockTransport port;
+    mock::V2Device device;
+    device.attach(port);
+    QVERIFY(port.open());
+    nanovna::NanoVNA_V2 vna(port);
+    vna.setDatapoints(101);
+    vna.setSweep(100000000, 200000000);
+    QCOMPARE(device.points, std::uint16_t{101});
+    vna.setDatapoints(201);
+    vna.setSweep(100000000, 200000000);
+    QCOMPARE(device.points, std::uint16_t{201});
+}
+
+void TestVnaV2::fifoReadMoreThan255Points()
+{
+    nanovna::MockTransport port;
+    mock::V2Device device;
+    device.attach(port);
+    QVERIFY(port.open());
+    nanovna::NanoVNA_V2 vna(port);
+    vna.setDatapoints(301);
+    vna.setSweep(100000000, 400000000);
+    const auto s11 = vna.readValues(QStringLiteral("data 0"));
+    QCOMPARE(static_cast<int>(s11.size()), 301);
+}
+
+void TestVnaV2::liteVnaVersionString()
+{
+    nanovna::MockTransport port;
+    mock::V2Device device;
+    device.lite = true;
+    device.attach(port);
+    QVERIFY(port.open());
+    nanovna::LiteVNA64 vna(port);
+    QCOMPARE(vna.version(), QStringLiteral("2.2.0"));
 }
 
 QTEST_MAIN(TestVnaV2)

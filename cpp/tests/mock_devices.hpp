@@ -26,6 +26,7 @@
 #include <QByteArray>
 #include <QString>
 #include <QStringList>
+#include <QThread>
 
 #include <algorithm>
 #include <cmath>
@@ -191,6 +192,8 @@ public:
     bool lite = false;
     bool timeout_next_read = false;
     bool short_fifo = false;
+    int register_delay_ms = 0;
+    int fifo_index = 0;
     std::uint64_t start_hz = 200000000;
     std::uint64_t step_hz = 1000000;
     std::uint16_t points = 101;
@@ -246,6 +249,9 @@ public:
                     timeout_next_read = false;
                     continue;
                 }
+                if (register_delay_ms > 0) {
+                    QThread::msleep(static_cast<unsigned long>(register_delay_ms));
+                }
                 port.queueIncoming(QByteArray(1, static_cast<char>(readReg(addr))));
                 continue;
             }
@@ -269,6 +275,9 @@ public:
                 pending_cmd.remove(0, 3);
                 if (addr == nanovna::kV2AddrAverage) {
                     average = value;
+                }
+                if (addr == nanovna::kV2AddrValuesFifo) {
+                    fifo_index = 0;
                 }
                 continue;
             }
@@ -313,7 +322,9 @@ public:
                 QByteArray fifo;
                 const int emit_count = short_fifo ? std::max(0, count - 1) : count;
                 for (int i = 0; i < emit_count; ++i) {
-                    fifo.append(fifoPacket(1000, 0, 200, -100, 800, 50, static_cast<std::int16_t>(i)));
+                    fifo.append(fifoPacket(1000, 0, 200, -100, 800, 50,
+                                           static_cast<std::int16_t>(fifo_index)));
+                    ++fifo_index;
                 }
                 port.queueIncoming(fifo);
                 continue;

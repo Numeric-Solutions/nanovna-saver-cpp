@@ -31,6 +31,7 @@ public:
     explicit LiteVNA64(ITransport &transport, bool initialize = true);
 
     [[nodiscard]] QString name() const override;
+    [[nodiscard]] QString version() const override;
     [[nodiscard]] std::vector<int> validDatapoints() const override;
     [[nodiscard]] std::int64_t sweepMaxFreqHz() const override;
     [[nodiscard]] std::int64_t sweepMinFreqHz() const override;

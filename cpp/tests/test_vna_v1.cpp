@@ -42,6 +42,8 @@ private slots:
     void detectH4FromInfo();
     void malformedAndTimeoutErrors();
     void pauseResumeCommands();
+    void h4ScanMaskOmitsPlainScan();
+    void detectNanoVnaHAndUnsupported();
 };
 
 void TestVnaV1::localeIndependentParsing()
@@ -172,6 +174,51 @@ void TestVnaV1::pauseResumeCommands()
     port.clearWritten();
     vna.resume();
     QVERIFY(port.written().contains("resume\r"));
+}
+
+void TestVnaV1::h4ScanMaskOmitsPlainScan()
+{
+    nanovna::MockTransport port;
+    mock::V1Device device;
+    device.firmware = QStringLiteral("1.2.0");
+    device.attach(port);
+    QVERIFY(port.open());
+    nanovna::NanoVNA_H4 vna(port);
+    vna.setDatapoints(11);
+    port.clearWritten();
+    vna.setSweep(1000000, 11000000);
+    const auto freqs = vna.readFrequencies();
+    const auto s11 = vna.readValues(QStringLiteral("data 0"));
+    QCOMPARE(static_cast<int>(freqs.size()), 11);
+    QCOMPARE(static_cast<int>(s11.size()), 11);
+    const QByteArray written = port.written();
+    QVERIFY(written.contains("scan 1000000 11000000 11 0b001\r"));
+    QVERIFY(written.contains("scan 1000000 11000000 11 0b110\r"));
+    QVERIFY(!written.contains("scan 1000000 11000000 11\r"));
+}
+
+void TestVnaV1::detectNanoVnaHAndUnsupported()
+{
+    {
+        nanovna::MockTransport port;
+        mock::V1Device device;
+        device.info = QStringLiteral("Board: NanoVNA-H\nNanoVNA-H");
+        device.attach(port);
+        QVERIFY(port.open());
+        const auto detected = nanovna::detectVna(port);
+        QCOMPARE(detected.kind, nanovna::VnaKind::NanoVNA_H);
+        auto vna = nanovna::createVna(port, detected.kind);
+        QCOMPARE(vna->sweepMaxFreqHz(), std::int64_t{1500000000});
+    }
+    {
+        nanovna::MockTransport port;
+        mock::V1Device device;
+        device.info = QStringLiteral("tinySA ultra\ntinySA4");
+        device.attach(port);
+        QVERIFY(port.open());
+        const auto detected = nanovna::detectVna(port);
+        QCOMPARE(detected.kind, nanovna::VnaKind::Unsupported);
+    }
 }
 
 QTEST_MAIN(TestVnaV1)

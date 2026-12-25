@@ -26,7 +26,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numeric>
 
 namespace nanovna {
 namespace {
@@ -60,7 +59,6 @@ std::vector<std::vector<Complex>> truncateAverages(const std::vector<std::vector
         return values;
     }
     const std::size_t npoints = values.front().size();
-    // Match SweepWorker.py: drop the samples farthest from the per-frequency mean.
     std::vector<std::vector<Complex>> per_freq(npoints);
     for (const auto &row : values) {
         for (std::size_t i = 0; i < npoints && i < row.size(); ++i) {
@@ -97,12 +95,21 @@ SweepWorker::SweepWorker(QObject *parent)
 SweepWorker::~SweepWorker()
 {
     requestStop();
+    waitUntilIdle(5000);
 }
 
 void SweepWorker::setVna(VNA *vna)
 {
     QMutexLocker lock(&mutex_);
+    owned_vna_.reset();
     vna_ = vna;
+}
+
+void SweepWorker::setVna(std::shared_ptr<VNA> vna)
+{
+    QMutexLocker lock(&mutex_);
+    owned_vna_ = std::move(vna);
+    vna_ = owned_vna_.get();
 }
 
 void SweepWorker::setSweepSettings(const SweepSettings &settings)
@@ -156,29 +163,68 @@ bool SweepWorker::isRunning() const
     return running_.load();
 }
 
+SweepWorker::State SweepWorker::state() const
+{
+    return state_.load();
+}
+
 void SweepWorker::requestStop()
 {
     stop_.store(true);
     paused_.store(false);
+    const State current = state_.load();
+    if (current == State::Running || current == State::PendingStart) {
+        state_.store(State::Stopping);
+    }
+    QMutexLocker lock(&mutex_);
     pause_cv_.wakeAll();
+    idle_cv_.wakeAll();
 }
 
 void SweepWorker::setFrozen(bool frozen)
 {
     frozen_.store(frozen);
+    if (!frozen && pending_update_.exchange(false)) {
+        emit sweepUpdated();
+    }
 }
 
 void SweepWorker::setPaused(bool paused)
 {
     paused_.store(paused);
     if (!paused) {
+        QMutexLocker lock(&mutex_);
         pause_cv_.wakeAll();
+    }
+}
+
+void SweepWorker::waitUntilIdle(int timeout_ms)
+{
+    QMutexLocker lock(&mutex_);
+    int waited = 0;
+    while (running_.load() && waited < timeout_ms) {
+        idle_cv_.wait(&mutex_, 50);
+        waited += 50;
     }
 }
 
 bool SweepWorker::shouldStop() const
 {
     return stop_.load();
+}
+
+bool SweepWorker::interruptibleSleep(int ms)
+{
+    int remaining = ms;
+    while (remaining > 0) {
+        if (shouldStop()) {
+            return false;
+        }
+        const int slice = remaining > 20 ? 20 : remaining;
+        QThread::msleep(static_cast<unsigned long>(slice));
+        remaining -= slice;
+    }
+    return !shouldStop();
 }
 
 void SweepWorker::waitIfPaused()
@@ -200,14 +246,18 @@ void SweepWorker::emitProgress(double percent)
 
 void SweepWorker::emitUpdated()
 {
-    if (!frozen_.load()) {
-        emit sweepUpdated();
+    if (frozen_.load()) {
+        pending_update_.store(true);
+        return;
     }
+    pending_update_.store(false);
+    emit sweepUpdated();
 }
 
-void SweepWorker::initData()
+void SweepWorker::initData(const SweepSettings &sweep)
 {
-    const auto freqs = sweep_.frequencies();
+    const auto freqs = sweep.frequencies();
+    QMutexLocker lock(&mutex_);
     data11_.assign(freqs.size(), Datapoint{});
     data21_.assign(freqs.size(), Datapoint{});
     raw_data11_.assign(freqs.size(), Datapoint{});
@@ -220,32 +270,51 @@ void SweepWorker::initData()
     }
 }
 
+void SweepWorker::finishRun()
+{
+    running_.store(false);
+    stop_.store(false);
+    state_.store(State::Idle);
+    QMutexLocker lock(&mutex_);
+    idle_cv_.wakeAll();
+}
+
 void SweepWorker::startSweep()
 {
-    stop_.store(false);
+    state_.store(State::PendingStart);
+    if (stop_.load()) {
+        emit sweepFinished();
+        finishRun();
+        return;
+    }
+
     running_.store(true);
+    state_.store(State::Running);
     try {
         VNA *vna = nullptr;
+        std::shared_ptr<VNA> owned;
         SweepSettings sweep;
         {
             QMutexLocker lock(&mutex_);
-            vna = vna_;
+            owned = owned_vna_;
+            vna = owned ? owned.get() : vna_;
             sweep = sweep_.copy();
         }
         if (vna == nullptr || !vna->connected()) {
-            running_.store(false);
             emit errorOccurred(QStringLiteral("Attempted to sweep without a connected VNA"));
             emit sweepFinished();
+            finishRun();
+            return;
+        }
+        if (shouldStop()) {
+            emit sweepFinished();
+            finishRun();
             return;
         }
 
-        {
-            QMutexLocker lock(&mutex_);
-            sweep_ = sweep;
-            initData();
-        }
+        initData(sweep);
         emitProgress(0.0);
-        runLoop();
+        runLoop(*vna, sweep);
 
         if (sweep.segments() > 1 && vna->connected() && !shouldStop()) {
             vna->resetSweep(sweep.startHz(), sweep.endHz());
@@ -257,37 +326,38 @@ void SweepWorker::startSweep()
                                .arg(QString::fromUtf8(ex.what())));
         emit sweepFinished();
     }
-    running_.store(false);
+    finishRun();
 }
 
-void SweepWorker::runLoop()
+void SweepWorker::runLoop(VNA &vna, const SweepSettings &sweep)
 {
     const int averages =
-        sweep_.properties().mode == SweepMode::Average ? sweep_.properties().averages : 1;
+        sweep.properties().mode == SweepMode::Average ? sweep.properties().averages : 1;
     while (true) {
-        for (int i = 0; i < sweep_.segments(); ++i) {
+        for (int i = 0; i < sweep.segments(); ++i) {
             waitIfPaused();
             if (shouldStop()) {
                 return;
             }
-            const auto [start, stop] = sweep_.indexRange(i);
+            const auto [start, stop] = sweep.indexRange(i);
             std::vector<std::int64_t> freq;
             std::vector<Complex> values11;
             std::vector<Complex> values21;
-            readAveragedSegment(start, stop, averages, &freq, &values11, &values21);
+            readAveragedSegment(vna, sweep, start, stop, averages, &freq, &values11, &values21);
             if (freq.empty()) {
                 return;
             }
-            emitProgress(static_cast<double>(i + 1) * 100.0 / static_cast<double>(sweep_.segments()));
-            updateData(freq, values11, values21, i);
+            emitProgress(static_cast<double>(i + 1) * 100.0 / static_cast<double>(sweep.segments()));
+            updateData(sweep, freq, values11, values21, i);
         }
-        if (sweep_.properties().mode != SweepMode::Continuous || shouldStop()) {
+        if (sweep.properties().mode != SweepMode::Continuous || shouldStop()) {
             break;
         }
     }
 }
 
-void SweepWorker::readAveragedSegment(std::int64_t start_hz, std::int64_t stop_hz, int averages,
+void SweepWorker::readAveragedSegment(VNA &vna, const SweepSettings &sweep, std::int64_t start_hz,
+                                      std::int64_t stop_hz, int averages,
                                       std::vector<std::int64_t> *freq,
                                       std::vector<Complex> *values11,
                                       std::vector<Complex> *values21)
@@ -295,13 +365,11 @@ void SweepWorker::readAveragedSegment(std::int64_t start_hz, std::int64_t stop_h
     std::vector<std::vector<Complex>> acc11;
     std::vector<std::vector<Complex>> acc21;
     freq->clear();
+    const auto expected = static_cast<std::size_t>(sweep.points());
 
     for (int i = 0; i < averages; ++i) {
         waitIfPaused();
         if (shouldStop()) {
-            if (averages == 1) {
-                break;
-            }
             freq->clear();
             values11->clear();
             values21->clear();
@@ -312,41 +380,65 @@ void SweepWorker::readAveragedSegment(std::int64_t start_hz, std::int64_t stop_h
         std::vector<Complex> tmp21;
         std::vector<std::int64_t> tmp_freq;
         while (retries > 0 && tmp11.empty()) {
+            if (shouldStop()) {
+                freq->clear();
+                values11->clear();
+                values21->clear();
+                return;
+            }
             if (retries < kRetriesReconnect) {
-                QThread::msleep(20);
+                if (!interruptibleSleep(20)) {
+                    freq->clear();
+                    values11->clear();
+                    values21->clear();
+                    return;
+                }
             }
             --retries;
-            readSegment(start_hz, stop_hz, &tmp_freq, &tmp11, &tmp21);
+            readSegment(vna, sweep, start_hz, stop_hz, &tmp_freq, &tmp11, &tmp21);
+            if (tmp_freq.size() != expected || tmp11.size() != expected || tmp21.size() != expected) {
+                tmp_freq.clear();
+                tmp11.clear();
+                tmp21.clear();
+            }
         }
-        if (tmp11.empty()) {
+        if (tmp11.size() != expected) {
             throw HardwareError(QStringLiteral("Invalid data during sweep"));
         }
         *freq = tmp_freq;
         acc11.push_back(std::move(tmp11));
         acc21.push_back(std::move(tmp21));
         emitProgress(percentage()
-                     + 100.0 / (static_cast<double>(sweep_.segments()) * static_cast<double>(averages)));
+                     + 100.0 / (static_cast<double>(sweep.segments()) * static_cast<double>(averages)));
         emitUpdated();
     }
 
-    if (acc11.empty()) {
+    if (acc11.empty() || acc11.front().size() != expected) {
         throw HardwareError(QStringLiteral("Invalid data during sweep"));
     }
+    for (const auto &pass : acc11) {
+        if (pass.size() != expected) {
+            throw HardwareError(QStringLiteral("short averaging pass rejected"));
+        }
+    }
 
-    const int truncates = sweep_.properties().truncates;
+    const int truncates = sweep.properties().truncates;
     if (truncates > 0 && averages > 1) {
         acc11 = truncateAverages(acc11, truncates);
         acc21 = truncateAverages(acc21, truncates);
     }
 
-    values11->assign(acc11.front().size(), Complex{});
-    values21->assign(acc21.front().size(), Complex{});
-    for (std::size_t p = 0; p < acc11.front().size(); ++p) {
+    values11->assign(expected, Complex{});
+    values21->assign(expected, Complex{});
+    for (std::size_t p = 0; p < expected; ++p) {
         std::vector<Complex> col11;
         std::vector<Complex> col21;
         col11.reserve(acc11.size());
         col21.reserve(acc21.size());
         for (std::size_t r = 0; r < acc11.size(); ++r) {
+            if (p >= acc11[r].size() || p >= acc21[r].size()) {
+                throw HardwareError(QStringLiteral("averaging pass length mismatch"));
+            }
             col11.push_back(acc11[r][p]);
             col21.push_back(acc21[r][p]);
         }
@@ -355,40 +447,34 @@ void SweepWorker::readAveragedSegment(std::int64_t start_hz, std::int64_t stop_h
     }
 }
 
-void SweepWorker::readSegment(std::int64_t start_hz, std::int64_t stop_hz,
-                              std::vector<std::int64_t> *freq, std::vector<Complex> *values11,
-                              std::vector<Complex> *values21)
+void SweepWorker::readSegment(VNA &vna, const SweepSettings &sweep, std::int64_t start_hz,
+                              std::int64_t stop_hz, std::vector<std::int64_t> *freq,
+                              std::vector<Complex> *values11, std::vector<Complex> *values21)
 {
-    VNA *vna = nullptr;
-    {
-        QMutexLocker lock(&mutex_);
-        vna = vna_;
-    }
-    vna->setDatapoints(sweep_.points());
-    vna->setSweep(start_hz, stop_hz);
-    *freq = vna->readFrequencies();
-    *values11 = readData(QStringLiteral("data 0"));
-    *values21 = readData(QStringLiteral("data 1"));
-    if (freq->size() != values11->size() || freq->size() != values21->size()) {
+    vna.setDatapoints(sweep.points());
+    vna.setSweep(start_hz, stop_hz);
+    *freq = vna.readFrequencies();
+    *values11 = readData(vna, QStringLiteral("data 0"));
+    *values21 = readData(vna, QStringLiteral("data 1"));
+    if (freq->size() != values11->size() || freq->size() != values21->size()
+        || freq->size() != static_cast<std::size_t>(sweep.points())) {
         freq->clear();
         values11->clear();
         values21->clear();
     }
 }
 
-std::vector<Complex> SweepWorker::readData(const QString &channel)
+std::vector<Complex> SweepWorker::readData(VNA &vna, const QString &channel)
 {
-    VNA *vna = nullptr;
-    {
-        QMutexLocker lock(&mutex_);
-        vna = vna_;
-    }
     int retries = kRetriesMax;
     while (retries > 0) {
+        if (shouldStop()) {
+            throw HardwareError(QStringLiteral("sweep cancelled while reading %1").arg(channel));
+        }
         --retries;
         try {
-            std::vector<Complex> result = vna->readValues(channel);
-            if (vna->validateInput()) {
+            std::vector<Complex> result = vna.readValues(channel);
+            if (vna.validateInput()) {
                 const bool bad = std::any_of(result.begin(), result.end(), [](const Complex &v) {
                     return std::abs(v) > kValueMax;
                 });
@@ -398,9 +484,14 @@ std::vector<Complex> SweepWorker::readData(const QString &channel)
             }
             return result;
         } catch (const std::exception &) {
-            QThread::msleep(20);
+            if (shouldStop() || retries == 0) {
+                break;
+            }
+            if (!interruptibleSleep(20)) {
+                throw HardwareError(QStringLiteral("sweep cancelled while reading %1").arg(channel));
+            }
             try {
-                vna->reconnect();
+                vna.reconnect();
             } catch (const std::exception &) {
             }
         }
@@ -408,12 +499,12 @@ std::vector<Complex> SweepWorker::readData(const QString &channel)
     throw HardwareError(QStringLiteral("Failed reading %1 %2 times").arg(channel).arg(kRetriesMax));
 }
 
-void SweepWorker::applyCalibration(const std::vector<Datapoint> &raw11,
+void SweepWorker::applyCalibration(const SweepSettings &sweep, const std::vector<Datapoint> &raw11,
                                    const std::vector<Datapoint> &raw21,
                                    std::vector<Datapoint> *out11,
                                    std::vector<Datapoint> *out21) const
 {
-    const auto cal = sweep_.calibration();
+    const auto cal = sweep.calibration();
     *out11 = raw11;
     *out21 = raw21;
     if (cal && cal->is_calculated) {
@@ -430,21 +521,21 @@ void SweepWorker::applyCalibration(const std::vector<Datapoint> &raw11,
             }
         }
     }
-    if (sweep_.offsetDelayS() != 0.0) {
+    if (sweep.offsetDelayS() != 0.0) {
         for (Datapoint &dp : *out11) {
-            dp = correctDelay(dp, sweep_.offsetDelayS(), true);
+            dp = correctDelay(dp, sweep.offsetDelayS(), true);
         }
         for (Datapoint &dp : *out21) {
-            dp = correctDelay(dp, sweep_.offsetDelayS(), false);
+            dp = correctDelay(dp, sweep.offsetDelayS(), false);
         }
     }
 }
 
-void SweepWorker::updateData(const std::vector<std::int64_t> &frequencies,
+void SweepWorker::updateData(const SweepSettings &sweep, const std::vector<std::int64_t> &frequencies,
                              const std::vector<Complex> &values11,
                              const std::vector<Complex> &values21, int index)
 {
-    const int offset = sweep_.points() * index;
+    const int offset = sweep.points() * index;
     std::vector<Datapoint> raw11;
     std::vector<Datapoint> raw21;
     raw11.reserve(frequencies.size());
@@ -455,7 +546,7 @@ void SweepWorker::updateData(const std::vector<std::int64_t> &frequencies,
     }
     std::vector<Datapoint> cal11;
     std::vector<Datapoint> cal21;
-    applyCalibration(raw11, raw21, &cal11, &cal21);
+    applyCalibration(sweep, raw11, raw21, &cal11, &cal21);
 
     {
         QMutexLocker lock(&mutex_);

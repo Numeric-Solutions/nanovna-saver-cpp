@@ -19,6 +19,9 @@
 
 #include "hardware/LiteVNA64.h"
 
+#include <QElapsedTimer>
+#include <QThread>
+
 #include <algorithm>
 #include <cmath>
 
@@ -37,18 +40,27 @@ FirmwareVersion readLiteVersionPair(ITransport &transport, std::uint8_t major_ad
         throw HardwareError(QStringLiteral("LiteVNA version read failed"));
     }
     QByteArray resp;
-    int empty = 0;
-    while (resp.size() < 2) {
-        const QByteArray chunk = transport.read(2 - resp.size());
-        if (chunk.isEmpty()) {
-            ++empty;
-            if (empty > 4) {
+    const int previous = transport.timeout();
+    transport.setTimeout(std::max(previous, 2000));
+    QElapsedTimer timer;
+    timer.start();
+    try {
+        while (resp.size() < 2) {
+            const QByteArray chunk = transport.read(2 - resp.size());
+            if (!chunk.isEmpty()) {
+                resp.append(chunk);
+                continue;
+            }
+            if (timer.elapsed() >= 2000) {
                 throw HardwareError(QStringLiteral("timeout reading LiteVNA version registers"));
             }
-            continue;
+            QThread::msleep(5);
         }
-        resp.append(chunk);
+    } catch (...) {
+        transport.setTimeout(previous);
+        throw;
     }
+    transport.setTimeout(previous);
     // LiteVNA64.py stores major.minor (revision 0), unlike V2's major.0.minor.
     return FirmwareVersion::build(static_cast<unsigned char>(resp.at(0)),
                                   static_cast<unsigned char>(resp.at(1)));
@@ -66,6 +78,7 @@ LiteVNA64::LiteVNA64(ITransport &transport, bool initialize)
     sweep_min_freq_hz_ = 50000;
     if (initialize && connected()) {
         initializeFromDevice();
+        firmware_version_ = readLiteVersionPair(transport_, kV2AddrFwMajor, kV2AddrFwMinor);
         datapoints_ = 201;
         sweep_max_freq_hz_ = 6300000000;
     }
@@ -74,6 +87,11 @@ LiteVNA64::LiteVNA64(ITransport &transport, bool initialize)
 QString LiteVNA64::name() const
 {
     return QStringLiteral("LiteVNA-64");
+}
+
+QString LiteVNA64::version() const
+{
+    return firmware_version_.toString();
 }
 
 std::vector<int> LiteVNA64::validDatapoints() const
@@ -106,6 +124,9 @@ void LiteVNA64::initFeatures()
 
 void LiteVNA64::exitUsbMode()
 {
+    if (!connected()) {
+        return;
+    }
     writeBytes(encodeV2Write1(kV2AddrRawSamplesMode, 2));
 }
 

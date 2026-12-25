@@ -83,6 +83,15 @@ protected:
     bool initialized_ = false;
 };
 
+class NanoVNA_H : public NanoVNA
+{
+public:
+    explicit NanoVNA_H(ITransport &transport, bool initialize = true);
+
+    [[nodiscard]] QString name() const override;
+    [[nodiscard]] std::int64_t sweepMaxFreqHz() const override;
+};
+
 class NanoVNA_H4 : public NanoVNA
 {
 public:

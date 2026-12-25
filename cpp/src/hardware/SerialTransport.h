@@ -21,8 +21,10 @@
 
 #include "hardware/Transport.h"
 
+#include <QRecursiveMutex>
 #include <QSerialPort>
 #include <QString>
+#include <QThread>
 #include <memory>
 
 namespace nanovna {
@@ -35,6 +37,9 @@ struct SerialSettings {
     bool rts = true;
 };
 
+// QSerialPort is created lazily on the thread that first calls open().
+// SweepWorker must open and use this transport on the worker thread.
+// All I/O is serialized with a recursive mutex matching Serial.py's RLock.
 class SerialTransport : public ITransport
 {
 public:
@@ -60,12 +65,19 @@ public:
     void setBaudRate(qint32 baud_rate);
     [[nodiscard]] qint32 baudRate() const { return settings_.baud_rate; }
 
+    // Move an already-created port onto the sweep thread before open().
+    bool movePortToThread(QThread *thread);
+
 private:
+    [[nodiscard]] bool ensurePortLocked();
+    [[nodiscard]] bool checkAffinityLocked() const;
     void setError(const QString &message);
 
     SerialSettings settings_;
     std::unique_ptr<QSerialPort> port_;
     QString last_error_;
+    mutable QRecursiveMutex mutex_;
 };
 
 }  // namespace nanovna
+

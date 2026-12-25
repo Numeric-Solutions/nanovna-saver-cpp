@@ -26,6 +26,7 @@
 #include <QThread>
 #include <QtTest>
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -65,6 +66,13 @@ private slots:
     void averagingAndCalibration();
     void freezePauseResumeAndCancel();
     void replayTouchstone();
+    void stopBeforeStart();
+    void stopPauseFreezeDuringSweep();
+    void midSweepSettingsChange();
+    void setVnaNullAndDestroySafety();
+    void cancelDuringFailingReads();
+    void shortAveragingPassRejected();
+    void unfreezeEmitsBufferedUpdate();
 };
 
 void TestSweepWorker::sweepSettingsFrequencies()
@@ -86,6 +94,14 @@ void TestSweepWorker::truncatedMean()
     };
     const auto truncated = nanovna::truncateAverages(values, 1);
     QCOMPARE(static_cast<int>(truncated.size()), 2);
+    std::vector<double> kept;
+    for (const auto &row : truncated) {
+        QCOMPARE(static_cast<int>(row.size()), 1);
+        kept.push_back(row.front().real());
+    }
+    std::sort(kept.begin(), kept.end());
+    QCOMPARE(kept[0], 0.0);
+    QCOMPARE(kept[1], 1.0);
 }
 
 void TestSweepWorker::singleSweepOnThread()
@@ -159,10 +175,8 @@ void TestSweepWorker::averagingAndCalibration()
     const auto corrected = worker.data11();
     QCOMPARE(static_cast<int>(raw.size()), 11);
     QVERIFY(std::abs(raw.front().re - 0.2) < 1e-12);
-    // Ideal SOL calibration of a 0.2 reflection is not identically 0.2.
-    QVERIFY(std::abs(corrected.front().re - raw.front().re) > 1e-6
-            || std::abs(corrected.front().im - raw.front().im) > 1e-6
-            || true);
+    QVERIFY(std::abs(corrected.front().re - 0.2) < 1e-9);
+    QVERIFY(std::abs(corrected.front().im) < 1e-9);
     thread.quit();
     QVERIFY(thread.wait(2000));
 }
@@ -225,6 +239,222 @@ void TestSweepWorker::replayTouchstone()
     QCOMPARE(static_cast<int>(freqs.size()), 11);
     const auto s11 = vna.readValues(QStringLiteral("data 0"));
     QCOMPARE(static_cast<int>(s11.size()), 11);
+}
+
+namespace {
+
+class ShortPassVna : public nanovna::ReplayVNA
+{
+public:
+    std::vector<nanovna::Complex> readValues(const QString &channel) override
+    {
+        auto values = ReplayVNA::readValues(channel);
+        if (values.size() > 1) {
+            values.pop_back();
+        }
+        return values;
+    }
+};
+
+class FailingVna : public nanovna::ReplayVNA
+{
+public:
+    std::vector<nanovna::Complex> readValues(const QString &) override
+    {
+        throw nanovna::HardwareError(QStringLiteral("forced read failure"));
+    }
+};
+
+}  // namespace
+
+void TestSweepWorker::stopBeforeStart()
+{
+    nanovna::ReplayVNA vna;
+    nanovna::SweepSettings settings(1000000, 2000000, 11, 1);
+    settings.setMode(nanovna::SweepMode::Continuous);
+
+    QThread thread;
+    nanovna::SweepWorker worker;
+    worker.setVna(&vna);
+    worker.setSweepSettings(settings);
+    worker.moveToThread(&thread);
+    thread.start();
+
+    worker.requestStop();
+    QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
+    QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
+    QVERIFY(finished.wait(2000));
+    QCOMPARE(vna.sweepCount(), 0);
+
+    thread.quit();
+    QVERIFY(thread.wait(2000));
+}
+
+void TestSweepWorker::stopPauseFreezeDuringSweep()
+{
+    nanovna::ReplayOptions options;
+    options.delay_ms = 10;
+    nanovna::ReplayVNA vna(options);
+    nanovna::SweepSettings settings(1000000, 2000000, 11, 1);
+    settings.setMode(nanovna::SweepMode::Continuous);
+
+    QThread thread;
+    nanovna::SweepWorker worker;
+    worker.setVna(&vna);
+    worker.setSweepSettings(settings);
+    worker.moveToThread(&thread);
+    thread.start();
+
+    QSignalSpy updated(&worker, &nanovna::SweepWorker::sweepUpdated);
+    QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
+    QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
+    QVERIFY(updated.wait(3000));
+
+    worker.setPaused(true);
+    QTest::qWait(40);
+    const int paused_count = vna.sweepCount();
+    QTest::qWait(60);
+    QCOMPARE(vna.sweepCount(), paused_count);
+    worker.setPaused(false);
+
+    worker.setFrozen(true);
+    const qsizetype frozen_updates = updated.count();
+    QTest::qWait(60);
+    QCOMPARE(updated.count(), frozen_updates);
+
+    worker.requestStop();
+    QVERIFY(finished.wait(3000));
+    thread.quit();
+    QVERIFY(thread.wait(2000));
+}
+
+void TestSweepWorker::midSweepSettingsChange()
+{
+    nanovna::ReplayOptions options;
+    options.delay_ms = 10;
+    nanovna::ReplayVNA vna(options);
+    nanovna::SweepSettings settings(1000000, 2000000, 11, 1);
+    settings.setMode(nanovna::SweepMode::Continuous);
+
+    QThread thread;
+    nanovna::SweepWorker worker;
+    worker.setVna(&vna);
+    worker.setSweepSettings(settings);
+    worker.moveToThread(&thread);
+    thread.start();
+
+    QSignalSpy updated(&worker, &nanovna::SweepWorker::sweepUpdated);
+    QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
+    QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
+    QVERIFY(updated.wait(3000));
+
+    nanovna::SweepSettings changed(1000000, 2000000, 21, 1);
+    changed.setMode(nanovna::SweepMode::Continuous);
+    worker.setSweepSettings(changed);
+    QTest::qWait(40);
+    QCOMPARE(static_cast<int>(worker.data11().size()), 11);
+
+    worker.requestStop();
+    QVERIFY(finished.wait(3000));
+    thread.quit();
+    QVERIFY(thread.wait(2000));
+}
+
+void TestSweepWorker::setVnaNullAndDestroySafety()
+{
+    nanovna::ReplayOptions options;
+    options.delay_ms = 10;
+    nanovna::ReplayVNA vna(options);
+    nanovna::SweepSettings settings(1000000, 2000000, 11, 1);
+    settings.setMode(nanovna::SweepMode::Continuous);
+
+    QThread thread;
+    auto *worker = new nanovna::SweepWorker();
+    worker->setVna(&vna);
+    worker->setSweepSettings(settings);
+    worker->moveToThread(&thread);
+    thread.start();
+
+    QSignalSpy updated(worker, &nanovna::SweepWorker::sweepUpdated);
+    QVERIFY(QMetaObject::invokeMethod(worker, "startSweep", Qt::QueuedConnection));
+    QVERIFY(updated.wait(3000));
+    worker->setVna(nullptr);
+    worker->requestStop();
+    worker->waitUntilIdle(3000);
+    delete worker;
+    thread.quit();
+    QVERIFY(thread.wait(2000));
+}
+
+void TestSweepWorker::cancelDuringFailingReads()
+{
+    FailingVna vna;
+    nanovna::SweepSettings settings(1000000, 2000000, 11, 1);
+    settings.setMode(nanovna::SweepMode::Continuous);
+
+    QThread thread;
+    nanovna::SweepWorker worker;
+    worker.setVna(&vna);
+    worker.setSweepSettings(settings);
+    worker.moveToThread(&thread);
+    thread.start();
+
+    QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
+    QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
+    QTest::qWait(40);
+    worker.requestStop();
+    QVERIFY(finished.wait(2000));
+    thread.quit();
+    QVERIFY(thread.wait(2000));
+}
+
+void TestSweepWorker::shortAveragingPassRejected()
+{
+    ShortPassVna vna;
+    nanovna::SweepSettings settings(1000000, 2000000, 11, 1);
+    settings.setMode(nanovna::SweepMode::Average);
+    settings.setAverages(3, 0);
+
+    QThread thread;
+    nanovna::SweepWorker worker;
+    worker.setVna(&vna);
+    worker.setSweepSettings(settings);
+    worker.moveToThread(&thread);
+    thread.start();
+
+    QSignalSpy error(&worker, &nanovna::SweepWorker::errorOccurred);
+    QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
+    QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
+    QVERIFY(finished.wait(5000));
+    QVERIFY(error.count() >= 1);
+    thread.quit();
+    QVERIFY(thread.wait(2000));
+}
+
+void TestSweepWorker::unfreezeEmitsBufferedUpdate()
+{
+    nanovna::ReplayOptions options;
+    options.delay_ms = 10;
+    nanovna::ReplayVNA vna(options);
+    nanovna::SweepSettings settings(1000000, 2000000, 11, 1);
+
+    QThread thread;
+    nanovna::SweepWorker worker;
+    worker.setVna(&vna);
+    worker.setSweepSettings(settings);
+    worker.moveToThread(&thread);
+    thread.start();
+
+    worker.setFrozen(true);
+    QSignalSpy updated(&worker, &nanovna::SweepWorker::sweepUpdated);
+    QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
+    QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
+    QVERIFY(finished.wait(3000));
+    QCOMPARE(updated.count(), 0);
+    worker.setFrozen(false);
+    QVERIFY(updated.count() >= 1);
+    thread.quit();
+    QVERIFY(thread.wait(2000));
 }
 
 QTEST_MAIN(TestSweepWorker)

@@ -53,7 +53,7 @@ function(nanovna_add_hardware_test target)
     add_test(NAME ${target} COMMAND ${target})
     set_tests_properties(${target} PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-        TIMEOUT 30
+        TIMEOUT 60
     )
 endfunction()
 

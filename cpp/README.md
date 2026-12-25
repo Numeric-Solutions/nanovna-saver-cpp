@@ -141,16 +141,21 @@ or Canvas Painter.
 Supported bench instruments:
 
 1. NanoVNA / NanoVNA-H4 — V1 ASCII (`ch>` prompt, `scan` / scan-mask)
-2. NanoVNA V2 and NanoRFE VNA6000 — V2 register protocol, 64-bit Hz
+2. NanoVNA V2 — V2 register protocol, 64-bit Hz. VNA6000 6 GHz support is
+   available when configured explicitly; auto-detect follows `NanoVNA_V2.py`
+   until a hardware-confirmed identification rule exists.
 3. LiteVNA 64 / 67 — V2 protocol, 50 kHz–6.3 GHz, average register `0x40`
 
 Frequencies are `int64_t` hertz. Protocol number parsing uses
 `std::from_chars` and never depends on `QLocale`.
 
 `SweepWorker` is a `QObject` intended to live on a dedicated `QThread`.
+Open `SerialTransport` on that same worker thread so `QSerialPort` affinity
+matches the sweep loop. `requestStop()`, `setPaused()`, and `setFrozen()`
+are thread-safe direct methods and must not be queued behind `startSweep()`.
 `setPaused(true)` holds the sweep loop without closing the VNA.
 `setFrozen(true)` keeps acquiring but suppresses `sweepUpdated`.
-`requestStop()` cancels cleanly.
+`requestStop()` cancels cleanly, including a stop issued before start.
 
 Phase 2 CTest suites (MockTransport / ReplayVNA, no USB hardware):
 

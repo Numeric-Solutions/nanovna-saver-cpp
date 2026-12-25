@@ -123,6 +123,7 @@ protected:
     int bandwidth_hz_ = 1000;
     int average_ = 1;
     int datapoints_ = 101;
+    int last_datapoints_ = -1;
     std::vector<std::pair<Complex, Complex>> sweep_data_;
     bool initialized_ = false;
     bool s21_hack_ = false;

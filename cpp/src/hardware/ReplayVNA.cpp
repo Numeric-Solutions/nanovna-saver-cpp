@@ -115,8 +115,8 @@ int ReplayVNA::datapoints() const
 
 void ReplayVNA::setDatapoints(int points)
 {
-    if (points < 2) {
-        throw HardwareError(QStringLiteral("datapoints must be at least 2"));
+    if (points < 2 || points > 65535) {
+        throw HardwareError(QStringLiteral("datapoints must be between 2 and 65535"));
     }
     datapoints_ = points;
     rebuildSweep();
@@ -174,7 +174,7 @@ std::vector<Complex> ReplayVNA::readValues(const QString &channel)
         throw HardwareError(QStringLiteral("ReplayVNA is disconnected"));
     }
     maybeDelay();
-    ++sweep_count_;
+    sweep_count_.fetch_add(1);
     const std::vector<Complex> &src = channel == QLatin1String("data 1") ? s21_ : s11_;
     std::vector<Complex> out;
     out.reserve(src.size());

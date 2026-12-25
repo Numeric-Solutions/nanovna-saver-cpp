@@ -23,6 +23,7 @@
 #include "hardware/VNA.h"
 
 #include <QString>
+#include <atomic>
 #include <cstdint>
 #include <random>
 #include <vector>
@@ -67,7 +68,7 @@ public:
     [[nodiscard]] bool connected() const override;
 
     void setConnected(bool connected);
-    [[nodiscard]] int sweepCount() const { return sweep_count_; }
+    [[nodiscard]] int sweepCount() const { return sweep_count_.load(); }
 
 private:
     void maybeDelay() const;
@@ -87,7 +88,7 @@ private:
     std::vector<Complex> s11_;
     std::vector<Complex> s21_;
     std::mt19937 rng_;
-    int sweep_count_ = 0;
+    std::atomic<int> sweep_count_{0};
 };
 
 }  // namespace nanovna

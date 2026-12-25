@@ -35,6 +35,7 @@ enum class VnaKind {
     NanoVNA_V2,
     VNA6000,
     LiteVNA64,
+    Unsupported,
 };
 
 struct DetectedVna {

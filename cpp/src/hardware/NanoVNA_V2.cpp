@@ -19,6 +19,7 @@
 
 #include "hardware/NanoVNA_V2.h"
 
+#include <QElapsedTimer>
 #include <QThread>
 
 #include <algorithm>
@@ -171,8 +172,8 @@ int NanoVNA_V2::datapoints() const
 
 void NanoVNA_V2::setDatapoints(int points)
 {
-    if (points < 2) {
-        throw HardwareError(QStringLiteral("datapoints must be at least 2"));
+    if (points < 2 || points > 65535) {
+        throw HardwareError(QStringLiteral("datapoints must be between 2 and 65535"));
     }
     datapoints_ = points;
 }
@@ -199,22 +200,31 @@ void NanoVNA_V2::writeBytes(const QByteArray &data)
 
 QByteArray NanoVNA_V2::readExact(qint64 nbytes)
 {
+    const int previous = transport_.timeout();
+    // Python waits 2.0 s for version/register replies (bug #585).
+    transport_.setTimeout(std::max(previous, 2000));
     QByteArray out;
-    int empty = 0;
-    while (static_cast<qint64>(out.size()) < nbytes) {
-        const QByteArray chunk = transport_.read(nbytes - static_cast<qint64>(out.size()));
-        if (chunk.isEmpty()) {
-            ++empty;
-            if (empty > 4) {
+    QElapsedTimer timer;
+    timer.start();
+    try {
+        while (static_cast<qint64>(out.size()) < nbytes) {
+            const QByteArray chunk = transport_.read(nbytes - static_cast<qint64>(out.size()));
+            if (!chunk.isEmpty()) {
+                out.append(chunk);
+                continue;
+            }
+            if (timer.elapsed() >= 2000) {
                 throw HardwareError(QStringLiteral("timeout reading %1 V2 bytes, got %2")
                                         .arg(nbytes)
                                         .arg(out.size()));
             }
-            continue;
+            QThread::msleep(5);
         }
-        empty = 0;
-        out.append(chunk);
+    } catch (...) {
+        transport_.setTimeout(previous);
+        throw;
     }
+    transport_.setTimeout(previous);
     return out;
 }
 
@@ -267,12 +277,10 @@ void NanoVNA_V2::initFeatures()
     } else {
         sweep_max_freq_hz_ = 3000000000;
     }
-    // NanoRFE VNA6000 / NanoVNA V3 reports a distinct hardware revision and
-    // covers 50 kHz .. 6 GHz while speaking the V2 register protocol.
-    if (board_revision_.revision >= 5 || board_revision_.major >= 3) {
-        sweep_max_freq_hz_ = 6000000000;
-        device_name_ = QStringLiteral("VNA6000");
-    }
+    // VNA6000 (6 GHz) identification is not present in NanoVNA_V2.py.
+    // Auto-detect therefore follows the Python V2 rules. When a VNA6000 is
+    // configured explicitly, NanoVNA_VNA6000 raises the ceiling to 6 GHz.
+    // Confirm any future hardware heuristic on a real VNA6000 before enabling it.
     if (firmware_version_ <= FirmwareVersion::build(1, 0, 1)) {
         features_.append(QStringLiteral("S21 hack"));
         s21_hack_ = true;
@@ -294,6 +302,7 @@ void NanoVNA_V2::initializeFromDevice()
     }
     initFeatures();
     updateSweep();
+    last_datapoints_ = datapoints_;
     initialized_ = true;
 }
 
@@ -333,11 +342,12 @@ void NanoVNA_V2::setSweep(std::int64_t start_hz, std::int64_t stop_hz)
         throw HardwareError(QStringLiteral("datapoints must be at least 2"));
     }
     const std::int64_t step = (stop_hz - start_hz) / (datapoints_ - 1);
-    if (start_hz == sweep_start_hz_ && step == sweep_step_hz_) {
+    if (start_hz == sweep_start_hz_ && step == sweep_step_hz_ && datapoints_ == last_datapoints_) {
         return;
     }
     sweep_start_hz_ = start_hz;
     sweep_step_hz_ = step;
+    last_datapoints_ = datapoints_;
     updateSweep();
 }
 
@@ -442,6 +452,7 @@ void NanoVNA_V2::reconnect()
     QThread::msleep(50);
     initialized_ = false;
     initializeFromDevice();
+    setAverage(average_);
 }
 
 NanoVNA_VNA6000::NanoVNA_VNA6000(ITransport &transport, bool initialize)

@@ -23,8 +23,33 @@
 #include "hardware/NanoVNA.h"
 #include "hardware/NanoVNA_V2.h"
 
+#include <QElapsedTimer>
+#include <QThread>
+
 namespace nanovna {
 namespace {
+
+QByteArray readExactTimeout(ITransport &transport, qint64 nbytes, int timeout_ms)
+{
+    const int previous = transport.timeout();
+    transport.setTimeout(std::max(previous, timeout_ms));
+    QByteArray out;
+    QElapsedTimer timer;
+    timer.start();
+    while (out.size() < nbytes) {
+        const QByteArray chunk = transport.read(nbytes - out.size());
+        if (!chunk.isEmpty()) {
+            out.append(chunk);
+            continue;
+        }
+        if (timer.elapsed() >= timeout_ms) {
+            break;
+        }
+        QThread::msleep(5);
+    }
+    transport.setTimeout(previous);
+    return out;
+}
 
 QString classifyV1Info(const QString &info)
 {
@@ -32,9 +57,18 @@ QString classifyV1Info(const QString &info)
         const char *search;
         const char *name;
     } table[] = {
+        {"AVNA + Teensy", "AVNA"},
         {"NanoVNA-H 4", "H4"},
         {"NanoVNA-H", "H"},
+        {"NanoVNA-F_V2", "F_V2"},
+        {"NanoVNA-F_V3", "F_V3"},
+        {"NanoVNA-F", "F"},
         {"NanoVNA", "NanoVNA"},
+        {"tinySA4", "tinySA_Ultra"},
+        {"tinySA", "tinySA"},
+        {"JNCRadio_VNA_3G", "JNCRadio"},
+        {"SV4401A", "SV4401A"},
+        {"SV6301A", "SV6301A"},
     };
     for (const auto &entry : table) {
         if (info.contains(QLatin1String(entry.search))) {
@@ -42,6 +76,15 @@ QString classifyV1Info(const QString &info)
         }
     }
     return QStringLiteral("Unknown");
+}
+
+bool isUnsupportedKind(const QString &kind)
+{
+    return kind == QLatin1String("AVNA") || kind == QLatin1String("F_V2")
+        || kind == QLatin1String("F_V3") || kind == QLatin1String("F")
+        || kind == QLatin1String("tinySA") || kind == QLatin1String("tinySA_Ultra")
+        || kind == QLatin1String("JNCRadio") || kind == QLatin1String("SV4401A")
+        || kind == QLatin1String("SV6301A") || kind == QLatin1String("Unknown");
 }
 
 }  // namespace
@@ -108,7 +151,9 @@ DetectedVna detectVna(ITransport &transport)
         return detected;
     }
     if (version == QLatin1String("v2")) {
-        // Distinguish VNA6000 by reading hardware revision after a protocol reset.
+        // Match Hardware.py: a V2 indicate reply is treated as S-A-A-2.
+        // VNA6000 (6 GHz) detection is not defined in NanoVNA_V2.py and must
+        // be confirmed on real hardware before adding an auto-detect rule.
         transport.write(QByteArray(8, '\0'));
         QByteArray cmd;
         cmd.append(static_cast<char>(kV2CmdRead));
@@ -116,16 +161,8 @@ DetectedVna detectVna(ITransport &transport)
         cmd.append(static_cast<char>(kV2CmdRead));
         cmd.append(static_cast<char>(kV2AddrHardwareRevision));
         transport.write(cmd);
-        const QByteArray resp = transport.read(2);
-        if (resp.size() == 2) {
-            const int variant = static_cast<unsigned char>(resp.at(0));
-            const int revision = static_cast<unsigned char>(resp.at(1));
-            if (variant >= 3 || revision >= 5) {
-                detected.kind = VnaKind::VNA6000;
-                detected.name = QStringLiteral("VNA6000");
-                return detected;
-            }
-        }
+        const QByteArray resp = readExactTimeout(transport, 2, 2000);
+        Q_UNUSED(resp);
         detected.kind = VnaKind::NanoVNA_V2;
         detected.name = QStringLiteral("S-A-A-2");
         return detected;
@@ -139,9 +176,12 @@ DetectedVna detectVna(ITransport &transport)
         } else if (kind == QLatin1String("H")) {
             detected.kind = VnaKind::NanoVNA_H;
             detected.name = QStringLiteral("NanoVNA-H");
-        } else {
+        } else if (kind == QLatin1String("NanoVNA")) {
             detected.kind = VnaKind::NanoVNA;
             detected.name = QStringLiteral("NanoVNA");
+        } else if (isUnsupportedKind(kind)) {
+            detected.kind = VnaKind::Unsupported;
+            detected.name = kind;
         }
         return detected;
     }
@@ -153,10 +193,8 @@ std::unique_ptr<VNA> createVna(ITransport &transport, VnaKind kind)
     switch (kind) {
     case VnaKind::NanoVNA_H4:
         return std::make_unique<NanoVNA_H4>(transport);
-    case VnaKind::NanoVNA_H: {
-        auto vna = std::make_unique<NanoVNA>(transport);
-        return vna;
-    }
+    case VnaKind::NanoVNA_H:
+        return std::make_unique<NanoVNA_H>(transport);
     case VnaKind::LiteVNA64:
         return std::make_unique<LiteVNA64>(transport);
     case VnaKind::VNA6000:
@@ -164,17 +202,20 @@ std::unique_ptr<VNA> createVna(ITransport &transport, VnaKind kind)
     case VnaKind::NanoVNA_V2:
         return std::make_unique<NanoVNA_V2>(transport);
     case VnaKind::NanoVNA:
+        return std::make_unique<NanoVNA>(transport);
+    case VnaKind::Unsupported:
     case VnaKind::Unknown:
     default:
-        return std::make_unique<NanoVNA>(transport);
+        throw HardwareError(QStringLiteral("unsupported VNA kind"));
     }
 }
 
 std::unique_ptr<VNA> detectAndCreateVna(ITransport &transport)
 {
     const DetectedVna detected = detectVna(transport);
-    if (detected.kind == VnaKind::Unknown) {
-        throw HardwareError(QStringLiteral("No VNA detected on %1").arg(transport.portName()));
+    if (detected.kind == VnaKind::Unknown || detected.kind == VnaKind::Unsupported) {
+        throw HardwareError(QStringLiteral("No supported VNA detected on %1 (%2)")
+                                .arg(transport.portName(), detected.name));
     }
     return createVna(transport, detected.kind);
 }

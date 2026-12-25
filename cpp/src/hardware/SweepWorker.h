@@ -32,15 +32,27 @@
 
 namespace nanovna {
 
+// SweepWorker lives on a dedicated QThread. startSweep() runs on that thread.
+// requestStop(), setPaused(), and setFrozen() are thread-safe direct methods
+// and must not be queued behind a running sweep. Connect Qt signals with
+// Qt::DirectConnection if those signals originate on the GUI thread.
 class SweepWorker : public QObject
 {
     Q_OBJECT
 
 public:
+    enum class State {
+        Idle,
+        PendingStart,
+        Running,
+        Stopping,
+    };
+
     explicit SweepWorker(QObject *parent = nullptr);
     ~SweepWorker() override;
 
     void setVna(VNA *vna);
+    void setVna(std::shared_ptr<VNA> vna);
     void setSweepSettings(const SweepSettings &settings);
 
     [[nodiscard]] std::vector<Datapoint> data11() const;
@@ -51,12 +63,17 @@ public:
     [[nodiscard]] bool isFrozen() const;
     [[nodiscard]] bool isPaused() const;
     [[nodiscard]] bool isRunning() const;
+    [[nodiscard]] State state() const;
 
-public slots:
-    void startSweep();
+    // Thread-safe direct control. Safe to call from the GUI thread while
+    // startSweep() is running.
     void requestStop();
     void setFrozen(bool frozen);
     void setPaused(bool paused);
+    void waitUntilIdle(int timeout_ms = 5000);
+
+public slots:
+    void startSweep();
 
 signals:
     void progressChanged(double percent);
@@ -65,24 +82,30 @@ signals:
     void errorOccurred(const QString &message);
 
 private:
-    void runLoop();
-    void initData();
+    void runLoop(VNA &vna, const SweepSettings &sweep);
+    void initData(const SweepSettings &sweep);
     void waitIfPaused();
     [[nodiscard]] bool shouldStop() const;
-    void readAveragedSegment(std::int64_t start_hz, std::int64_t stop_hz, int averages,
-                             std::vector<std::int64_t> *freq, std::vector<Complex> *values11,
-                             std::vector<Complex> *values21);
-    void readSegment(std::int64_t start_hz, std::int64_t stop_hz, std::vector<std::int64_t> *freq,
+    [[nodiscard]] bool interruptibleSleep(int ms);
+    void readAveragedSegment(VNA &vna, const SweepSettings &sweep, std::int64_t start_hz,
+                             std::int64_t stop_hz, int averages, std::vector<std::int64_t> *freq,
+                             std::vector<Complex> *values11, std::vector<Complex> *values21);
+    void readSegment(VNA &vna, const SweepSettings &sweep, std::int64_t start_hz,
+                     std::int64_t stop_hz, std::vector<std::int64_t> *freq,
                      std::vector<Complex> *values11, std::vector<Complex> *values21);
-    [[nodiscard]] std::vector<Complex> readData(const QString &channel);
-    void updateData(const std::vector<std::int64_t> &frequencies, const std::vector<Complex> &values11,
-                    const std::vector<Complex> &values21, int index);
-    void applyCalibration(const std::vector<Datapoint> &raw11, const std::vector<Datapoint> &raw21,
-                          std::vector<Datapoint> *out11, std::vector<Datapoint> *out21) const;
+    [[nodiscard]] std::vector<Complex> readData(VNA &vna, const QString &channel);
+    void updateData(const SweepSettings &sweep, const std::vector<std::int64_t> &frequencies,
+                    const std::vector<Complex> &values11, const std::vector<Complex> &values21,
+                    int index);
+    void applyCalibration(const SweepSettings &sweep, const std::vector<Datapoint> &raw11,
+                          const std::vector<Datapoint> &raw21, std::vector<Datapoint> *out11,
+                          std::vector<Datapoint> *out21) const;
     void emitProgress(double percent);
     void emitUpdated();
+    void finishRun();
 
     VNA *vna_ = nullptr;
+    std::shared_ptr<VNA> owned_vna_;
     SweepSettings sweep_{};
     std::vector<Datapoint> data11_;
     std::vector<Datapoint> data21_;
@@ -94,9 +117,12 @@ private:
     std::atomic<bool> frozen_{false};
     std::atomic<bool> paused_{false};
     std::atomic<bool> running_{false};
+    std::atomic<bool> pending_update_{false};
+    std::atomic<State> state_{State::Idle};
 
     mutable QMutex mutex_;
     QWaitCondition pause_cv_;
+    QWaitCondition idle_cv_;
 };
 
 [[nodiscard]] std::vector<std::vector<Complex>> truncateAverages(

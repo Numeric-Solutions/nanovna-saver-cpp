@@ -94,8 +94,8 @@ int NanoVNA::datapoints() const
 
 void NanoVNA::setDatapoints(int points)
 {
-    if (points < 2) {
-        throw HardwareError(QStringLiteral("datapoints must be at least 2"));
+    if (points < 2 || points > 65535) {
+        throw HardwareError(QStringLiteral("datapoints must be between 2 and 65535"));
     }
     datapoints_ = points;
 }
@@ -142,6 +142,7 @@ QStringList NanoVNA::execCommand(const QString &command)
                 throw HardwareError(
                     QStringLiteral("timeout waiting for response to '%1'").arg(command));
             }
+            QThread::msleep(50);
             continue;
         }
         if (line == command) {
@@ -199,14 +200,16 @@ void NanoVNA::initFeatures()
 
 void NanoVNA::initializeFromDevice()
 {
+    const int previous_bandwidth = bandwidth_hz_;
+    const bool restore_bandwidth = initialized_;
     features_.clear();
     readFirmwareVersion();
     initFeatures();
     if (features_.contains(QStringLiteral("Bandwidth"))) {
         try {
-            setBandwidth(4000);
+            setBandwidth(restore_bandwidth ? previous_bandwidth : 4000);
         } catch (const HardwareError &) {
-            bandwidth_hz_ = 1000;
+            bandwidth_hz_ = restore_bandwidth ? previous_bandwidth : 1000;
         }
     }
     initialized_ = true;
@@ -243,12 +246,13 @@ void NanoVNA::setSweep(std::int64_t start_hz, std::int64_t stop_hz)
         execCommand(QStringLiteral("sweep %1 %2 %3")
                         .arg(QString::fromLatin1(start), QString::fromLatin1(stop),
                              QString::fromLatin1(points)));
-    } else if (sweep_method_ == QLatin1String("scan")
-               || sweep_method_ == QLatin1String("scan_mask")) {
+    } else if (sweep_method_ == QLatin1String("scan")) {
         execCommand(QStringLiteral("scan %1 %2 %3")
                         .arg(QString::fromLatin1(start), QString::fromLatin1(stop),
                              QString::fromLatin1(points)));
     }
+    // scan_mask stores start/stop only; frequencies and data are read with
+    // scan ... 0b001 and scan ... 0b110, matching NanoVNA.py.
 }
 
 void NanoVNA::resetSweep(std::int64_t start_hz, std::int64_t stop_hz)
@@ -346,6 +350,7 @@ void NanoVNA::resume()
 
 void NanoVNA::reconnect()
 {
+    const int previous_bandwidth = bandwidth_hz_;
     transport_.close();
     QThread::msleep(50);
     if (!transport_.open()) {
@@ -354,6 +359,30 @@ void NanoVNA::reconnect()
     QThread::msleep(50);
     initialized_ = false;
     initializeFromDevice();
+    if (features_.contains(QStringLiteral("Bandwidth"))) {
+        try {
+            setBandwidth(previous_bandwidth);
+        } catch (const HardwareError &) {
+            bandwidth_hz_ = previous_bandwidth;
+        }
+    }
+}
+
+NanoVNA_H::NanoVNA_H(ITransport &transport, bool initialize)
+    : NanoVNA(transport, initialize)
+{
+    device_name_ = QStringLiteral("NanoVNA-H");
+    sweep_max_freq_hz_ = 1500000000;
+}
+
+QString NanoVNA_H::name() const
+{
+    return QStringLiteral("NanoVNA-H");
+}
+
+std::int64_t NanoVNA_H::sweepMaxFreqHz() const
+{
+    return 1500000000;
 }
 
 NanoVNA_H4::NanoVNA_H4(ITransport &transport, bool initialize)
