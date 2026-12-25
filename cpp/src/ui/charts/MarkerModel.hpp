@@ -58,6 +58,7 @@ class MarkerModel
 public:
     int addMarker(std::int64_t freq_hz, QColor color = QColor(0xff, 0xc1, 0x07),
                   QString name = {});
+    void removeMarker(int id);
     void setMarkers(std::vector<ChartMarker> markers);
     void clear();
     void setVisible(int id, bool visible);

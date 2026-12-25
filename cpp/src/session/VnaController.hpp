@@ -1,0 +1,179 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#pragma once
+
+#include "core/Calibration.hpp"
+#include "core/RFTools.hpp"
+#include "hardware/DeviceDiscovery.h"
+#include "hardware/SweepSettings.h"
+#include "ui/charts/MarkerModel.hpp"
+
+#include <QMetaType>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+class QThread;
+
+namespace nanovna {
+
+class HardwareWorker;
+class SweepWorker;
+
+enum class CalibrationStandard {
+    Short,
+    Open,
+    Load,
+    Isolation,
+    Through,
+    ThruReflection,
+};
+
+struct DeviceInfo {
+    QString name;
+    QString version;
+    QString port;
+    QStringList features;
+    std::int64_t min_freq_hz = 50000;
+    std::int64_t max_freq_hz = 900000000;
+    int datapoints = 101;
+    int bandwidth_hz = 0;
+    std::vector<int> valid_datapoints;
+    bool replay = false;
+};
+
+class VnaController : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit VnaController(QObject *parent = nullptr);
+    ~VnaController() override;
+
+    void rescanPorts();
+    [[nodiscard]] const std::vector<DiscoveredInterface> &ports() const noexcept { return ports_; }
+
+    void connectReplay(const QString &touchstone_path = {});
+    void connectSerial(const QString &port_name);
+    void disconnectDevice();
+    [[nodiscard]] bool isConnected() const noexcept { return connected_; }
+    [[nodiscard]] const DeviceInfo &deviceInfo() const noexcept { return device_; }
+
+    void setSweepRange(std::int64_t start_hz, std::int64_t stop_hz, int segments, int points);
+    void setSweepMode(SweepMode mode, int averages = 3, int truncates = 0);
+    void setDevicePoints(int points);
+    void setDeviceBandwidth(int bandwidth_hz);
+    [[nodiscard]] SweepSettings sweepSettings() const { return sweep_; }
+
+    void startSweep();
+    void stopSweep();
+    void setFrozen(bool frozen);
+    void setPaused(bool paused);
+    void toggleFreeze();
+    void togglePause();
+    [[nodiscard]] bool isSweeping() const;
+    [[nodiscard]] bool isFrozen() const;
+    [[nodiscard]] bool isPaused() const;
+    [[nodiscard]] double progress() const noexcept { return progress_; }
+
+    [[nodiscard]] const std::vector<Datapoint> &liveS11() const noexcept { return live_s11_; }
+    [[nodiscard]] const std::vector<Datapoint> &liveS21() const noexcept { return live_s21_; }
+    [[nodiscard]] const std::vector<Datapoint> &rawS11() const noexcept { return raw_s11_; }
+    [[nodiscard]] const std::vector<Datapoint> &rawS21() const noexcept { return raw_s21_; }
+    [[nodiscard]] const std::vector<Datapoint> &referenceS11() const noexcept { return reference_s11_; }
+    [[nodiscard]] const std::vector<Datapoint> &referenceS21() const noexcept { return reference_s21_; }
+
+    void setLiveSweep(std::vector<Datapoint> s11, std::vector<Datapoint> s21);
+    void setCurrentAsReference();
+    void clearReference();
+    bool loadTouchstoneAsLive(const QString &path, QString *error);
+    bool loadTouchstoneAsReference(const QString &path, QString *error);
+    bool saveTouchstone(const QString &path, int ports, QString *error);
+    bool loadReplayTouchstone(const QString &path, QString *error);
+
+    bool captureStandard(CalibrationStandard standard, QString *error);
+    bool loadStandardTouchstone(CalibrationStandard standard, const QString &path, QString *error);
+    Calibration &workingCalibration() noexcept { return working_cal_; }
+    [[nodiscard]] const Calibration &workingCalibration() const noexcept { return working_cal_; }
+    bool applyCalibration(QString *error);
+    void resetCalibration();
+    bool saveCalibration(const QString &path, QString *error);
+    bool loadCalibration(const QString &path, QString *error);
+    [[nodiscard]] std::shared_ptr<Calibration> activeCalibration() const { return active_cal_; }
+    [[nodiscard]] QString calibrationSummary() const;
+
+    MarkerModel &markers() noexcept { return markers_; }
+    [[nodiscard]] const MarkerModel &markers() const noexcept { return markers_; }
+
+    void shutdown();
+
+signals:
+    void portsChanged();
+    void connectionChanged(bool connected);
+    void deviceInfoChanged();
+    void sweepStarted();
+    void sweepUpdated();
+    void sweepFinished();
+    void progressChanged(double percent);
+    void freezeChanged(bool frozen);
+    void pauseChanged(bool paused);
+    void calibrationChanged();
+    void referenceChanged();
+    void liveDataChanged();
+    void markersChanged();
+    void errorOccurred(const QString &message);
+    void statusMessage(const QString &message);
+
+private:
+    void ensureThread();
+    void copySweepData();
+    void pushSweepSettings();
+    [[nodiscard]] SweepWorker *sweepWorker() const;
+    [[nodiscard]] static QString standardName(CalibrationStandard standard);
+    [[nodiscard]] static bool standardUsesS21(CalibrationStandard standard);
+
+    QThread *thread_ = nullptr;
+    HardwareWorker *worker_ = nullptr;
+    SweepSettings sweep_{};
+    DeviceInfo device_{};
+    std::vector<DiscoveredInterface> ports_;
+    std::vector<Datapoint> live_s11_;
+    std::vector<Datapoint> live_s21_;
+    std::vector<Datapoint> raw_s11_;
+    std::vector<Datapoint> raw_s21_;
+    std::vector<Datapoint> reference_s11_;
+    std::vector<Datapoint> reference_s21_;
+    Calibration working_cal_;
+    std::shared_ptr<Calibration> active_cal_;
+    MarkerModel markers_;
+    double progress_ = 0.0;
+    bool connected_ = false;
+    bool frozen_ = false;
+    bool paused_ = false;
+    bool shutdown_ = false;
+};
+
+}  // namespace nanovna
+
+Q_DECLARE_METATYPE(nanovna::DeviceInfo)
+Q_DECLARE_METATYPE(nanovna::SweepSettings)

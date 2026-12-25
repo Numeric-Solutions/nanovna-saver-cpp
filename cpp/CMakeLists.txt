@@ -136,9 +136,50 @@ target_link_libraries(nanovna_chart_math
 target_compile_features(nanovna_chart_math PUBLIC cxx_std_20)
 nanovna_set_warnings(nanovna_chart_math)
 
+add_library(nanovna_session STATIC
+    src/session/SweepRange.cpp
+    src/session/SweepRange.hpp
+    src/session/MarkerSearch.cpp
+    src/session/MarkerSearch.hpp
+    src/session/DisplayLayout.cpp
+    src/session/DisplayLayout.hpp
+    src/session/AnalysisReport.cpp
+    src/session/AnalysisReport.hpp
+    src/session/VnaController.cpp
+    src/session/VnaController.hpp
+    src/session/HardwareWorker.cpp
+    src/session/HardwareWorker.hpp
+)
+add_library(nanovna::session ALIAS nanovna_session)
+target_include_directories(nanovna_session
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(nanovna_session
+    PUBLIC
+        nanovna_core
+        nanovna_hardware
+        nanovna_chart_math
+        Qt6::Core
+)
+target_compile_features(nanovna_session PUBLIC cxx_std_20)
+nanovna_set_warnings(nanovna_session)
+
 add_library(nanovna_ui STATIC
     src/ui/main_window.cpp
     src/ui/main_window.hpp
+    src/ui/panels/SerialControlWidget.cpp
+    src/ui/panels/SerialControlWidget.hpp
+    src/ui/panels/SweepControlWidget.cpp
+    src/ui/panels/SweepControlWidget.hpp
+    src/ui/panels/MarkerControlWidget.cpp
+    src/ui/panels/MarkerControlWidget.hpp
+    src/ui/dialogs/CalibrationDialog.cpp
+    src/ui/dialogs/CalibrationDialog.hpp
+    src/ui/dialogs/AnalysisDialog.cpp
+    src/ui/dialogs/AnalysisDialog.hpp
+    src/ui/dialogs/DisplaySettingsDialog.cpp
+    src/ui/dialogs/DisplaySettingsDialog.hpp
     src/ui/charts/ChartWidget.cpp
     src/ui/charts/ChartWidget.hpp
     src/ui/charts/FrequencyChart.cpp
@@ -166,6 +207,7 @@ target_link_libraries(nanovna_ui
         nanovna_core
         nanovna_hardware
         nanovna_chart_math
+        nanovna_session
         Qt6::Widgets
         Qt6::CanvasPainter
         Qt6::SerialPort

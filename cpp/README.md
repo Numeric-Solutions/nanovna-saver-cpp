@@ -34,6 +34,9 @@ Libraries:
 - `nanovna_chart_math` — headless chart viewport, ticks, markers, hover
   lookup, Smith geometry, and series transforms (`nanovna_core`,
   `Qt6::Core`, `Qt6::Gui`; no GPU surface)
+- `nanovna_session` — headless `VnaController`, sweep/marker/display
+  models, and analysis reports (`Qt6::Core`, `nanovna_core`,
+  `nanovna_hardware`, `nanovna_chart_math`; no Widgets, no GPU)
 - `nanovna_ui` — Qt Widgets + Canvas Painter UI
 - `nanovna-saver-cpp` — application executable
 
@@ -89,7 +92,7 @@ cmake --build cpp/build
 QT_QPA_PLATFORM=offscreen ctest --test-dir cpp/build --output-on-failure
 ```
 
-Run the Phase 3 preview window (needs a display; GPU / QRhi):
+Run the desktop application (needs a display; GPU / QRhi charts):
 
 ```bash
 ./cpp/build/nanovna-saver-cpp
@@ -191,6 +194,41 @@ Phase 3 CTest suites (headless, no GPU widget):
   unwrapped group delay, TDR open impedance, unit-toggle reset, and wheel zoom
 - `test_smith_geometry` — Smith circles, clipping, negative `x`/`b` arcs,
   Γ↔pixel, hit testing
+
+## Phase 4 desktop application
+
+Phase 4 turns the port into a usable desktop VNA. `VnaController` lives in
+the headless `nanovna_session` library so CTest can exercise connect,
+sweep, Freeze/Pause, calibration, Touchstone, and shutdown without a GPU.
+
+The main window provides:
+
+- Serial panel: Rescan, `ReplayVNA (Demo)` plus discovered ports, Connect /
+  Disconnect, optional Replay Touchstone load, device model / firmware /
+  frequency limits, points and bandwidth
+- Sweep panel: Start / Stop / Center / Span with 64-bit SI sync, segments,
+  Single / Continuous / Averaged modes, Sweep / Stop, oscilloscope-style
+  Freeze / Pause, and a progress bar
+- Marker panel: M1–M4+ enable, add/remove, frequency entry, Min S11 /
+  Max S21 / Min SWR snap, live RF readout, and `Δ = M2 − M1`
+- Calibration, analysis, and display dialogs plus File / View menus for
+  Touchstone open/save, reference traces, screenshots, chart layout, and
+  Dark / Light theme (`QSettings`)
+
+`SerialTransport` and `VNA` are opened, used, and closed only on the
+dedicated worker `QThread`. `requestStop()`, `setPaused()`, and
+`setFrozen()` are called directly. Disconnect and application shutdown
+stop the sweep, join the worker thread, and destroy the hardware objects
+on that thread.
+
+Phase 4 CTest suites (headless, `ReplayVNA`, no GPU widget):
+
+- `test_vna_controller` — Replay connect, single and continuous sweep,
+  Freeze / Pause / Resume, calibration capture / apply / clear, reference
+  set / clear, Touchstone round-trip, disconnect, and destruction while
+  sweeping
+- `test_ui_models` — Start/Stop ↔ Center/Span 64-bit sync, marker peak
+  search, delta-marker formatting, and layout/settings serialization
 
 ## License
 

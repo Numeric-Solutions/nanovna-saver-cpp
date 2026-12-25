@@ -1,0 +1,182 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "ui/panels/SerialControlWidget.hpp"
+
+#include "core/Formatting.hpp"
+#include "session/VnaController.hpp"
+
+#include <QComboBox>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QVBoxLayout>
+
+namespace nanovna {
+
+SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *parent)
+    : QGroupBox(QStringLiteral("Serial port control"), parent)
+    , controller_(controller)
+{
+    auto *layout = new QVBoxLayout(this);
+    auto *port_row = new QHBoxLayout();
+    port_combo_ = new QComboBox(this);
+    port_combo_->setMinimumWidth(180);
+    rescan_button_ = new QPushButton(QStringLiteral("Rescan"), this);
+    port_row->addWidget(new QLabel(QStringLiteral("Port"), this));
+    port_row->addWidget(port_combo_, 1);
+    port_row->addWidget(rescan_button_);
+    layout->addLayout(port_row);
+
+    connect_button_ = new QPushButton(QStringLiteral("Connect"), this);
+    load_replay_button_ = new QPushButton(QStringLiteral("Load Replay Touchstone…"), this);
+    layout->addWidget(connect_button_);
+    layout->addWidget(load_replay_button_);
+
+    status_label_ = new QLabel(QStringLiteral("Disconnected"), this);
+    status_label_->setWordWrap(true);
+    layout->addWidget(status_label_);
+
+    auto *form = new QFormLayout();
+    points_spin_ = new QSpinBox(this);
+    points_spin_->setRange(11, 1001);
+    points_spin_->setValue(101);
+    bandwidth_spin_ = new QSpinBox(this);
+    bandwidth_spin_->setRange(10, 100000);
+    bandwidth_spin_->setValue(1000);
+    bandwidth_spin_->setSuffix(QStringLiteral(" Hz"));
+    form->addRow(QStringLiteral("Points"), points_spin_);
+    form->addRow(QStringLiteral("Bandwidth"), bandwidth_spin_);
+    layout->addLayout(form);
+
+    connect(rescan_button_, &QPushButton::clicked, this, [this]() {
+        if (controller_ != nullptr) {
+            controller_->rescanPorts();
+        }
+    });
+    connect(connect_button_, &QPushButton::clicked, this, &SerialControlWidget::toggleConnect);
+    connect(load_replay_button_, &QPushButton::clicked, this, &SerialControlWidget::loadReplayFile);
+    connect(points_spin_, &QSpinBox::valueChanged, this, [this](int value) {
+        if (controller_ != nullptr && controller_->isConnected()) {
+            controller_->setDevicePoints(value);
+        }
+    });
+    connect(bandwidth_spin_, &QSpinBox::valueChanged, this, [this](int value) {
+        if (controller_ != nullptr && controller_->isConnected()) {
+            controller_->setDeviceBandwidth(value);
+        }
+    });
+    if (controller_ != nullptr) {
+        connect(controller_, &VnaController::portsChanged, this, &SerialControlWidget::rebuildPorts);
+        connect(controller_, &VnaController::connectionChanged, this, [this](bool) { refresh(); });
+        connect(controller_, &VnaController::deviceInfoChanged, this, &SerialControlWidget::refresh);
+    }
+    rebuildPorts();
+    refresh();
+}
+
+void SerialControlWidget::rebuildPorts()
+{
+    const QString current = port_combo_->currentData().toString();
+    port_combo_->clear();
+    port_combo_->addItem(QStringLiteral("ReplayVNA (Demo)"), QStringLiteral("replay"));
+    if (controller_ != nullptr) {
+        for (const DiscoveredInterface &iface : controller_->ports()) {
+            const QString label = iface.type_name.isEmpty()
+                ? iface.port
+                : QStringLiteral("%1 (%2)").arg(iface.port, iface.type_name);
+            port_combo_->addItem(label, iface.port);
+        }
+    }
+    const int index = port_combo_->findData(current);
+    if (index >= 0) {
+        port_combo_->setCurrentIndex(index);
+    }
+}
+
+void SerialControlWidget::toggleConnect()
+{
+    if (controller_ == nullptr) {
+        return;
+    }
+    if (controller_->isConnected()) {
+        controller_->disconnectDevice();
+        return;
+    }
+    const QString id = port_combo_->currentData().toString();
+    if (id == QLatin1String("replay") || id.isEmpty()) {
+        controller_->connectReplay();
+    } else {
+        controller_->connectSerial(id);
+    }
+}
+
+void SerialControlWidget::loadReplayFile()
+{
+    if (controller_ == nullptr) {
+        return;
+    }
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Load Touchstone into ReplayVNA"), {},
+        QStringLiteral("Touchstone (*.s1p *.s2p);;All files (*)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    if (!controller_->isConnected() || !controller_->deviceInfo().replay) {
+        controller_->connectReplay(path);
+        return;
+    }
+    QString error;
+    controller_->loadReplayTouchstone(path, &error);
+}
+
+void SerialControlWidget::refresh()
+{
+    const bool connected = controller_ != nullptr && controller_->isConnected();
+    connect_button_->setText(connected ? QStringLiteral("Disconnect") : QStringLiteral("Connect"));
+    port_combo_->setEnabled(!connected);
+    rescan_button_->setEnabled(!connected);
+    points_spin_->setEnabled(connected);
+    bandwidth_spin_->setEnabled(connected);
+    load_replay_button_->setEnabled(true);
+    if (!connected) {
+        status_label_->setText(QStringLiteral("Disconnected"));
+        return;
+    }
+    const DeviceInfo &info = controller_->deviceInfo();
+    status_label_->setText(
+        QStringLiteral("%1\nFirmware %2\n%3 – %4\n%5 points, %6 Hz IF")
+            .arg(info.name, info.version, formatFrequency(static_cast<double>(info.min_freq_hz)),
+                 formatFrequency(static_cast<double>(info.max_freq_hz)))
+            .arg(info.datapoints)
+            .arg(info.bandwidth_hz));
+    points_spin_->blockSignals(true);
+    bandwidth_spin_->blockSignals(true);
+    points_spin_->setValue(info.datapoints);
+    if (info.bandwidth_hz > 0) {
+        bandwidth_spin_->setValue(info.bandwidth_hz);
+    }
+    points_spin_->blockSignals(false);
+    bandwidth_spin_->blockSignals(false);
+}
+
+}  // namespace nanovna

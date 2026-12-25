@@ -1,0 +1,141 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "session/AnalysisReport.hpp"
+#include "session/DisplayLayout.hpp"
+#include "session/MarkerSearch.hpp"
+#include "session/SweepRange.hpp"
+#include "ui/charts/MarkerModel.hpp"
+
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QtTest>
+
+class TestUiModels : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void startStopCenterSpanSync();
+    void markerPeakSearch();
+    void deltaMarkerFormatting();
+    void layoutSettingsSerialization();
+    void analysisReportsProduceText();
+};
+
+void TestUiModels::startStopCenterSpanSync()
+{
+    const auto range = nanovna::SweepRange::fromStartStop(1000000, 30000001);
+    QCOMPARE(range.start_hz, std::int64_t{1000000});
+    QCOMPARE(range.stop_hz, std::int64_t{30000001});
+    QCOMPARE(range.spanHz(), std::int64_t{29000001});
+    QCOMPARE(range.centerHz(), std::int64_t{1000000 + 29000001 / 2});
+
+    const auto from_center = nanovna::SweepRange::fromCenterSpan(range.centerHz(), range.spanHz());
+    QCOMPARE(from_center.spanHz(), range.spanHz());
+    QVERIFY(from_center.start_hz >= 1);
+    QVERIFY(from_center.stop_hz >= from_center.start_hz);
+
+    const auto ghz = nanovna::SweepRange::fromStartStop(50000, 6300000000LL);
+    QCOMPARE(ghz.stop_hz, std::int64_t{6300000000LL});
+    const auto clamped = nanovna::SweepRange::clampToDevice(ghz, 50000, 900000000);
+    QCOMPARE(clamped.stop_hz, std::int64_t{900000000});
+}
+
+void TestUiModels::markerPeakSearch()
+{
+    std::vector<nanovna::Datapoint> s11 = {
+        {1000000, 0.8, 0.0},
+        {2000000, 0.1, 0.0},
+        {3000000, 0.4, 0.0},
+    };
+    std::vector<nanovna::Datapoint> s21 = {
+        {1000000, 0.2, 0.0},
+        {2000000, 0.9, 0.0},
+        {3000000, 0.3, 0.0},
+    };
+    const auto min_s11 = nanovna::findPeakFrequency(s11, s21, nanovna::MarkerPeakKind::MinS11);
+    QVERIFY(min_s11.has_value());
+    QCOMPARE(*min_s11, std::int64_t{2000000});
+    const auto max_s21 = nanovna::findPeakFrequency(s11, s21, nanovna::MarkerPeakKind::MaxS21);
+    QVERIFY(max_s21.has_value());
+    QCOMPARE(*max_s21, std::int64_t{2000000});
+    const auto min_swr = nanovna::findPeakFrequency(s11, s21, nanovna::MarkerPeakKind::MinSwr);
+    QVERIFY(min_swr.has_value());
+    QCOMPARE(*min_swr, std::int64_t{2000000});
+}
+
+void TestUiModels::deltaMarkerFormatting()
+{
+    std::vector<nanovna::Datapoint> s11 = {
+        {1000000, 0.2, 0.0},
+        {2000000, 0.1, 0.0},
+    };
+    const nanovna::MarkerDelta delta =
+        nanovna::MarkerModel::delta(s11, 1000000, 2000000);
+    QVERIFY(delta.valid);
+    QCOMPARE(delta.delta_freq_hz, std::int64_t{1000000});
+    const QString text = nanovna::formatMarkerDelta(delta, {});
+    QVERIFY(text.contains(QStringLiteral("Δ")));
+    QVERIFY(text.contains(QStringLiteral("M2")));
+}
+
+void TestUiModels::layoutSettingsSerialization()
+{
+    nanovna::DisplayLayout layout;
+    layout.grid = nanovna::ChartGridLayout::OneByTwo;
+    layout.theme = nanovna::ChartThemeMode::Light;
+    layout.chart_kinds[0] = nanovna::ChartKind::Swr;
+    layout.chart_kinds[1] = nanovna::ChartKind::LogMagS21;
+    const QString encoded = nanovna::serializeDisplayLayout(layout);
+    const nanovna::DisplayLayout decoded = nanovna::parseDisplayLayout(encoded);
+    QCOMPARE(decoded.grid, layout.grid);
+    QCOMPARE(decoded.theme, layout.theme);
+    QCOMPARE(decoded.chart_kinds[0], layout.chart_kinds[0]);
+    QCOMPARE(decoded.chart_kinds[1], layout.chart_kinds[1]);
+    QCOMPARE(nanovna::gridSlotCount(decoded.grid), 2);
+    QCOMPARE(nanovna::gridColumns(nanovna::ChartGridLayout::TwoByOne), 1);
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("ui.ini")), QSettings::IniFormat);
+    nanovna::saveDisplayLayout(settings, layout);
+    const nanovna::DisplayLayout loaded = nanovna::loadDisplayLayout(settings);
+    QCOMPARE(loaded.grid, layout.grid);
+    QCOMPARE(loaded.theme, layout.theme);
+}
+
+void TestUiModels::analysisReportsProduceText()
+{
+    std::vector<nanovna::Datapoint> s11;
+    std::vector<nanovna::Datapoint> s21;
+    for (int i = 0; i < 21; ++i) {
+        const auto freq = 1000000LL * (i + 1);
+        s11.push_back({freq, 0.2, 0.05});
+        const double mag = i == 10 ? 0.9 : 0.2;
+        s21.push_back({freq, mag, 0.0});
+    }
+    const QString peak = nanovna::runAnalysis(nanovna::AnalysisKind::PeakSearch, s11, s21, 11000000);
+    QVERIFY(peak.contains(QStringLiteral("Peak")));
+    const QString vswr = nanovna::runAnalysis(nanovna::AnalysisKind::Vswr, s11, s21, 0);
+    QVERIFY(!vswr.isEmpty());
+}
+
+QTEST_MAIN(TestUiModels)
+#include "test_ui_models.moc"

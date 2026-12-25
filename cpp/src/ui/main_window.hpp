@@ -19,26 +19,26 @@
 
 #pragma once
 
-#include "core/RFTools.hpp"
+#include "session/DisplayLayout.hpp"
 #include "ui/charts/ChartTypes.hpp"
 
 #include <QMainWindow>
 #include <array>
 #include <memory>
-#include <vector>
 
-class QComboBox;
 class QGridLayout;
 class QLabel;
-class QPushButton;
-class QThread;
-class QTimer;
+class QWidget;
 
 namespace nanovna {
 
+class AnalysisDialog;
+class CalibrationDialog;
 class ChartWidget;
-class ReplayVNA;
-class SweepWorker;
+class MarkerControlWidget;
+class SerialControlWidget;
+class SweepControlWidget;
+class VnaController;
 
 class MainWindow : public QMainWindow
 {
@@ -48,40 +48,53 @@ public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
 
+    CalibrationDialog *calibrationDialog();
+    AnalysisDialog *analysisDialog();
+
+protected:
+    void closeEvent(QCloseEvent *event) override;
+
 private:
     struct Pane {
-        QComboBox *kind = nullptr;
         ChartWidget *chart = nullptr;
+        QWidget *cell = nullptr;
     };
 
     void buildUi();
-    void startReplaySweep();
-    void stopReplaySweep();
+    void buildMenus();
+    void rebuildChartGrid();
+    void applyLayout(const DisplayLayout &layout);
+    void applyTheme();
     void applySweepToCharts();
-    void replacePaneChart(int index, ChartKind kind);
-    void resetAllZoom();
-    void toggleAllUnits();
     void feedChart(ChartWidget *chart, ChartKind kind);
     [[nodiscard]] ChartWidget *makeChart(ChartKind kind, QWidget *parent);
-    void applySharedUnits(ChartWidget *chart, ChartKind kind);
-    [[nodiscard]] QString findSampleTouchstone() const;
+    void replacePaneChart(int index, ChartKind kind);
+    void updateStatus();
+    void persistSettings();
+    void restoreSettings();
+    void openSweepFile();
+    void openReferenceFile();
+    void saveSweepFile(int ports);
+    void saveScreenshot();
+    void showCalibration();
+    void showAnalysis();
+    void showDisplaySettings();
+    void rememberRecent(const QString &path);
 
-    std::array<Pane, 4> panes_{};
+    VnaController *controller_ = nullptr;
+    SerialControlWidget *serial_panel_ = nullptr;
+    SweepControlWidget *sweep_panel_ = nullptr;
+    MarkerControlWidget *marker_panel_ = nullptr;
+    CalibrationDialog *calibration_dialog_ = nullptr;
+    AnalysisDialog *analysis_dialog_ = nullptr;
     QGridLayout *grid_ = nullptr;
-    QPushButton *freeze_button_ = nullptr;
-    QPushButton *pause_button_ = nullptr;
+    QWidget *grid_host_ = nullptr;
     QLabel *hover_label_ = nullptr;
-
-    QThread *sweep_thread_ = nullptr;
-    SweepWorker *worker_ = nullptr;
-    QTimer *refresh_timer_ = nullptr;
-    bool sweep_dirty_ = false;
-    bool linear_units_ = false;
-    std::shared_ptr<ReplayVNA> replay_;
-    std::vector<Datapoint> live_s11_;
-    std::vector<Datapoint> live_s21_;
-    std::vector<Datapoint> reference_s11_;
-    std::vector<Datapoint> reference_s21_;
+    QLabel *status_connection_ = nullptr;
+    QLabel *status_calibration_ = nullptr;
+    QLabel *status_sweep_ = nullptr;
+    std::array<Pane, 4> panes_{};
+    DisplayLayout layout_{};
 };
 
 }  // namespace nanovna

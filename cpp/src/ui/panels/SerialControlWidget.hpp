@@ -1,0 +1,57 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#pragma once
+
+#include <QGroupBox>
+
+class QComboBox;
+class QLabel;
+class QPushButton;
+class QSpinBox;
+
+namespace nanovna {
+
+class VnaController;
+
+class SerialControlWidget : public QGroupBox
+{
+    Q_OBJECT
+
+public:
+    explicit SerialControlWidget(VnaController *controller, QWidget *parent = nullptr);
+
+    void refresh();
+
+private:
+    void rebuildPorts();
+    void toggleConnect();
+    void loadReplayFile();
+
+    VnaController *controller_ = nullptr;
+    QComboBox *port_combo_ = nullptr;
+    QPushButton *rescan_button_ = nullptr;
+    QPushButton *connect_button_ = nullptr;
+    QPushButton *load_replay_button_ = nullptr;
+    QLabel *status_label_ = nullptr;
+    QSpinBox *points_spin_ = nullptr;
+    QSpinBox *bandwidth_spin_ = nullptr;
+};
+
+}  // namespace nanovna
