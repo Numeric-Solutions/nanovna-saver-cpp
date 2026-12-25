@@ -6,7 +6,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(nanovna-saver-cpp
-    VERSION 0.0.0
+    VERSION 0.1.0
     DESCRIPTION "Qt 6 / C++20 port of NanoVNA-Saver"
     LANGUAGES CXX
 )
@@ -21,25 +21,43 @@ qt_standard_project_setup()
 
 function(nanovna_set_warnings target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 /permissive-)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /WX)
     else()
-        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(${target} PRIVATE
+            -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
+        )
     endif()
 endfunction()
 
 add_library(nanovna_core STATIC
     src/core/version.cpp
     src/core/version.hpp
+    src/core/RFTools.cpp
+    src/core/RFTools.hpp
+    src/core/SITools.cpp
+    src/core/SITools.hpp
+    src/core/Formatting.cpp
+    src/core/Formatting.hpp
+    src/core/Touchstone.cpp
+    src/core/Touchstone.hpp
+    src/core/Calibration.cpp
+    src/core/Calibration.hpp
+    src/core/TDR.cpp
+    src/core/TDR.hpp
+    src/core/Analysis.cpp
+    src/core/Analysis.hpp
 )
 add_library(nanovna::core ALIAS nanovna_core)
 target_include_directories(nanovna_core
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
+target_include_directories(nanovna_core SYSTEM PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/pocketfft
+)
 target_link_libraries(nanovna_core
     PUBLIC
         Qt6::Core
-        Qt6::SerialPort
 )
 target_compile_features(nanovna_core PUBLIC cxx_std_20)
 nanovna_set_warnings(nanovna_core)
@@ -60,6 +78,7 @@ target_link_libraries(nanovna_ui
         nanovna_core
         Qt6::Widgets
         Qt6::CanvasPainter
+        Qt6::SerialPort
 )
 target_compile_features(nanovna_ui PUBLIC cxx_std_20)
 nanovna_set_warnings(nanovna_ui)

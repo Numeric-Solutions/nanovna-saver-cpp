@@ -1,0 +1,223 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "core/Calibration.hpp"
+#include "golden_support.hpp"
+
+#include <QDir>
+#include <QFile>
+
+#include <cmath>
+#include <stdexcept>
+
+namespace {
+
+nanovna::Calibration idealCal()
+{
+    nanovna::Calibration cal;
+    cal.cal_element.short_state = QStringLiteral("IDEAL");
+    cal.cal_element.open_state = QStringLiteral("IDEAL");
+    cal.cal_element.load_state = QStringLiteral("IDEAL");
+    cal.cal_element.through_is_ideal = true;
+    return cal;
+}
+
+std::vector<nanovna::Datapoint> sweepFrom(const QJsonArray &array)
+{
+    std::vector<nanovna::Datapoint> out;
+    for (const QJsonValue &value : array) {
+        out.push_back(jsonDatapoint(value.toObject()));
+    }
+    return out;
+}
+
+}  // namespace
+
+class TestCalibration : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void goldenVectors();
+    void interpolationOutOfRange();
+    void emptyCalibrationRejected();
+    void nonIdealGammaModels();
+    void saveReloadPrecision();
+    void rejectsBadCalibration();
+};
+
+void TestCalibration::goldenVectors()
+{
+    const QJsonObject root = loadGolden(QStringLiteral("calibration_golden.json"));
+    const QJsonArray cases = root.value(QStringLiteral("cases")).toArray();
+    for (const QJsonValue &value : cases) {
+        const QJsonObject obj = value.toObject();
+        nanovna::Calibration cal = idealCal();
+        cal.insert(QStringLiteral("short"), sweepFrom(obj.value(QStringLiteral("short")).toArray()));
+        cal.insert(QStringLiteral("open"), sweepFrom(obj.value(QStringLiteral("open")).toArray()));
+        cal.insert(QStringLiteral("load"), sweepFrom(obj.value(QStringLiteral("load")).toArray()));
+        if (obj.contains(QStringLiteral("through"))) {
+            cal.insert(QStringLiteral("through"),
+                       sweepFrom(obj.value(QStringLiteral("through")).toArray()));
+            cal.insert(QStringLiteral("thrurefl"),
+                       sweepFrom(obj.value(QStringLiteral("thrurefl")).toArray()));
+            cal.insert(QStringLiteral("isolation"),
+                       sweepFrom(obj.value(QStringLiteral("isolation")).toArray()));
+        }
+        cal.calcCorrections();
+
+        if (obj.contains(QStringLiteral("error_terms"))) {
+            for (const QJsonValue &term_v : obj.value(QStringLiteral("error_terms")).toArray()) {
+                const QJsonObject term = term_v.toObject();
+                const auto freq =
+                    static_cast<std::int64_t>(jsonNumber(term.value(QStringLiteral("freq_hz"))));
+                const nanovna::CalData &got = cal.dataset.at(freq);
+                compareComplex(got.e00, jsonComplex(term.value(QStringLiteral("e00"))), 1e-12,
+                               1e-10);
+                compareComplex(got.e11, jsonComplex(term.value(QStringLiteral("e11"))), 1e-12,
+                               1e-10);
+                compareComplex(got.delta_e, jsonComplex(term.value(QStringLiteral("delta_e"))),
+                               1e-12, 1e-10);
+                if (term.contains(QStringLiteral("e10e32"))) {
+                    compareComplex(got.e10e01, jsonComplex(term.value(QStringLiteral("e10e01"))),
+                                   1e-12, 1e-10);
+                    compareComplex(got.e30, jsonComplex(term.value(QStringLiteral("e30"))), 1e-12,
+                                   1e-10);
+                    compareComplex(got.e22, jsonComplex(term.value(QStringLiteral("e22"))), 1e-12,
+                                   1e-10);
+                    compareComplex(got.e10e32, jsonComplex(term.value(QStringLiteral("e10e32"))),
+                                   1e-12, 1e-10);
+                }
+            }
+        }
+
+        const auto measured = sweepFrom(obj.value(QStringLiteral("measured_s11")).toArray());
+        const QJsonArray corrected = obj.value(QStringLiteral("corrected_s11")).toArray();
+        QCOMPARE(static_cast<int>(measured.size()), corrected.size());
+        for (int i = 0; i < corrected.size(); ++i) {
+            const nanovna::Datapoint got = cal.correct11(measured[static_cast<std::size_t>(i)]);
+            const nanovna::Datapoint want = jsonDatapoint(corrected.at(i).toObject());
+            compareNumber(got.re, want.re, 1e-12, 1e-9);
+            compareNumber(got.im, want.im, 1e-12, 1e-9);
+        }
+        if (obj.contains(QStringLiteral("corrected_s21"))) {
+            const auto s21 = sweepFrom(obj.value(QStringLiteral("measured_s21")).toArray());
+            const QJsonArray corr21 = obj.value(QStringLiteral("corrected_s21")).toArray();
+            for (int i = 0; i < corr21.size(); ++i) {
+                const nanovna::Datapoint got =
+                    cal.correct21(s21[static_cast<std::size_t>(i)],
+                                  measured[static_cast<std::size_t>(i)]);
+                const nanovna::Datapoint want = jsonDatapoint(corr21.at(i).toObject());
+                compareNumber(got.re, want.re, 1e-12, 1e-9);
+                compareNumber(got.im, want.im, 1e-12, 1e-9);
+            }
+        }
+    }
+}
+
+void TestCalibration::interpolationOutOfRange()
+{
+    nanovna::Calibration cal = idealCal();
+    cal.insert(QStringLiteral("short"),
+               {{100000000, -0.9, 0.0}, {200000000, -0.8, 0.0}});
+    cal.insert(QStringLiteral("open"), {{100000000, 0.9, 0.0}, {200000000, 0.8, 0.0}});
+    cal.insert(QStringLiteral("load"), {{100000000, 0.01, 0.0}, {200000000, 0.02, 0.0}});
+    cal.calcCorrections();
+    const nanovna::Datapoint below = cal.correct11({50000000, 0.1, 0.0});
+    const nanovna::Datapoint at_min = cal.correct11({100000000, 0.1, 0.0});
+    compareNumber(below.re, at_min.re, 1e-12, 1e-12);
+    const nanovna::Datapoint above = cal.correct11({300000000, 0.1, 0.0});
+    const nanovna::Datapoint at_max = cal.correct11({200000000, 0.1, 0.0});
+    compareNumber(above.re, at_max.re, 1e-12, 1e-12);
+}
+
+void TestCalibration::emptyCalibrationRejected()
+{
+    nanovna::Calibration cal = idealCal();
+    QVERIFY_EXCEPTION_THROWN(cal.calcCorrections(), std::invalid_argument);
+}
+
+void TestCalibration::nonIdealGammaModels()
+{
+    nanovna::Calibration cal;
+    cal.cal_element.short_state = QStringLiteral("MODEL");
+    cal.cal_element.open_state = QStringLiteral("MODEL");
+    cal.cal_element.load_state = QStringLiteral("MODEL");
+    const nanovna::Complex gs = cal.gammaShort(100000000);
+    const nanovna::Complex go = cal.gammaOpen(100000000);
+    const nanovna::Complex gl = cal.gammaLoad(100000000);
+    QVERIFY(gs.real() < 0.0);
+    QVERIFY(std::abs(std::abs(gs) - 1.0) < 0.05);
+    QVERIFY(go.real() > 0.0);
+    QVERIFY(std::abs(std::abs(go) - 1.0) < 0.05);
+    compareComplex(gl, nanovna::kIdealLoad, 1e-12, 1e-12);
+    cal.cal_element.through_is_ideal = false;
+    cal.cal_element.through_length = 1e-9;
+    const nanovna::Complex gt = cal.gammaThrough(100000000);
+    QVERIFY(std::abs(std::abs(gt) - 1.0) < 1e-12);
+}
+
+void TestCalibration::saveReloadPrecision()
+{
+    nanovna::Calibration cal = idealCal();
+    cal.insert(QStringLiteral("short"), {{100000000, -0.9123456789012345, 0.1234567890123456}});
+    cal.insert(QStringLiteral("open"), {{100000000, 0.9123456789012345, -0.1234567890123456}});
+    cal.insert(QStringLiteral("load"), {{100000000, 0.0123456789012345, -0.0012345678901234}});
+    const QString path = QDir::temp().filePath(QStringLiteral("nanovna-cal-roundtrip.cal"));
+    cal.save(path);
+    nanovna::Calibration loaded;
+    loaded.load(path);
+    const nanovna::CalData &got = loaded.dataset.at(100000000);
+    compareNumber(got.short_m.real(), -0.9123456789012345, 1e-15, 1e-15);
+    compareNumber(got.short_m.imag(), 0.1234567890123456, 1e-15, 1e-15);
+    QFile::remove(path);
+}
+
+void TestCalibration::rejectsBadCalibration()
+{
+    nanovna::Calibration cal = idealCal();
+    cal.insert(QStringLiteral("short"), {{100000000, -1.0, 0.0}});
+    cal.insert(QStringLiteral("open"), {{100000000, -1.0, 0.0}});
+    cal.insert(QStringLiteral("load"), {{100000000, 0.0, 0.0}});
+    bool threw = false;
+    try {
+        cal.calcCorrections();
+    } catch (const std::exception &) {
+        threw = true;
+    }
+    QVERIFY(threw);
+    QVERIFY(!cal.is_calculated);
+
+    nanovna::Calibration file_cal = idealCal();
+    file_cal.cal_element.short_state = QStringLiteral("FILE");
+    file_cal.insert(QStringLiteral("short"), {{100000000, -0.9, 0.0}});
+    file_cal.insert(QStringLiteral("open"), {{100000000, 0.9, 0.0}});
+    file_cal.insert(QStringLiteral("load"), {{100000000, 0.0, 0.0}});
+    threw = false;
+    try {
+        file_cal.calcCorrections();
+    } catch (const std::exception &) {
+        threw = true;
+    }
+    QVERIFY(threw);
+    QVERIFY(!file_cal.is_calculated);
+}
+
+QTEST_APPLESS_MAIN(TestCalibration)
+#include "test_calibration.moc"
