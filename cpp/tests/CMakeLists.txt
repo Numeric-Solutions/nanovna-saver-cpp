@@ -82,3 +82,49 @@ endfunction()
 
 nanovna_add_chart_test(test_chart_math test_chart_math.cpp)
 nanovna_add_chart_test(test_smith_geometry test_smith_geometry.cpp)
+
+function(nanovna_add_session_test target)
+    qt_add_executable(${target} ${ARGN})
+    target_link_libraries(${target}
+        PRIVATE
+            nanovna_session
+            Qt6::Test
+    )
+    target_include_directories(${target}
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}
+            ${CMAKE_SOURCE_DIR}/src
+    )
+    target_compile_definitions(${target}
+        PRIVATE
+            NANOVNA_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/../tests/data"
+    )
+    nanovna_set_warnings(${target})
+    add_test(NAME ${target} COMMAND ${target})
+    set_tests_properties(${target} PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 60
+    )
+endfunction()
+
+nanovna_add_session_test(test_vna_controller test_vna_controller.cpp)
+nanovna_add_session_test(test_ui_models test_ui_models.cpp)
+
+qt_add_executable(test_marker_panel test_marker_panel.cpp)
+target_link_libraries(test_marker_panel
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_marker_panel
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_marker_panel)
+add_test(NAME test_marker_panel COMMAND test_marker_panel)
+set_tests_properties(test_marker_panel PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 60
+)

@@ -19,11 +19,8 @@
 
 #include "ui/main_window.hpp"
 
-#include "core/Touchstone.hpp"
-#include "core/version.hpp"
-#include "hardware/ReplayVNA.h"
-#include "hardware/SweepSettings.h"
-#include "hardware/SweepWorker.h"
+#include "session/VnaController.hpp"
+#include "ui/charts/ChartTheme.hpp"
 #include "ui/charts/ChartWidget.hpp"
 #include "ui/charts/GroupDelayChart.hpp"
 #include "ui/charts/LogMagChart.hpp"
@@ -31,109 +28,192 @@
 #include "ui/charts/SWRChart.hpp"
 #include "ui/charts/SmithChart.hpp"
 #include "ui/charts/TDRChart.hpp"
+#include "ui/dialogs/AnalysisDialog.hpp"
+#include "ui/dialogs/CalibrationDialog.hpp"
+#include "ui/dialogs/DisplaySettingsDialog.hpp"
+#include "ui/panels/MarkerControlWidget.hpp"
+#include "ui/panels/SerialControlWidget.hpp"
+#include "ui/panels/SweepControlWidget.hpp"
 
-#include <QComboBox>
-#include <QCoreApplication>
-#include <QDir>
-#include <QFileInfo>
+#include <QAction>
+#include <QApplication>
+#include <QCloseEvent>
+#include <QFileDialog>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QMetaObject>
-#include <QPushButton>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPalette>
+#include <QPixmap>
+#include <QScrollArea>
+#include <QSettings>
+#include <QSplitter>
 #include <QStatusBar>
-#include <QThread>
-#include <QTimer>
+#include <QToolBar>
 #include <QVBoxLayout>
-#include <QWidget>
 
 namespace nanovna {
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
+    , controller_(new VnaController(this))
 {
-    setWindowTitle(QStringLiteral("NanoVNA-Saver C++ (Phase 3)"));
-    resize(1280, 860);
+    setWindowTitle(QStringLiteral("NanoVNA-Saver C++"));
+    resize(1440, 900);
+    restoreSettings();
     buildUi();
-    startReplaySweep();
-    statusBar()->showMessage(
-        QStringLiteral("%1  |  %2").arg(coreVersion(), coreLicense()));
+    buildMenus();
+    applyTheme();
+    rebuildChartGrid();
+    updateStatus();
 }
 
 MainWindow::~MainWindow()
 {
-    stopReplaySweep();
+    persistSettings();
+    if (controller_ != nullptr) {
+        controller_->shutdown();
+    }
+}
+
+CalibrationDialog *MainWindow::calibrationDialog()
+{
+    showCalibration();
+    return calibration_dialog_;
+}
+
+AnalysisDialog *MainWindow::analysisDialog()
+{
+    showAnalysis();
+    return analysis_dialog_;
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    persistSettings();
+    if (controller_ != nullptr) {
+        controller_->shutdown();
+    }
+    QMainWindow::closeEvent(event);
 }
 
 void MainWindow::buildUi()
 {
-    auto *central = new QWidget(this);
-    auto *root = new QVBoxLayout(central);
+    auto *splitter = new QSplitter(this);
+    auto *left_host = new QWidget(splitter);
+    auto *left = new QVBoxLayout(left_host);
+    serial_panel_ = new SerialControlWidget(controller_, left_host);
+    sweep_panel_ = new SweepControlWidget(controller_, left_host);
+    marker_panel_ = new MarkerControlWidget(controller_, left_host);
+    left->addWidget(serial_panel_);
+    left->addWidget(sweep_panel_);
+    left->addWidget(marker_panel_);
+    left->addStretch(1);
+    auto *scroll = new QScrollArea(splitter);
+    scroll->setWidgetResizable(true);
+    scroll->setWidget(left_host);
+    scroll->setMinimumWidth(340);
 
-    auto *toolbar = new QHBoxLayout();
-    freeze_button_ = new QPushButton(QStringLiteral("Freeze"), central);
-    freeze_button_->setCheckable(true);
-    pause_button_ = new QPushButton(QStringLiteral("Pause"), central);
-    pause_button_->setCheckable(true);
-    auto *reset = new QPushButton(QStringLiteral("Reset zoom"), central);
-    auto *units = new QPushButton(QStringLiteral("Toggle units"), central);
-    auto *reference = new QPushButton(QStringLiteral("Capture reference"), central);
-    hover_label_ = new QLabel(QStringLiteral("Hover a chart for live readout"), central);
-    hover_label_->setMinimumWidth(280);
-    toolbar->addWidget(freeze_button_);
-    toolbar->addWidget(pause_button_);
-    toolbar->addWidget(reset);
-    toolbar->addWidget(units);
-    toolbar->addWidget(reference);
-    toolbar->addWidget(hover_label_, 1);
-    root->addLayout(toolbar);
-
-    auto *grid_host = new QWidget(central);
-    grid_ = new QGridLayout(grid_host);
+    auto *right = new QWidget(splitter);
+    auto *right_layout = new QVBoxLayout(right);
+    hover_label_ = new QLabel(QStringLiteral("Hover a chart for live readout"), right);
+    right_layout->addWidget(hover_label_);
+    grid_host_ = new QWidget(right);
+    grid_ = new QGridLayout(grid_host_);
     grid_->setContentsMargins(0, 0, 0, 0);
-    const ChartKind defaults[4] = {ChartKind::Smith, ChartKind::LogMagS11, ChartKind::Swr,
-                                   ChartKind::Tdr};
-    for (int i = 0; i < 4; ++i) {
-        auto *cell = new QWidget(grid_host);
-        auto *cell_layout = new QVBoxLayout(cell);
-        cell_layout->setContentsMargins(4, 4, 4, 4);
-        panes_[static_cast<std::size_t>(i)].kind = new QComboBox(cell);
-        for (int k = 0; k <= static_cast<int>(ChartKind::Tdr); ++k) {
-            const auto kind = static_cast<ChartKind>(k);
-            panes_[static_cast<std::size_t>(i)].kind->addItem(chartKindName(kind), k);
-        }
-        panes_[static_cast<std::size_t>(i)].kind->setCurrentIndex(static_cast<int>(defaults[i]));
-        cell_layout->addWidget(panes_[static_cast<std::size_t>(i)].kind);
-        panes_[static_cast<std::size_t>(i)].chart = makeChart(defaults[i], cell);
-        cell_layout->addWidget(panes_[static_cast<std::size_t>(i)].chart, 1);
-        grid_->addWidget(cell, i / 2, i % 2);
-        connect(panes_[static_cast<std::size_t>(i)].kind, &QComboBox::currentIndexChanged, this,
-                [this, i](int index) { replacePaneChart(i, static_cast<ChartKind>(index)); });
-    }
-    root->addWidget(grid_host, 1);
-    setCentralWidget(central);
+    right_layout->addWidget(grid_host_, 1);
 
-    connect(freeze_button_, &QPushButton::toggled, this, [this](bool checked) {
-        if (worker_ != nullptr) {
-            worker_->setFrozen(checked);
-        }
-        statusBar()->showMessage(checked ? QStringLiteral("Sweep frozen")
-                                         : QStringLiteral("Sweep live"));
+    splitter->addWidget(scroll);
+    splitter->addWidget(right);
+    splitter->setStretchFactor(1, 1);
+    setCentralWidget(splitter);
+
+    status_connection_ = new QLabel(this);
+    status_calibration_ = new QLabel(this);
+    status_sweep_ = new QLabel(this);
+    statusBar()->addWidget(status_connection_, 1);
+    statusBar()->addWidget(status_calibration_, 1);
+    statusBar()->addPermanentWidget(status_sweep_);
+
+    connect(controller_, &VnaController::liveDataChanged, this, &MainWindow::applySweepToCharts);
+    connect(controller_, &VnaController::referenceChanged, this, &MainWindow::applySweepToCharts);
+    connect(controller_, &VnaController::markersChanged, this, &MainWindow::applySweepToCharts);
+    connect(controller_, &VnaController::connectionChanged, this, [this](bool) { updateStatus(); });
+    connect(controller_, &VnaController::calibrationChanged, this, [this]() { updateStatus(); });
+    connect(controller_, &VnaController::sweepStarted, this, [this]() { updateStatus(); });
+    connect(controller_, &VnaController::sweepFinished, this, [this]() { updateStatus(); });
+    connect(controller_, &VnaController::errorOccurred, this, [this](const QString &message) {
+        statusBar()->showMessage(message, 8000);
     });
-    connect(pause_button_, &QPushButton::toggled, this, [this](bool checked) {
-        if (worker_ != nullptr) {
-            worker_->setPaused(checked);
-        }
-        statusBar()->showMessage(checked ? QStringLiteral("Sweep paused")
-                                         : QStringLiteral("Sweep running"));
+    connect(controller_, &VnaController::statusMessage, this, [this](const QString &message) {
+        statusBar()->showMessage(message, 4000);
+        updateStatus();
     });
-    connect(reset, &QPushButton::clicked, this, &MainWindow::resetAllZoom);
-    connect(units, &QPushButton::clicked, this, &MainWindow::toggleAllUnits);
-    connect(reference, &QPushButton::clicked, this, [this]() {
-        reference_s11_ = live_s11_;
-        reference_s21_ = live_s21_;
-        applySweepToCharts();
+}
+
+void MainWindow::buildMenus()
+{
+    auto *file_menu = menuBar()->addMenu(QStringLiteral("&File"));
+    file_menu->addAction(QStringLiteral("Open sweep…"), this, &MainWindow::openSweepFile);
+    file_menu->addAction(QStringLiteral("Open reference…"), this, &MainWindow::openReferenceFile);
+    file_menu->addAction(QStringLiteral("Save .s1p…"), this, [this]() { saveSweepFile(1); });
+    file_menu->addAction(QStringLiteral("Save .s2p…"), this, [this]() { saveSweepFile(2); });
+    file_menu->addSeparator();
+    file_menu->addAction(QStringLiteral("Set current sweep as reference"), controller_,
+                         &VnaController::setCurrentAsReference);
+    file_menu->addAction(QStringLiteral("Clear reference"), controller_, &VnaController::clearReference);
+    file_menu->addSeparator();
+    file_menu->addAction(QStringLiteral("Save screenshot…"), this, &MainWindow::saveScreenshot);
+    file_menu->addSeparator();
+    file_menu->addAction(QStringLiteral("Quit"), this, &QWidget::close);
+
+    auto *cal_menu = menuBar()->addMenu(QStringLiteral("&Calibration"));
+    cal_menu->addAction(QStringLiteral("Calibration…"), this, &MainWindow::showCalibration);
+
+    auto *analysis_menu = menuBar()->addMenu(QStringLiteral("&Analysis"));
+    analysis_menu->addAction(QStringLiteral("Sweep analysis…"), this, &MainWindow::showAnalysis);
+
+    auto *view_menu = menuBar()->addMenu(QStringLiteral("&View"));
+    view_menu->addAction(QStringLiteral("Display settings…"), this, &MainWindow::showDisplaySettings);
+    view_menu->addAction(QStringLiteral("Dark theme"), this, [this]() {
+        layout_.theme = ChartThemeMode::Dark;
+        applyTheme();
+        persistSettings();
     });
+    view_menu->addAction(QStringLiteral("Light theme"), this, [this]() {
+        layout_.theme = ChartThemeMode::Light;
+        applyTheme();
+        persistSettings();
+    });
+    view_menu->addSeparator();
+    view_menu->addAction(QStringLiteral("Layout 1×1"), this, [this]() {
+        layout_.grid = ChartGridLayout::OneByOne;
+        rebuildChartGrid();
+        persistSettings();
+    });
+    view_menu->addAction(QStringLiteral("Layout 1×2"), this, [this]() {
+        layout_.grid = ChartGridLayout::OneByTwo;
+        rebuildChartGrid();
+        persistSettings();
+    });
+    view_menu->addAction(QStringLiteral("Layout 2×1"), this, [this]() {
+        layout_.grid = ChartGridLayout::TwoByOne;
+        rebuildChartGrid();
+        persistSettings();
+    });
+    view_menu->addAction(QStringLiteral("Layout 2×2"), this, [this]() {
+        layout_.grid = ChartGridLayout::TwoByTwo;
+        rebuildChartGrid();
+        persistSettings();
+    });
+
+    auto *toolbar = addToolBar(QStringLiteral("Main"));
+    toolbar->addAction(QStringLiteral("Open"), this, &MainWindow::openSweepFile);
+    toolbar->addAction(QStringLiteral("Save"), this, [this]() { saveSweepFile(2); });
+    toolbar->addAction(QStringLiteral("Calibration"), this, &MainWindow::showCalibration);
+    toolbar->addAction(QStringLiteral("Analysis"), this, &MainWindow::showAnalysis);
+    toolbar->addAction(QStringLiteral("Display"), this, &MainWindow::showDisplaySettings);
 }
 
 ChartWidget *MainWindow::makeChart(ChartKind kind, QWidget *parent)
@@ -166,35 +246,44 @@ ChartWidget *MainWindow::makeChart(ChartKind kind, QWidget *parent)
         break;
     }
     if (chart != nullptr) {
-        chart->markers().addMarker(0, QColor(0xff, 0x70, 0x43), QStringLiteral("M1"));
+        chart->setTheme(ChartTheme::fromMode(layout_.theme));
         connect(chart, &ChartWidget::hoverChanged, hover_label_, &QLabel::setText);
+        connect(chart, &ChartWidget::hoverChanged, this, [this](const QString &) { updateStatus(); });
     }
     return chart;
 }
 
+void MainWindow::rebuildChartGrid()
+{
+    for (Pane &pane : panes_) {
+        if (pane.cell != nullptr) {
+            pane.cell->deleteLater();
+            pane.cell = nullptr;
+            pane.chart = nullptr;
+        }
+    }
+    const int slot_count = gridSlotCount(layout_.grid);
+    const int columns = gridColumns(layout_.grid);
+    for (int i = 0; i < slot_count; ++i) {
+        auto *cell = new QWidget(grid_host_);
+        auto *cell_layout = new QVBoxLayout(cell);
+        cell_layout->setContentsMargins(4, 4, 4, 4);
+        panes_[static_cast<std::size_t>(i)].cell = cell;
+        panes_[static_cast<std::size_t>(i)].chart =
+            makeChart(layout_.chart_kinds[static_cast<std::size_t>(i)], cell);
+        cell_layout->addWidget(panes_[static_cast<std::size_t>(i)].chart, 1);
+        grid_->addWidget(cell, i / columns, i % columns);
+    }
+    applySweepToCharts();
+}
+
 void MainWindow::replacePaneChart(int index, ChartKind kind)
 {
-    if (index < 0 || index > 3) {
+    if (index < 0 || index >= 4) {
         return;
     }
-    Pane &pane = panes_[static_cast<std::size_t>(index)];
-    QWidget *cell = pane.kind != nullptr ? pane.kind->parentWidget() : nullptr;
-    if (cell == nullptr) {
-        return;
-    }
-    auto *layout = qobject_cast<QVBoxLayout *>(cell->layout());
-    if (layout == nullptr) {
-        return;
-    }
-    if (pane.chart != nullptr) {
-        layout->removeWidget(pane.chart);
-        pane.chart->deleteLater();
-        pane.chart = nullptr;
-    }
-    pane.chart = makeChart(kind, cell);
-    layout->addWidget(pane.chart, 1);
-    applySharedUnits(pane.chart, kind);
-    feedChart(pane.chart, kind);
+    layout_.chart_kinds[static_cast<std::size_t>(index)] = kind;
+    rebuildChartGrid();
 }
 
 void MainWindow::feedChart(ChartWidget *chart, ChartKind kind)
@@ -204,141 +293,169 @@ void MainWindow::feedChart(ChartWidget *chart, ChartKind kind)
     }
     const bool use_s21 = kind == ChartKind::LogMagS21 || kind == ChartKind::PhaseS21
         || kind == ChartKind::GroupDelayS21;
-    chart->setLiveData(use_s21 ? live_s21_ : live_s11_);
-    chart->setReferenceData(use_s21 ? reference_s21_ : reference_s11_);
-    if (!live_s11_.empty()) {
-        const std::int64_t mid =
-            live_s11_[live_s11_.size() / 2].freq_hz;
-        if (!chart->markers().markers().empty()) {
-            chart->markers().setFrequency(chart->markers().markers().front().id, mid);
-        }
-    }
+    chart->setLiveData(use_s21 ? controller_->liveS21() : controller_->liveS11());
+    chart->setReferenceData(use_s21 ? controller_->referenceS21() : controller_->referenceS11());
+    chart->markers().setMarkers(controller_->markers().markers());
+    chart->setTheme(ChartTheme::fromMode(layout_.theme));
     chart->update();
 }
 
 void MainWindow::applySweepToCharts()
 {
-    for (int i = 0; i < 4; ++i) {
-        const auto kind = static_cast<ChartKind>(panes_[static_cast<std::size_t>(i)].kind->currentIndex());
-        feedChart(panes_[static_cast<std::size_t>(i)].chart, kind);
+    const int slot_count = gridSlotCount(layout_.grid);
+    for (int i = 0; i < slot_count; ++i) {
+        feedChart(panes_[static_cast<std::size_t>(i)].chart,
+                  layout_.chart_kinds[static_cast<std::size_t>(i)]);
+    }
+    if (marker_panel_ != nullptr) {
+        marker_panel_->refresh();
     }
 }
 
-void MainWindow::resetAllZoom()
+void MainWindow::applyTheme()
 {
-    for (Pane &pane : panes_) {
-        if (pane.chart != nullptr) {
-            pane.chart->resetZoom();
-        }
+    const ChartTheme theme = ChartTheme::fromMode(layout_.theme);
+    QPalette palette;
+    palette.setColor(QPalette::Window, theme.background);
+    palette.setColor(QPalette::WindowText, theme.text);
+    palette.setColor(QPalette::Base, theme.plot_background);
+    palette.setColor(QPalette::Text, theme.text);
+    palette.setColor(QPalette::Button, theme.plot_background);
+    palette.setColor(QPalette::ButtonText, theme.text);
+    qApp->setPalette(palette);
+    applySweepToCharts();
+}
+
+void MainWindow::applyLayout(const DisplayLayout &layout)
+{
+    layout_ = layout;
+    applyTheme();
+    rebuildChartGrid();
+}
+
+void MainWindow::updateStatus()
+{
+    if (controller_->isConnected()) {
+        status_connection_->setText(QStringLiteral("Connected: %1").arg(controller_->deviceInfo().name));
+    } else {
+        status_connection_->setText(QStringLiteral("Disconnected"));
+    }
+    status_calibration_->setText(controller_->calibrationSummary());
+    const SweepSettings settings = controller_->sweepSettings();
+    status_sweep_->setText(QStringLiteral("%1 pts × %2 seg")
+                               .arg(settings.points())
+                               .arg(settings.segments()));
+}
+
+void MainWindow::persistSettings()
+{
+    QSettings settings;
+    saveDisplayLayout(settings, layout_);
+    settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
+}
+
+void MainWindow::restoreSettings()
+{
+    QSettings settings;
+    layout_ = loadDisplayLayout(settings);
+    const QByteArray geometry = settings.value(QStringLiteral("window/geometry")).toByteArray();
+    if (!geometry.isEmpty()) {
+        restoreGeometry(geometry);
     }
 }
 
-void MainWindow::applySharedUnits(ChartWidget *chart, ChartKind kind)
+void MainWindow::rememberRecent(const QString &path)
 {
-    if (chart == nullptr || !linear_units_) {
+    QSettings settings;
+    QStringList recent = settings.value(QStringLiteral("files/recent")).toStringList();
+    recent.removeAll(path);
+    recent.prepend(path);
+    while (recent.size() > 8) {
+        recent.removeLast();
+    }
+    settings.setValue(QStringLiteral("files/recent"), recent);
+}
+
+void MainWindow::openSweepFile()
+{
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Open sweep"), {}, QStringLiteral("Touchstone (*.s1p *.s2p)"));
+    if (path.isEmpty()) {
         return;
     }
-    if (kind == ChartKind::LogMagS11 || kind == ChartKind::LogMagS21) {
-        if (auto *logmag = dynamic_cast<LogMagChart *>(chart)) {
-            logmag->setUnit(LogMagUnit::Linear);
-        }
+    QString error;
+    if (!controller_->loadTouchstoneAsLive(path, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Open sweep"), error);
+        return;
+    }
+    rememberRecent(path);
+}
+
+void MainWindow::openReferenceFile()
+{
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Open reference"), {}, QStringLiteral("Touchstone (*.s1p *.s2p)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    QString error;
+    if (!controller_->loadTouchstoneAsReference(path, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Open reference"), error);
+        return;
+    }
+    rememberRecent(path);
+}
+
+void MainWindow::saveSweepFile(int ports)
+{
+    const QString filter = ports >= 2 ? QStringLiteral("Touchstone (*.s2p)")
+                                      : QStringLiteral("Touchstone (*.s1p)");
+    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save sweep"), {}, filter);
+    if (path.isEmpty()) {
+        return;
+    }
+    QString error;
+    if (!controller_->saveTouchstone(path, ports, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Save sweep"), error);
     }
 }
 
-void MainWindow::toggleAllUnits()
+void MainWindow::saveScreenshot()
 {
-    linear_units_ = !linear_units_;
-    for (Pane &pane : panes_) {
-        if (pane.chart != nullptr) {
-            pane.chart->toggleUnits();
-        }
+    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save screenshot"), {},
+                                                      QStringLiteral("PNG (*.png)"));
+    if (path.isEmpty()) {
+        return;
     }
+    grab().save(path);
 }
 
-QString MainWindow::findSampleTouchstone() const
+void MainWindow::showCalibration()
 {
-    const QStringList candidates = {
-        QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(
-            QStringLiteral("valid.s2p")),
-        QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(
-            QStringLiteral("../../tests/data/valid.s2p")),
-        QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(
-            QStringLiteral("../tests/data/valid.s2p")),
-        QStringLiteral("tests/data/valid.s2p"),
-        QStringLiteral("cpp/../tests/data/valid.s2p"),
-    };
-    for (const QString &path : candidates) {
-        if (QFileInfo::exists(path)) {
-            return path;
-        }
+    if (calibration_dialog_ == nullptr) {
+        calibration_dialog_ = new CalibrationDialog(controller_, this);
     }
-    return {};
+    calibration_dialog_->refresh();
+    calibration_dialog_->show();
+    calibration_dialog_->raise();
 }
 
-void MainWindow::startReplaySweep()
+void MainWindow::showAnalysis()
 {
-    ReplayOptions options;
-    options.delay_ms = 40;
-    replay_ = std::make_shared<ReplayVNA>(options);
-    const QString sample = findSampleTouchstone();
-    std::int64_t start_hz = 1000000;
-    std::int64_t stop_hz = 900000000;
-    if (!sample.isEmpty()) {
-        try {
-            replay_->loadTouchstone(sample);
-            start_hz = replay_->sweepMinFreqHz();
-            stop_hz = replay_->sweepMaxFreqHz();
-            Touchstone probe(sample);
-            probe.load();
-            start_hz = probe.minFreq();
-            stop_hz = probe.maxFreq();
-        } catch (const std::exception &) {
-            replay_->setSynthetic(Complex{0.25, -0.15}, Complex{0.7, 0.05});
-        }
+    if (analysis_dialog_ == nullptr) {
+        analysis_dialog_ = new AnalysisDialog(controller_, this);
     }
-
-    SweepSettings settings(start_hz, stop_hz, 101, 1);
-    SweepProperties properties;
-    properties.mode = SweepMode::Continuous;
-    settings.setMode(SweepMode::Continuous);
-
-    sweep_thread_ = new QThread(this);
-    worker_ = new SweepWorker();
-    worker_->moveToThread(sweep_thread_);
-    worker_->setVna(replay_);
-    worker_->setSweepSettings(settings);
-    connect(sweep_thread_, &QThread::started, worker_, &SweepWorker::startSweep);
-    refresh_timer_ = new QTimer(this);
-    refresh_timer_->setInterval(50);
-    connect(refresh_timer_, &QTimer::timeout, this, [this]() {
-        if (!sweep_dirty_ || worker_ == nullptr) {
-            return;
-        }
-        sweep_dirty_ = false;
-        live_s11_ = worker_->data11();
-        live_s21_ = worker_->data21();
-        applySweepToCharts();
-    });
-    refresh_timer_->start();
-    connect(worker_, &SweepWorker::sweepUpdated, this, [this]() { sweep_dirty_ = true; });
-    connect(worker_, &SweepWorker::errorOccurred, this, [this](const QString &message) {
-        statusBar()->showMessage(message);
-    });
-    sweep_thread_->start();
+    analysis_dialog_->show();
+    analysis_dialog_->raise();
 }
 
-void MainWindow::stopReplaySweep()
+void MainWindow::showDisplaySettings()
 {
-    if (worker_ != nullptr) {
-        worker_->requestStop();
-        worker_->waitUntilIdle(3000);
+    DisplaySettingsDialog dialog(layout_, this);
+    if (dialog.exec() == QDialog::Accepted) {
+        applyLayout(dialog.layoutSettings());
+        persistSettings();
     }
-    if (sweep_thread_ != nullptr) {
-        sweep_thread_->quit();
-        sweep_thread_->wait(3000);
-    }
-    delete worker_;
-    worker_ = nullptr;
 }
 
 }  // namespace nanovna

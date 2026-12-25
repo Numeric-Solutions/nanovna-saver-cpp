@@ -30,7 +30,7 @@ Authors (2020ff). New C++ work in this fork is likewise GPL-3.0-or-later.
 | Chart engine | `QCanvasPainterWidget` (GPU / QRhi), not QPainter charts |
 | FFT | PocketFFT (header-only, vendored under `cpp/third_party/pocketfft/`, BSD-3-Clause) for TDR, matching NumPy IFFT behaviour |
 | License | GPL-3.0-or-later |
-| Layout | `nanovna_core` + `nanovna_hardware` (headless) + `nanovna_ui` + `nanovna-saver-cpp` |
+| Layout | `nanovna_core` + `nanovna_hardware` (headless) + `nanovna_chart_math` + `nanovna_session` (headless) + `nanovna_ui` + `nanovna-saver-cpp` |
 
 ### Priority bench VNAs
 

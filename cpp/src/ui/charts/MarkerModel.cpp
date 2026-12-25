@@ -37,6 +37,13 @@ int MarkerModel::addMarker(std::int64_t freq_hz, QColor color, QString name)
     return markers_.back().id;
 }
 
+void MarkerModel::removeMarker(int id)
+{
+    markers_.erase(std::remove_if(markers_.begin(), markers_.end(),
+                                  [id](const ChartMarker &marker) { return marker.id == id; }),
+                   markers_.end());
+}
+
 void MarkerModel::setMarkers(std::vector<ChartMarker> markers)
 {
     markers_ = std::move(markers);
