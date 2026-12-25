@@ -58,6 +58,8 @@ public:
     void panPixels(double delta_x, double delta_y);
     void zoomToBox(double pixel_x1, double pixel_y1, double pixel_x2, double pixel_y2);
     void reset();
+    [[nodiscard]] double libraryXMin() const noexcept;
+    [[nodiscard]] double libraryXMax() const noexcept;
 
 private:
     void applyBounds(DataBounds bounds);

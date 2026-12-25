@@ -261,4 +261,14 @@ void ChartViewport::reset()
     bounds_ = home_;
 }
 
+double ChartViewport::libraryXMin() const noexcept
+{
+    return bounds_.x_min;
+}
+
+double ChartViewport::libraryXMax() const noexcept
+{
+    return bounds_.x_max;
+}
+
 }  // namespace nanovna
