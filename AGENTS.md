@@ -30,7 +30,7 @@ Authors (2020ff). New C++ work in this fork is likewise GPL-3.0-or-later.
 | Chart engine | `QCanvasPainterWidget` (GPU / QRhi), not QPainter charts |
 | FFT | PocketFFT (header-only, vendored under `cpp/third_party/pocketfft/`, BSD-3-Clause) for TDR, matching NumPy IFFT behaviour |
 | License | GPL-3.0-or-later |
-| Layout | `nanovna_core` (headless) + `nanovna_ui` + `nanovna-saver-cpp` |
+| Layout | `nanovna_core` + `nanovna_hardware` (headless) + `nanovna_ui` + `nanovna-saver-cpp` |
 
 ### Priority bench VNAs
 
@@ -45,8 +45,10 @@ Phase 2 hardware support targets these instruments first:
 ### Coding conventions
 
 - C++20, RAII, no owning raw pointers.
-- Headless math, Touchstone, calibration, and serial framing belong in
-  `nanovna_core` so unit tests can run without a GPU.
+- Headless math, Touchstone, and calibration belong in `nanovna_core`.
+  Serial framing, device drivers, and sweep orchestration belong in
+  `nanovna_hardware`. Both libraries stay free of Widgets/Gui so unit
+  tests can run without a GPU.
 - UI code belongs in `nanovna_ui` and may link `Qt6::Widgets` and
   `Qt6::CanvasPainter`.
 - Prefer explicit SI units in names (`freq_hz`, `delay_s`).

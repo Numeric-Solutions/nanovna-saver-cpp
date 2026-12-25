@@ -62,6 +62,47 @@ target_link_libraries(nanovna_core
 target_compile_features(nanovna_core PUBLIC cxx_std_20)
 nanovna_set_warnings(nanovna_core)
 
+add_library(nanovna_hardware STATIC
+    src/hardware/ProtocolParse.cpp
+    src/hardware/ProtocolParse.h
+    src/hardware/Transport.h
+    src/hardware/MockTransport.cpp
+    src/hardware/MockTransport.h
+    src/hardware/SerialTransport.cpp
+    src/hardware/SerialTransport.h
+    src/hardware/DeviceDiscovery.cpp
+    src/hardware/DeviceDiscovery.h
+    src/hardware/VNA.cpp
+    src/hardware/VNA.h
+    src/hardware/NanoVNA.cpp
+    src/hardware/NanoVNA.h
+    src/hardware/NanoVNA_V2.cpp
+    src/hardware/NanoVNA_V2.h
+    src/hardware/LiteVNA64.cpp
+    src/hardware/LiteVNA64.h
+    src/hardware/VnaFactory.cpp
+    src/hardware/VnaFactory.h
+    src/hardware/ReplayVNA.cpp
+    src/hardware/ReplayVNA.h
+    src/hardware/SweepSettings.cpp
+    src/hardware/SweepSettings.h
+    src/hardware/SweepWorker.cpp
+    src/hardware/SweepWorker.h
+)
+add_library(nanovna::hardware ALIAS nanovna_hardware)
+target_include_directories(nanovna_hardware
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(nanovna_hardware
+    PUBLIC
+        nanovna_core
+        Qt6::Core
+        Qt6::SerialPort
+)
+target_compile_features(nanovna_hardware PUBLIC cxx_std_20)
+nanovna_set_warnings(nanovna_hardware)
+
 add_library(nanovna_ui STATIC
     src/ui/main_window.cpp
     src/ui/main_window.hpp

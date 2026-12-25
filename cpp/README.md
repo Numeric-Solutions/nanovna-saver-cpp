@@ -29,6 +29,8 @@ Libraries:
 
 - `nanovna_core` — headless math, SI formatting, Touchstone, SOL/SOLT
   calibration, TDR, and analysis (`Qt6::Core` only)
+- `nanovna_hardware` — headless transport, VNA drivers, `ReplayVNA`, and
+  async `SweepWorker` (`nanovna_core`, `Qt6::Core`, `Qt6::SerialPort` only)
 - `nanovna_ui` — Qt Widgets + Canvas Painter UI
 - `nanovna-saver-cpp` — application executable
 
@@ -122,6 +124,45 @@ vectors:
 Typical numeric tolerances are `1e-12` absolute / relative for RF,
 Touchstone, and calibration, and about `1e-8` to `1e-10` for TDR FFT
 and window coefficients. Formatting comparisons are exact strings.
+
+## Phase 2 hardware layer
+
+`nanovna_hardware` is a headless library. It does not link Widgets, Gui,
+or Canvas Painter.
+
+| Module | Files | Role |
+| --- | --- | --- |
+| Transport | `src/hardware/Transport.h`, `SerialTransport.*`, `MockTransport.*` | `ITransport` plus `QSerialPort` 8N1 backend and a deterministic mock |
+| Discovery | `src/hardware/DeviceDiscovery.*` | USB VID/PID enumeration matching `Hardware.py` |
+| Drivers | `NanoVNA.*`, `NanoVNA_V2.*`, `LiteVNA64.*`, `VnaFactory.*` | V1 ASCII, V2 binary, LiteVNA 64/67, VNA6000 |
+| Replay | `src/hardware/ReplayVNA.*` | Touchstone or synthetic sweeps for offline UI and CI |
+| Sweep | `SweepSettings.*`, `SweepWorker.*` | Segmented async sweeps with Freeze / Pause |
+
+Supported bench instruments:
+
+1. NanoVNA / NanoVNA-H4 — V1 ASCII (`ch>` prompt, `scan` / scan-mask)
+2. NanoVNA V2 — V2 register protocol, 64-bit Hz. VNA6000 6 GHz support is
+   available when configured explicitly; auto-detect follows `NanoVNA_V2.py`
+   until a hardware-confirmed identification rule exists.
+3. LiteVNA 64 / 67 — V2 protocol, 50 kHz–6.3 GHz, average register `0x40`
+
+Frequencies are `int64_t` hertz. Protocol number parsing uses
+`std::from_chars` and never depends on `QLocale`.
+
+`SweepWorker` is a `QObject` intended to live on a dedicated `QThread`.
+Open `SerialTransport` on that same worker thread so `QSerialPort` affinity
+matches the sweep loop. `requestStop()`, `setPaused()`, and `setFrozen()`
+are thread-safe direct methods and must not be queued behind `startSweep()`.
+`setPaused(true)` holds the sweep loop without closing the VNA.
+`setFrozen(true)` keeps acquiring but suppresses `sweepUpdated`.
+`requestStop()` cancels cleanly, including a stop issued before start.
+
+Phase 2 CTest suites (MockTransport / ReplayVNA, no USB hardware):
+
+- `test_vna_v1` — ASCII framing, H4 features, detection, errors
+- `test_vna_v2` — register bytes, FIFO decode, LiteVNA/VNA6000 detect
+- `test_sweep_worker` — QThread sweeps, stitching, averaging, calibration,
+  Freeze / Pause / Resume, cancellation
 
 ## License
 
