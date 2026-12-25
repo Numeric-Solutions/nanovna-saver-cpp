@@ -39,6 +39,12 @@ public:
     [[nodiscard]] PlotRect plotRect() const noexcept { return plot_; }
     [[nodiscard]] DataBounds dataBounds() const noexcept { return bounds_; }
     [[nodiscard]] DataBounds homeBounds() const noexcept { return home_; }
+    [[nodiscard]] double xMin() const noexcept { return bounds_.x_min; }
+    [[nodiscard]] double xMax() const noexcept { return bounds_.x_max; }
+    [[nodiscard]] double yMin() const noexcept { return bounds_.y_min; }
+    [[nodiscard]] double yMax() const noexcept { return bounds_.y_max; }
+    [[nodiscard]] double xSpan() const noexcept { return bounds_.x_max - bounds_.x_min; }
+    [[nodiscard]] double ySpan() const noexcept { return bounds_.y_max - bounds_.y_min; }
     [[nodiscard]] bool autoRangeX() const noexcept { return auto_x_; }
     [[nodiscard]] bool autoRangeY() const noexcept { return auto_y_; }
     [[nodiscard]] AxisScale xScale() const noexcept { return x_scale_; }

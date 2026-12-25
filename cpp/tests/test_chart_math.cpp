@@ -98,15 +98,25 @@ void TestChartMath::viewportZoomAroundCursor()
     viewport.setPlotRect({0.0, 0.0, 100.0, 100.0});
     viewport.setHomeBounds({0.0, 10.0, 0.0, 10.0});
     viewport.reset();
+    QVERIFY2(std::abs(viewport.xMin() - 0.0) < 1e-12 && std::abs(viewport.xMax() - 10.0) < 1e-12,
+             qPrintable(QStringLiteral("reset bounds %1 %2 %3 %4")
+                            .arg(viewport.xMin())
+                            .arg(viewport.xMax())
+                            .arg(viewport.yMin())
+                            .arg(viewport.yMax())));
     const nanovna::ChartPoint before = viewport.pixelToData(25.0, 40.0);
     viewport.zoomAroundCursor(25.0, 40.0, 0.5);
     const nanovna::ChartPoint after = viewport.pixelToData(25.0, 40.0);
     QVERIFY2(std::abs(after.x - before.x) < 1e-9,
-             qPrintable(QStringLiteral("cursor x moved from %1 to %2").arg(before.x).arg(after.x)));
+             qPrintable(QStringLiteral("cursor x moved from %1 to %2 bounds %3 %4")
+                            .arg(before.x)
+                            .arg(after.x)
+                            .arg(viewport.xMin())
+                            .arg(viewport.xMax())));
     QVERIFY2(std::abs(after.y - before.y) < 1e-9,
              qPrintable(QStringLiteral("cursor y moved from %1 to %2").arg(before.y).arg(after.y)));
-    QVERIFY2(viewport.dataBounds().xSpan() < 10.0,
-             qPrintable(QStringLiteral("x span stayed %1").arg(viewport.dataBounds().xSpan())));
+    QVERIFY2(viewport.xSpan() < 10.0,
+             qPrintable(QStringLiteral("x span stayed %1").arg(viewport.xSpan())));
 }
 
 void TestChartMath::viewportPanAndReset()
@@ -116,11 +126,13 @@ void TestChartMath::viewportPanAndReset()
     viewport.setHomeBounds({0.0, 100.0, -10.0, 10.0});
     viewport.reset();
     viewport.panPixels(10.0, 0.0);
-    QVERIFY2(viewport.dataBounds().x_min < 0.0,
-             qPrintable(QStringLiteral("pan left x_min=%1").arg(viewport.dataBounds().x_min)));
+    QVERIFY2(viewport.xMin() < 0.0,
+             qPrintable(QStringLiteral("pan left x_min=%1 x_max=%2")
+                            .arg(viewport.xMin())
+                            .arg(viewport.xMax())));
     viewport.reset();
-    QCOMPARE(viewport.dataBounds().x_min, 0.0);
-    QCOMPARE(viewport.dataBounds().x_max, 100.0);
+    QCOMPARE(viewport.xMin(), 0.0);
+    QCOMPARE(viewport.xMax(), 100.0);
 }
 
 void TestChartMath::viewportDegenerateBounds()
@@ -128,10 +140,13 @@ void TestChartMath::viewportDegenerateBounds()
     nanovna::ChartViewport viewport;
     viewport.setPlotRect({0.0, 0.0, 80.0, 40.0});
     viewport.setDataBounds({5.0, 5.0, 2.0, 2.0});
-    QVERIFY2(viewport.dataBounds().xSpan() > 0.0,
-             qPrintable(QStringLiteral("degenerate x span=%1").arg(viewport.dataBounds().xSpan())));
-    QVERIFY2(viewport.dataBounds().ySpan() > 0.0,
-             qPrintable(QStringLiteral("degenerate y span=%1").arg(viewport.dataBounds().ySpan())));
+    QVERIFY2(viewport.xSpan() > 0.0,
+             qPrintable(QStringLiteral("degenerate bounds %1 %2 span=%3")
+                            .arg(viewport.xMin())
+                            .arg(viewport.xMax())
+                            .arg(viewport.xSpan())));
+    QVERIFY2(viewport.ySpan() > 0.0,
+             qPrintable(QStringLiteral("degenerate y span=%1").arg(viewport.ySpan())));
     const nanovna::PixelPoint pixel = viewport.dataToPixel(5.0, 2.0);
     QVERIFY(std::isfinite(pixel.x));
     QVERIFY(std::isfinite(pixel.y));
