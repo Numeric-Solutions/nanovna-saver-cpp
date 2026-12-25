@@ -31,6 +31,8 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace nanovna {
 
 SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *parent)
@@ -58,10 +60,12 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
 
     auto *form = new QFormLayout();
     points_spin_ = new QSpinBox(this);
-    points_spin_->setRange(11, 1001);
+    points_spin_->setRange(11, 4096);
+    points_spin_->setKeyboardTracking(false);
     points_spin_->setValue(101);
     bandwidth_spin_ = new QSpinBox(this);
     bandwidth_spin_->setRange(10, 100000);
+    bandwidth_spin_->setKeyboardTracking(false);
     bandwidth_spin_->setValue(1000);
     bandwidth_spin_->setSuffix(QStringLiteral(" Hz"));
     form->addRow(QStringLiteral("Points"), points_spin_);
@@ -75,14 +79,14 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     });
     connect(connect_button_, &QPushButton::clicked, this, &SerialControlWidget::toggleConnect);
     connect(load_replay_button_, &QPushButton::clicked, this, &SerialControlWidget::loadReplayFile);
-    connect(points_spin_, &QSpinBox::valueChanged, this, [this](int value) {
+    connect(points_spin_, &QSpinBox::editingFinished, this, [this]() {
         if (controller_ != nullptr && controller_->isConnected()) {
-            controller_->setDevicePoints(value);
+            controller_->setDevicePoints(points_spin_->value());
         }
     });
-    connect(bandwidth_spin_, &QSpinBox::valueChanged, this, [this](int value) {
+    connect(bandwidth_spin_, &QSpinBox::editingFinished, this, [this]() {
         if (controller_ != nullptr && controller_->isConnected()) {
-            controller_->setDeviceBandwidth(value);
+            controller_->setDeviceBandwidth(bandwidth_spin_->value());
         }
     });
     if (controller_ != nullptr) {
@@ -146,7 +150,9 @@ void SerialControlWidget::loadReplayFile()
         return;
     }
     QString error;
-    controller_->loadReplayTouchstone(path, &error);
+    if (!controller_->loadReplayTouchstone(path, &error) && !error.isEmpty()) {
+        status_label_->setText(error);
+    }
 }
 
 void SerialControlWidget::refresh()
@@ -163,6 +169,11 @@ void SerialControlWidget::refresh()
         return;
     }
     const DeviceInfo &info = controller_->deviceInfo();
+    int max_points = 4096;
+    for (const int points : info.valid_datapoints) {
+        max_points = std::max(max_points, points);
+    }
+    points_spin_->setMaximum(std::max(max_points, 4096));
     status_label_->setText(
         QStringLiteral("%1\nFirmware %2\n%3 – %4\n%5 points, %6 Hz IF")
             .arg(info.name, info.version, formatFrequency(static_cast<double>(info.min_freq_hz)),

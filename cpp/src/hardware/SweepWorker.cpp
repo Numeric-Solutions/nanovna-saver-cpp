@@ -142,6 +142,17 @@ std::vector<Datapoint> SweepWorker::rawData21() const
     return raw_data21_;
 }
 
+SweepWorker::Snapshot SweepWorker::snapshot() const
+{
+    QMutexLocker lock(&mutex_);
+    Snapshot snap;
+    snap.data11 = data11_;
+    snap.data21 = data21_;
+    snap.raw11 = raw_data11_;
+    snap.raw21 = raw_data21_;
+    return snap;
+}
+
 double SweepWorker::percentage() const
 {
     QMutexLocker lock(&mutex_);

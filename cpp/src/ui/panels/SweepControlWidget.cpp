@@ -25,6 +25,7 @@
 #include <QComboBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QLineEdit>
 #include <QProgressBar>
 #include <QPushButton>
@@ -97,6 +98,10 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
     freeze_button_->setStyleSheet(
         QStringLiteral("QPushButton { font-weight: 700; } QPushButton:checked { background: #c62828; color: white; }"));
     layout->addWidget(freeze_button_);
+    validation_label_ = new QLabel(this);
+    validation_label_->setStyleSheet(QStringLiteral("color: #c62828;"));
+    validation_label_->setWordWrap(true);
+    layout->addWidget(validation_label_);
 
     connect(start_edit_, &QLineEdit::editingFinished, this, &SweepControlWidget::syncFromStartStop);
     connect(stop_edit_, &QLineEdit::editingFinished, this, &SweepControlWidget::syncFromStartStop);
@@ -145,12 +150,27 @@ void SweepControlWidget::syncFromStartStop()
     if (syncing_) {
         return;
     }
+    const std::int64_t min_hz =
+        controller_ != nullptr && controller_->isConnected() ? controller_->deviceInfo().min_freq_hz : 1;
+    const std::int64_t max_hz =
+        controller_ != nullptr && controller_->isConnected() ? controller_->deviceInfo().max_freq_hz : 0;
+    const SweepRangeParse parsed =
+        parseStartStopText(start_edit_->text(), stop_edit_->text(), min_hz, max_hz);
+    if (!parsed.ok) {
+        validation_label_->setText(parsed.error);
+        start_edit_->setStyleSheet(QStringLiteral("QLineEdit { color: #c62828; }"));
+        stop_edit_->setStyleSheet(QStringLiteral("QLineEdit { color: #c62828; }"));
+        return;
+    }
     syncing_ = true;
-    const SweepRange range = SweepRange::fromStartStop(readFreqEdit(start_edit_), readFreqEdit(stop_edit_));
-    setFreqEdit(start_edit_, range.start_hz);
-    setFreqEdit(stop_edit_, range.stop_hz);
-    setFreqEdit(center_edit_, range.centerHz());
-    setFreqEdit(span_edit_, range.spanHz());
+    last_valid_range_ = parsed.range;
+    validation_label_->clear();
+    start_edit_->setStyleSheet(QString());
+    stop_edit_->setStyleSheet(QString());
+    setFreqEdit(start_edit_, parsed.range.start_hz);
+    setFreqEdit(stop_edit_, parsed.range.stop_hz);
+    setFreqEdit(center_edit_, parsed.range.centerHz());
+    setFreqEdit(span_edit_, parsed.range.spanHz());
     applyRangeToController();
     syncing_ = false;
 }
@@ -160,13 +180,27 @@ void SweepControlWidget::syncFromCenterSpan()
     if (syncing_) {
         return;
     }
+    const std::int64_t min_hz =
+        controller_ != nullptr && controller_->isConnected() ? controller_->deviceInfo().min_freq_hz : 1;
+    const std::int64_t max_hz =
+        controller_ != nullptr && controller_->isConnected() ? controller_->deviceInfo().max_freq_hz : 0;
+    const SweepRangeParse parsed =
+        parseCenterSpanText(center_edit_->text(), span_edit_->text(), min_hz, max_hz);
+    if (!parsed.ok) {
+        validation_label_->setText(parsed.error);
+        center_edit_->setStyleSheet(QStringLiteral("QLineEdit { color: #c62828; }"));
+        span_edit_->setStyleSheet(QStringLiteral("QLineEdit { color: #c62828; }"));
+        return;
+    }
     syncing_ = true;
-    const SweepRange range =
-        SweepRange::fromCenterSpan(readFreqEdit(center_edit_), readFreqEdit(span_edit_));
-    setFreqEdit(start_edit_, range.start_hz);
-    setFreqEdit(stop_edit_, range.stop_hz);
-    setFreqEdit(center_edit_, range.centerHz());
-    setFreqEdit(span_edit_, range.spanHz());
+    last_valid_range_ = parsed.range;
+    validation_label_->clear();
+    center_edit_->setStyleSheet(QString());
+    span_edit_->setStyleSheet(QString());
+    setFreqEdit(start_edit_, parsed.range.start_hz);
+    setFreqEdit(stop_edit_, parsed.range.stop_hz);
+    setFreqEdit(center_edit_, parsed.range.centerHz());
+    setFreqEdit(span_edit_, parsed.range.spanHz());
     applyRangeToController();
     syncing_ = false;
 }
@@ -180,7 +214,7 @@ void SweepControlWidget::applyRangeToController()
         || truncates_spin_ == nullptr) {
         return;
     }
-    const SweepRange range = currentRange();
+    const SweepRange range = last_valid_range_.spanHz() > 0 ? last_valid_range_ : currentRange();
     const int points = controller_->isConnected() ? controller_->deviceInfo().datapoints : 101;
     controller_->setSweepRange(range.start_hz, range.stop_hz, segments_spin_->value(), points);
     controller_->setSweepMode(static_cast<SweepMode>(mode_combo_->currentData().toInt()),
@@ -189,8 +223,13 @@ void SweepControlWidget::applyRangeToController()
 
 void SweepControlWidget::startSweep()
 {
+    syncFromStartStop();
+    if (!validation_label_->text().isEmpty()) {
+        return;
+    }
     applyRangeToController();
     if (controller_ != nullptr) {
+        controller_->applyPendingDeviceSettings();
         controller_->startSweep();
     }
 }

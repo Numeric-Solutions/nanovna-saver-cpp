@@ -29,6 +29,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -83,6 +84,7 @@ public:
     void setSweepMode(SweepMode mode, int averages = 3, int truncates = 0);
     void setDevicePoints(int points);
     void setDeviceBandwidth(int bandwidth_hz);
+    void applyPendingDeviceSettings();
     [[nodiscard]] SweepSettings sweepSettings() const { return sweep_; }
 
     void startSweep();
@@ -94,6 +96,7 @@ public:
     [[nodiscard]] bool isSweeping() const;
     [[nodiscard]] bool isFrozen() const;
     [[nodiscard]] bool isPaused() const;
+    [[nodiscard]] bool hasCompletedRawSweep() const noexcept { return has_completed_raw_sweep_; }
     [[nodiscard]] double progress() const noexcept { return progress_; }
 
     [[nodiscard]] const std::vector<Datapoint> &liveS11() const noexcept { return live_s11_; }
@@ -146,11 +149,17 @@ signals:
 
 private:
     void ensureThread();
-    void copySweepData();
+    void copySweepData(bool completed);
+    void scheduleSweepFlush(bool completed);
+    void flushSweepUpdates();
     void pushSweepSettings();
+    void applyCalibrationToStoredSweep();
+    void cancelPendingStart();
+    void waitForWorkerIdle();
     [[nodiscard]] SweepWorker *sweepWorker() const;
     [[nodiscard]] static QString standardName(CalibrationStandard standard);
     [[nodiscard]] static bool standardUsesS21(CalibrationStandard standard);
+    [[nodiscard]] static bool isUserStopError(const QString &message);
 
     QThread *thread_ = nullptr;
     HardwareWorker *worker_ = nullptr;
@@ -161,16 +170,26 @@ private:
     std::vector<Datapoint> live_s21_;
     std::vector<Datapoint> raw_s11_;
     std::vector<Datapoint> raw_s21_;
+    std::vector<Datapoint> completed_raw_s11_;
+    std::vector<Datapoint> completed_raw_s21_;
     std::vector<Datapoint> reference_s11_;
     std::vector<Datapoint> reference_s21_;
     Calibration working_cal_;
     std::shared_ptr<Calibration> active_cal_;
     MarkerModel markers_;
+    std::atomic<int> start_generation_{0};
     double progress_ = 0.0;
+    int pending_points_ = 0;
+    int pending_bandwidth_hz_ = 0;
     bool connected_ = false;
     bool frozen_ = false;
     bool paused_ = false;
     bool shutdown_ = false;
+    bool pending_start_ = false;
+    bool has_completed_raw_sweep_ = false;
+    bool sweep_flush_scheduled_ = false;
+    bool pending_completed_flush_ = false;
+    bool user_stop_requested_ = false;
 };
 
 }  // namespace nanovna

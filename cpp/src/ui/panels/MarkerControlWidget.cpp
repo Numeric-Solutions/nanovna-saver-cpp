@@ -96,9 +96,10 @@ MarkerControlWidget::MarkerControlWidget(VnaController *controller, QWidget *par
 
 void MarkerControlWidget::rebuildRows()
 {
+    readout_labels_.clear();
     while (QLayoutItem *item = rows_->takeAt(0)) {
         if (item->widget() != nullptr) {
-            item->widget()->deleteLater();
+            delete item->widget();
         }
         delete item;
     }
@@ -113,12 +114,12 @@ void MarkerControlWidget::rebuildRows()
         enable->setChecked(marker.visible);
         auto *freq = new QLineEdit(formatFrequencyInputs(static_cast<double>(marker.freq_hz)), row);
         auto *readout = new QLabel(row);
-        readout->setObjectName(QStringLiteral("readout-%1").arg(marker.id));
         readout->setWordWrap(true);
         row_layout->addWidget(enable);
         row_layout->addWidget(freq);
         rows_->addWidget(row);
         rows_->addWidget(readout);
+        readout_labels_.push_back(readout);
         const int id = marker.id;
         connect(enable, &QCheckBox::toggled, this, [this, id](bool visible) {
             controller_->markers().setVisible(id, visible);
@@ -163,14 +164,18 @@ void MarkerControlWidget::refresh()
     }
     const auto &s11 = controller_->liveS11();
     const auto &s21 = controller_->liveS21();
-    for (const ChartMarker &marker : controller_->markers().markers()) {
-        if (QLabel *label = findChild<QLabel *>(QStringLiteral("readout-%1").arg(marker.id))) {
-            if (!marker.visible) {
-                label->setText(QStringLiteral("%1 disabled").arg(marker.name));
-                continue;
-            }
-            label->setText(formatMarkerReadout(marker.name, markerReadout(s11, s21, marker.freq_hz)));
+    const auto &markers_now = controller_->markers().markers();
+    for (std::size_t i = 0; i < markers_now.size() && i < readout_labels_.size(); ++i) {
+        QLabel *label = readout_labels_[i];
+        if (label == nullptr) {
+            continue;
         }
+        const ChartMarker &marker = markers_now[i];
+        if (!marker.visible) {
+            label->setText(QStringLiteral("%1 disabled").arg(marker.name));
+            continue;
+        }
+        label->setText(formatMarkerReadout(marker.name, markerReadout(s11, s21, marker.freq_hz)));
     }
     const auto &markers = controller_->markers().markers();
     if (markers.size() >= 2) {

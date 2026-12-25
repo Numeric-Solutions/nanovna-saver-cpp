@@ -109,3 +109,22 @@ endfunction()
 
 nanovna_add_session_test(test_vna_controller test_vna_controller.cpp)
 nanovna_add_session_test(test_ui_models test_ui_models.cpp)
+
+qt_add_executable(test_marker_panel test_marker_panel.cpp)
+target_link_libraries(test_marker_panel
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_marker_panel
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_marker_panel)
+add_test(NAME test_marker_panel COMMAND test_marker_panel)
+set_tests_properties(test_marker_panel PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 60
+)

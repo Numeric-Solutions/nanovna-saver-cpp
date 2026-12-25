@@ -22,6 +22,7 @@
 #include <QByteArray>
 #include <QFile>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QTextStream>
 
 #include <algorithm>
@@ -409,13 +410,18 @@ void Touchstone::loadsOrThrow(const QString &text)
 
 void Touchstone::save(int nr_params)
 {
-    QFile file(filename);
+    const QString text = saves(nr_params);
+    QSaveFile file(filename);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
         throw std::runtime_error("failed to write Touchstone file");
     }
     QTextStream out(&file);
-    out << saves(nr_params);
+    out << text;
     if (out.status() != QTextStream::Ok) {
+        throw std::runtime_error("failed to write Touchstone file");
+    }
+    out.flush();
+    if (!file.commit()) {
         throw std::runtime_error("failed to write Touchstone file");
     }
 }

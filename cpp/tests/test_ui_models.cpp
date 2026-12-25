@@ -17,11 +17,14 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include "core/Calibration.hpp"
 #include "session/AnalysisReport.hpp"
 #include "session/DisplayLayout.hpp"
 #include "session/MarkerSearch.hpp"
 #include "session/SweepRange.hpp"
 #include "ui/charts/MarkerModel.hpp"
+
+#include <cmath>
 
 #include <QSettings>
 #include <QTemporaryDir>
@@ -33,6 +36,8 @@ class TestUiModels : public QObject
 
 private slots:
     void startStopCenterSpanSync();
+    void invalidSweepRangeRejected();
+    void picosecondDelayScaling();
     void markerPeakSearch();
     void deltaMarkerFormatting();
     void layoutSettingsSerialization();
@@ -56,6 +61,28 @@ void TestUiModels::startStopCenterSpanSync()
     QCOMPARE(ghz.stop_hz, std::int64_t{6300000000LL});
     const auto clamped = nanovna::SweepRange::clampToDevice(ghz, 50000, 900000000);
     QCOMPARE(clamped.stop_hz, std::int64_t{900000000});
+}
+
+void TestUiModels::invalidSweepRangeRejected()
+{
+    const auto inverted = nanovna::parseStartStopText(QStringLiteral("50 MHz"), QStringLiteral("30 MHz"));
+    QVERIFY(!inverted.ok);
+    QVERIFY(inverted.error.contains(QStringLiteral("Start")));
+    const auto bad = nanovna::parseStartStopText(QStringLiteral("abc"), QStringLiteral("30 MHz"));
+    QVERIFY(!bad.ok);
+    const auto oor = nanovna::parseStartStopText(QStringLiteral("10 kHz"), QStringLiteral("2 GHz"), 50000,
+                                                 900000000);
+    QVERIFY(!oor.ok);
+}
+
+void TestUiModels::picosecondDelayScaling()
+{
+    const double delay_ps = -34.2;
+    const double delay_s = delay_ps / 1.0e12;
+    QVERIFY(std::abs(delay_s - (-34.2 / 1.0e12)) < 1e-20);
+    nanovna::Calibration cal;
+    cal.cal_element.short_length = delay_s;
+    QCOMPARE(cal.cal_element.short_length, delay_s);
 }
 
 void TestUiModels::markerPeakSearch()

@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include <QString>
 #include <cstdint>
 
 namespace nanovna {
@@ -35,5 +36,18 @@ struct SweepRange {
     [[nodiscard]] static SweepRange clampToDevice(SweepRange range, std::int64_t min_hz,
                                                   std::int64_t max_hz);
 };
+
+struct SweepRangeParse {
+    bool ok = false;
+    SweepRange range{};
+    QString error;
+};
+
+[[nodiscard]] SweepRangeParse parseStartStopText(const QString &start_text, const QString &stop_text,
+                                                 std::int64_t min_hz = 1,
+                                                 std::int64_t max_hz = 0);
+[[nodiscard]] SweepRangeParse parseCenterSpanText(const QString &center_text, const QString &span_text,
+                                                  std::int64_t min_hz = 1,
+                                                  std::int64_t max_hz = 0);
 
 }  // namespace nanovna

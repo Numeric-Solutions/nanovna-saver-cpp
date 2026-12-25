@@ -343,7 +343,7 @@ void MainWindow::updateStatus()
     status_calibration_->setText(controller_->calibrationSummary());
     const SweepSettings settings = controller_->sweepSettings();
     status_sweep_->setText(QStringLiteral("%1 pts × %2 seg")
-                               .arg(settings.points() * settings.segments())
+                               .arg(settings.points())
                                .arg(settings.segments()));
 }
 

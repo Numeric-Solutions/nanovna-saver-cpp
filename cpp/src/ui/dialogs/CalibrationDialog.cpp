@@ -104,20 +104,38 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
     ideal_open_->setChecked(true);
     ideal_load_->setChecked(true);
     short_l0_ = new QLineEdit(QStringLiteral("5.7e-12"), params);
+    short_l1_ = new QLineEdit(QStringLiteral("-8.96e-20"), params);
+    short_l2_ = new QLineEdit(QStringLiteral("-1.1e-29"), params);
+    short_l3_ = new QLineEdit(QStringLiteral("-4.12e-37"), params);
     open_c0_ = new QLineEdit(QStringLiteral("2.1e-14"), params);
+    open_c1_ = new QLineEdit(QStringLiteral("5.67e-23"), params);
+    open_c2_ = new QLineEdit(QStringLiteral("-2.39e-31"), params);
+    open_c3_ = new QLineEdit(QStringLiteral("2.0e-40"), params);
     load_r_ = new QLineEdit(QStringLiteral("50"), params);
+    load_l_ = new QLineEdit(QStringLiteral("0"), params);
+    load_c_ = new QLineEdit(QStringLiteral("0"), params);
     short_delay_ = new QLineEdit(QStringLiteral("-34.2"), params);
     open_delay_ = new QLineEdit(QStringLiteral("0"), params);
     load_delay_ = new QLineEdit(QStringLiteral("0"), params);
+    through_delay_ = new QLineEdit(QStringLiteral("0"), params);
     form->addRow(ideal_short_);
     form->addRow(QStringLiteral("Short L0 (H)"), short_l0_);
+    form->addRow(QStringLiteral("Short L1"), short_l1_);
+    form->addRow(QStringLiteral("Short L2"), short_l2_);
+    form->addRow(QStringLiteral("Short L3"), short_l3_);
     form->addRow(QStringLiteral("Short delay (ps)"), short_delay_);
     form->addRow(ideal_open_);
     form->addRow(QStringLiteral("Open C0 (F)"), open_c0_);
+    form->addRow(QStringLiteral("Open C1"), open_c1_);
+    form->addRow(QStringLiteral("Open C2"), open_c2_);
+    form->addRow(QStringLiteral("Open C3"), open_c3_);
     form->addRow(QStringLiteral("Open delay (ps)"), open_delay_);
     form->addRow(ideal_load_);
     form->addRow(QStringLiteral("Load R (Ω)"), load_r_);
+    form->addRow(QStringLiteral("Load L (H)"), load_l_);
+    form->addRow(QStringLiteral("Load C (F)"), load_c_);
     form->addRow(QStringLiteral("Load delay (ps)"), load_delay_);
+    form->addRow(QStringLiteral("Through delay (ps)"), through_delay_);
     layout->addWidget(params);
 
     auto *actions = new QHBoxLayout();
@@ -142,6 +160,7 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
         connect(controller_, &VnaController::calibrationChanged, this, &CalibrationDialog::refresh);
     }
     refresh();
+    syncFieldsFromCalibration();
 }
 
 void CalibrationDialog::refresh()
@@ -164,6 +183,35 @@ void CalibrationDialog::refresh()
         standard_labels_[entry.first]->setText(
             count > 0 ? QStringLiteral("Set (%1 points)").arg(count) : QStringLiteral("Uncalibrated"));
     }
+}
+
+void CalibrationDialog::syncFieldsFromCalibration()
+{
+    if (controller_ == nullptr) {
+        return;
+    }
+    const CalElement &el = controller_->workingCalibration().cal_element;
+    ideal_short_->setChecked(el.short_state.isEmpty() || el.short_state == QLatin1String("IDEAL")
+                             || el.short_is_ideal);
+    ideal_open_->setChecked(el.open_state.isEmpty() || el.open_state == QLatin1String("IDEAL")
+                            || el.open_is_ideal);
+    ideal_load_->setChecked(el.load_state.isEmpty() || el.load_state == QLatin1String("IDEAL")
+                            || el.load_is_ideal);
+    short_l0_->setText(QString::number(el.short_l0, 'g', 8));
+    short_l1_->setText(QString::number(el.short_l1, 'g', 8));
+    short_l2_->setText(QString::number(el.short_l2, 'g', 8));
+    short_l3_->setText(QString::number(el.short_l3, 'g', 8));
+    open_c0_->setText(QString::number(el.open_c0, 'g', 8));
+    open_c1_->setText(QString::number(el.open_c1, 'g', 8));
+    open_c2_->setText(QString::number(el.open_c2, 'g', 8));
+    open_c3_->setText(QString::number(el.open_c3, 'g', 8));
+    load_r_->setText(QString::number(el.load_r, 'g', 8));
+    load_l_->setText(QString::number(el.load_l, 'g', 8));
+    load_c_->setText(QString::number(el.load_c, 'g', 8));
+    short_delay_->setText(QString::number(el.short_length * 1.0e12, 'g', 8));
+    open_delay_->setText(QString::number(el.open_length * 1.0e12, 'g', 8));
+    load_delay_->setText(QString::number(el.load_length * 1.0e12, 'g', 8));
+    through_delay_->setText(QString::number(el.through_length * 1.0e12, 'g', 8));
 }
 
 void CalibrationDialog::showError(const QString &message)
@@ -212,11 +260,22 @@ void CalibrationDialog::applyParameters()
     cal.cal_element.load_state =
         ideal_load_->isChecked() ? QStringLiteral("IDEAL") : QStringLiteral("PARAMS");
     cal.cal_element.short_l0 = parseDouble(short_l0_, cal.cal_element.short_l0);
+    cal.cal_element.short_l1 = parseDouble(short_l1_, cal.cal_element.short_l1);
+    cal.cal_element.short_l2 = parseDouble(short_l2_, cal.cal_element.short_l2);
+    cal.cal_element.short_l3 = parseDouble(short_l3_, cal.cal_element.short_l3);
     cal.cal_element.open_c0 = parseDouble(open_c0_, cal.cal_element.open_c0);
+    cal.cal_element.open_c1 = parseDouble(open_c1_, cal.cal_element.open_c1);
+    cal.cal_element.open_c2 = parseDouble(open_c2_, cal.cal_element.open_c2);
+    cal.cal_element.open_c3 = parseDouble(open_c3_, cal.cal_element.open_c3);
     cal.cal_element.load_r = parseDouble(load_r_, cal.cal_element.load_r);
-    cal.cal_element.short_length = parseDouble(short_delay_, cal.cal_element.short_length);
-    cal.cal_element.open_length = parseDouble(open_delay_, cal.cal_element.open_length);
-    cal.cal_element.load_length = parseDouble(load_delay_, cal.cal_element.load_length);
+    cal.cal_element.load_l = parseDouble(load_l_, cal.cal_element.load_l);
+    cal.cal_element.load_c = parseDouble(load_c_, cal.cal_element.load_c);
+    cal.cal_element.short_length = parseDouble(short_delay_, cal.cal_element.short_length * 1.0e12) / 1.0e12;
+    cal.cal_element.open_length = parseDouble(open_delay_, cal.cal_element.open_length * 1.0e12) / 1.0e12;
+    cal.cal_element.load_length = parseDouble(load_delay_, cal.cal_element.load_length * 1.0e12) / 1.0e12;
+    cal.cal_element.through_length =
+        parseDouble(through_delay_, cal.cal_element.through_length * 1.0e12) / 1.0e12;
+    cal.cal_element.through_is_ideal = cal.cal_element.through_length == 0.0;
 }
 
 void CalibrationDialog::applyCalibration()
@@ -236,6 +295,7 @@ void CalibrationDialog::resetCalibration()
     controller_->resetCalibration();
     error_label_->clear();
     refresh();
+    syncFieldsFromCalibration();
 }
 
 void CalibrationDialog::saveCal()

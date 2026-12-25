@@ -83,7 +83,7 @@ void HardwareWorker::connectReplay(const QString &touchstone_path)
         closeHardware();
 
         ReplayOptions options;
-        options.delay_ms = 0;
+        options.delay_ms = 80;
         replay_ = std::make_shared<ReplayVNA>(options);
         if (!touchstone_path.isEmpty()) {
             replay_->loadTouchstone(touchstone_path);
@@ -193,6 +193,7 @@ void HardwareWorker::loadReplayTouchstone(const QString &path)
         emit deviceSettingsChanged(currentInfo());
     } catch (const std::exception &ex) {
         emit errorOccurred(QString::fromUtf8(ex.what()));
+        throw;
     }
 }
 

@@ -55,10 +55,18 @@ public:
     void setVna(std::shared_ptr<VNA> vna);
     void setSweepSettings(const SweepSettings &settings);
 
+    struct Snapshot {
+        std::vector<Datapoint> data11;
+        std::vector<Datapoint> data21;
+        std::vector<Datapoint> raw11;
+        std::vector<Datapoint> raw21;
+    };
+
     [[nodiscard]] std::vector<Datapoint> data11() const;
     [[nodiscard]] std::vector<Datapoint> data21() const;
     [[nodiscard]] std::vector<Datapoint> rawData11() const;
     [[nodiscard]] std::vector<Datapoint> rawData21() const;
+    [[nodiscard]] Snapshot snapshot() const;
     [[nodiscard]] double percentage() const;
     [[nodiscard]] bool isFrozen() const;
     [[nodiscard]] bool isPaused() const;

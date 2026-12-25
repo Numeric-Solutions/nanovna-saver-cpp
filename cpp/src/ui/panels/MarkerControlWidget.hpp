@@ -20,6 +20,7 @@
 #pragma once
 
 #include <QGroupBox>
+#include <vector>
 
 class QLabel;
 class QVBoxLayout;
@@ -44,6 +45,7 @@ private:
     VnaController *controller_ = nullptr;
     QVBoxLayout *rows_ = nullptr;
     QLabel *delta_label_ = nullptr;
+    std::vector<QLabel *> readout_labels_;
 };
 
 }  // namespace nanovna

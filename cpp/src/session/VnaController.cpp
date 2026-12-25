@@ -38,6 +38,10 @@ VnaController::VnaController(QObject *parent)
     qRegisterMetaType<DeviceInfo>("nanovna::DeviceInfo");
     qRegisterMetaType<SweepSettings>("nanovna::SweepSettings");
     sweep_.setMode(SweepMode::Single);
+    working_cal_.cal_element.short_state = QStringLiteral("IDEAL");
+    working_cal_.cal_element.open_state = QStringLiteral("IDEAL");
+    working_cal_.cal_element.load_state = QStringLiteral("IDEAL");
+    working_cal_.cal_element.short_length = -34.2e-12;
     markers_.addMarker(10000000, QColor(0xff, 0x70, 0x43), QStringLiteral("M1"));
     markers_.addMarker(20000000, QColor(0x26, 0xc6, 0xda), QStringLiteral("M2"));
     ensureThread();
@@ -84,22 +88,24 @@ void VnaController::ensureThread()
         emit deviceInfoChanged();
     });
     connect(worker_, &HardwareWorker::errorOccurred, this, &VnaController::errorOccurred);
-    connect(sweep, &SweepWorker::sweepUpdated, this, [this]() {
-        copySweepData();
-        emit sweepUpdated();
-        emit liveDataChanged();
-    });
+    connect(sweep, &SweepWorker::sweepUpdated, this, [this]() { scheduleSweepFlush(false); });
     connect(sweep, &SweepWorker::sweepFinished, this, [this]() {
-        copySweepData();
+        pending_start_ = false;
         progress_ = 100.0;
-        emit sweepFinished();
+        copySweepData(true);
         emit liveDataChanged();
+        emit sweepFinished();
     });
     connect(sweep, &SweepWorker::progressChanged, this, [this](double percent) {
         progress_ = percent;
         emit progressChanged(percent);
     });
-    connect(sweep, &SweepWorker::errorOccurred, this, &VnaController::errorOccurred);
+    connect(sweep, &SweepWorker::errorOccurred, this, [this](const QString &message) {
+        if (user_stop_requested_ && isUserStopError(message)) {
+            return;
+        }
+        emit errorOccurred(message);
+    });
     thread_->start();
 }
 
@@ -108,16 +114,92 @@ SweepWorker *VnaController::sweepWorker() const
     return worker_ != nullptr ? worker_->sweepWorker() : nullptr;
 }
 
-void VnaController::copySweepData()
+void VnaController::copySweepData(bool completed)
 {
     SweepWorker *sweep = sweepWorker();
     if (sweep == nullptr) {
         return;
     }
-    live_s11_ = sweep->data11();
-    live_s21_ = sweep->data21();
-    raw_s11_ = sweep->rawData11();
-    raw_s21_ = sweep->rawData21();
+    const SweepWorker::Snapshot snap = sweep->snapshot();
+    live_s11_ = snap.data11;
+    live_s21_ = snap.data21;
+    raw_s11_ = snap.raw11;
+    raw_s21_ = snap.raw21;
+    if (completed && !raw_s11_.empty()) {
+        completed_raw_s11_ = raw_s11_;
+        completed_raw_s21_ = raw_s21_;
+        has_completed_raw_sweep_ = true;
+    }
+}
+
+void VnaController::scheduleSweepFlush(bool completed)
+{
+    pending_completed_flush_ = pending_completed_flush_ || completed;
+    if (sweep_flush_scheduled_) {
+        return;
+    }
+    sweep_flush_scheduled_ = true;
+    QMetaObject::invokeMethod(this, [this]() { flushSweepUpdates(); }, Qt::QueuedConnection);
+}
+
+void VnaController::flushSweepUpdates()
+{
+    sweep_flush_scheduled_ = false;
+    const bool completed = pending_completed_flush_;
+    pending_completed_flush_ = false;
+    copySweepData(completed);
+    emit sweepUpdated();
+    emit liveDataChanged();
+}
+
+void VnaController::cancelPendingStart()
+{
+    start_generation_.fetch_add(1);
+    pending_start_ = false;
+    user_stop_requested_ = true;
+    if (SweepWorker *sweep = sweepWorker()) {
+        if (sweep->isRunning() || sweep->state() == SweepWorker::State::PendingStart) {
+            sweep->requestStop();
+        }
+        sweep->setPaused(false);
+    }
+}
+
+void VnaController::waitForWorkerIdle()
+{
+    if (SweepWorker *sweep = sweepWorker()) {
+        sweep->waitUntilIdle(5000);
+    }
+}
+
+bool VnaController::isUserStopError(const QString &message)
+{
+    return message.contains(QLatin1String("sweep cancelled"), Qt::CaseInsensitive)
+        || message.contains(QLatin1String("Stopped"), Qt::CaseInsensitive);
+}
+
+void VnaController::applyCalibrationToStoredSweep()
+{
+    if (!has_completed_raw_sweep_ || completed_raw_s11_.empty()) {
+        return;
+    }
+    live_s11_ = completed_raw_s11_;
+    live_s21_ = completed_raw_s21_;
+    raw_s11_ = completed_raw_s11_;
+    raw_s21_ = completed_raw_s21_;
+    if (active_cal_ && active_cal_->is_calculated && active_cal_->isValid1Port()) {
+        live_s11_.clear();
+        for (const Datapoint &dp : completed_raw_s11_) {
+            live_s11_.push_back(active_cal_->correct11(dp));
+        }
+        if (active_cal_->isValid2Port() && completed_raw_s21_.size() == completed_raw_s11_.size()) {
+            live_s21_.clear();
+            for (std::size_t i = 0; i < completed_raw_s21_.size(); ++i) {
+                live_s21_.push_back(active_cal_->correct21(completed_raw_s21_[i], completed_raw_s11_[i]));
+            }
+        }
+    }
+    emit liveDataChanged();
 }
 
 void VnaController::pushSweepSettings()
@@ -158,13 +240,13 @@ void VnaController::disconnectDevice()
     if (worker_ == nullptr) {
         return;
     }
-    stopSweep();
-    if (SweepWorker *sweep = sweepWorker()) {
-        sweep->waitUntilIdle(5000);
-    }
+    cancelPendingStart();
+    waitForWorkerIdle();
     QMetaObject::invokeMethod(worker_, "disconnectDevice", Qt::BlockingQueuedConnection);
     connected_ = false;
     device_ = DeviceInfo{};
+    pending_points_ = 0;
+    pending_bandwidth_hz_ = 0;
 }
 
 void VnaController::setSweepRange(std::int64_t start_hz, std::int64_t stop_hz, int segments,
@@ -183,23 +265,40 @@ void VnaController::setSweepMode(SweepMode mode, int averages, int truncates)
 
 void VnaController::setDevicePoints(int points)
 {
-    if (worker_ == nullptr) {
-        return;
+    pending_points_ = points;
+    if (!isSweeping() && !pending_start_) {
+        applyPendingDeviceSettings();
     }
-    sweep_.setPoints(points);
-    QMetaObject::invokeMethod(
-        worker_, [this, points]() { worker_->setDevicePoints(points); }, Qt::QueuedConnection);
-    pushSweepSettings();
 }
 
 void VnaController::setDeviceBandwidth(int bandwidth_hz)
 {
+    pending_bandwidth_hz_ = bandwidth_hz;
+    if (!isSweeping() && !pending_start_) {
+        applyPendingDeviceSettings();
+    }
+}
+
+void VnaController::applyPendingDeviceSettings()
+{
     if (worker_ == nullptr) {
         return;
     }
-    QMetaObject::invokeMethod(
-        worker_, [this, bandwidth_hz]() { worker_->setDeviceBandwidth(bandwidth_hz); },
-        Qt::QueuedConnection);
+    if (pending_points_ > 0) {
+        const int points = pending_points_;
+        sweep_.setPoints(points);
+        QMetaObject::invokeMethod(
+            worker_, [this, points]() { worker_->setDevicePoints(points); }, Qt::QueuedConnection);
+        pushSweepSettings();
+        pending_points_ = 0;
+    }
+    if (pending_bandwidth_hz_ > 0) {
+        const int bandwidth_hz = pending_bandwidth_hz_;
+        QMetaObject::invokeMethod(
+            worker_, [this, bandwidth_hz]() { worker_->setDeviceBandwidth(bandwidth_hz); },
+            Qt::QueuedConnection);
+        pending_bandwidth_hz_ = 0;
+    }
 }
 
 void VnaController::startSweep()
@@ -208,20 +307,30 @@ void VnaController::startSweep()
         emit errorOccurred(QStringLiteral("Connect a VNA before sweeping"));
         return;
     }
-    if (SweepWorker *sweep = sweepWorker()) {
-        if (sweep->isRunning()) {
-            sweep->requestStop();
-            sweep->waitUntilIdle(5000);
-        }
-        sweep->setFrozen(frozen_);
-        sweep->setPaused(paused_);
+    if (isSweeping() || pending_start_) {
+        cancelPendingStart();
+        waitForWorkerIdle();
     }
+    applyPendingDeviceSettings();
+    setFrozen(false);
+    setPaused(false);
+    user_stop_requested_ = false;
+    const int generation = start_generation_.load() + 1;
+    start_generation_.store(generation);
+    pending_start_ = true;
     SweepSettings copy = sweep_.copy();
     copy.setCalibration(active_cal_);
     QMetaObject::invokeMethod(
         worker_,
-        [this, copy]() {
+        [this, copy, generation]() {
+            if (generation != start_generation_.load()) {
+                return;
+            }
+            worker_->setDevicePoints(copy.points());
             worker_->applySweepSettings(copy);
+            if (generation != start_generation_.load()) {
+                return;
+            }
             worker_->startSweep();
         },
         Qt::QueuedConnection);
@@ -231,11 +340,7 @@ void VnaController::startSweep()
 
 void VnaController::stopSweep()
 {
-    if (SweepWorker *sweep = sweepWorker()) {
-        if (sweep->isRunning() || sweep->state() == SweepWorker::State::PendingStart) {
-            sweep->requestStop();
-        }
-    }
+    cancelPendingStart();
 }
 
 void VnaController::setFrozen(bool frozen)
@@ -269,7 +374,7 @@ void VnaController::togglePause()
 bool VnaController::isSweeping() const
 {
     SweepWorker *sweep = sweepWorker();
-    return sweep != nullptr && sweep->isRunning();
+    return pending_start_ || (sweep != nullptr && sweep->isRunning());
 }
 
 bool VnaController::isFrozen() const
@@ -288,6 +393,9 @@ void VnaController::setLiveSweep(std::vector<Datapoint> s11, std::vector<Datapoi
     live_s21_ = std::move(s21);
     raw_s11_ = live_s11_;
     raw_s21_ = live_s21_;
+    completed_raw_s11_ = raw_s11_;
+    completed_raw_s21_ = raw_s21_;
+    has_completed_raw_sweep_ = !completed_raw_s11_.empty();
     emit liveDataChanged();
 }
 
@@ -356,10 +464,17 @@ bool VnaController::saveTouchstone(const QString &path, int ports, QString *erro
         Touchstone file(path);
         file.setS11(live_s11_);
         if (ports >= 2) {
+            if (live_s21_.size() != live_s11_.size()) {
+                throw std::runtime_error("S21 data is required to save a 2-port file");
+            }
             file.setS21(live_s21_);
-            file.setS12(live_s21_);
-            std::vector<Datapoint> s22 = live_s11_;
-            file.setS22(s22);
+            std::vector<Datapoint> zeros;
+            zeros.reserve(live_s11_.size());
+            for (const Datapoint &dp : live_s11_) {
+                zeros.push_back({dp.freq_hz, 0.0, 0.0});
+            }
+            file.setS12(zeros);
+            file.setS22(zeros);
         }
         file.save(ports >= 2 ? 4 : 1);
         emit statusMessage(QStringLiteral("Saved %1").arg(path));
@@ -381,10 +496,8 @@ bool VnaController::loadReplayTouchstone(const QString &path, QString *error)
         }
         return false;
     }
-    stopSweep();
-    if (SweepWorker *sweep = sweepWorker()) {
-        sweep->waitUntilIdle(5000);
-    }
+    cancelPendingStart();
+    waitForWorkerIdle();
     bool ok = true;
     QString message;
     QMetaObject::invokeMethod(
@@ -398,8 +511,11 @@ bool VnaController::loadReplayTouchstone(const QString &path, QString *error)
             }
         },
         Qt::BlockingQueuedConnection);
-    if (!ok && error != nullptr) {
-        *error = message;
+    if (!ok) {
+        if (error != nullptr) {
+            *error = message;
+        }
+        emit errorOccurred(message);
     }
     return ok;
 }
@@ -430,9 +546,23 @@ bool VnaController::standardUsesS21(CalibrationStandard standard)
 
 bool VnaController::captureStandard(CalibrationStandard standard, QString *error)
 {
+    if (isSweeping()) {
+        const QString message = QStringLiteral("Stop the sweep before capturing a calibration standard");
+        if (error != nullptr) {
+            *error = message;
+        }
+        return false;
+    }
+    if (!has_completed_raw_sweep_) {
+        const QString message =
+            QStringLiteral("Capture %1 requires a completed sweep").arg(standardName(standard));
+        if (error != nullptr) {
+            *error = message;
+        }
+        return false;
+    }
     const std::vector<Datapoint> &src =
-        standardUsesS21(standard) ? (raw_s21_.empty() ? live_s21_ : raw_s21_)
-                                  : (raw_s11_.empty() ? live_s11_ : raw_s11_);
+        standardUsesS21(standard) ? completed_raw_s21_ : completed_raw_s11_;
     if (src.empty()) {
         const QString message = QStringLiteral("No sweep data to capture %1").arg(standardName(standard));
         if (error != nullptr) {
@@ -474,11 +604,29 @@ bool VnaController::loadStandardTouchstone(CalibrationStandard standard, const Q
 
 bool VnaController::applyCalibration(QString *error)
 {
+    if (isSweeping()) {
+        const QString message = QStringLiteral("Stop the sweep before applying calibration");
+        if (error != nullptr) {
+            *error = message;
+        }
+        emit errorOccurred(message);
+        return false;
+    }
     try {
+        if (working_cal_.cal_element.short_state.isEmpty()) {
+            working_cal_.cal_element.short_state = QStringLiteral("IDEAL");
+        }
+        if (working_cal_.cal_element.open_state.isEmpty()) {
+            working_cal_.cal_element.open_state = QStringLiteral("IDEAL");
+        }
+        if (working_cal_.cal_element.load_state.isEmpty()) {
+            working_cal_.cal_element.load_state = QStringLiteral("IDEAL");
+        }
         working_cal_.calcCorrections();
         active_cal_ = std::make_shared<Calibration>(working_cal_);
         sweep_.setCalibration(active_cal_);
         pushSweepSettings();
+        applyCalibrationToStoredSweep();
         emit calibrationChanged();
         emit statusMessage(calibrationSummary());
         return true;
@@ -497,6 +645,7 @@ void VnaController::resetCalibration()
     active_cal_.reset();
     sweep_.setCalibration(nullptr);
     pushSweepSettings();
+    applyCalibrationToStoredSweep();
     emit calibrationChanged();
     emit statusMessage(QStringLiteral("Calibration reset"));
 }
@@ -504,6 +653,15 @@ void VnaController::resetCalibration()
 bool VnaController::saveCalibration(const QString &path, QString *error)
 {
     try {
+        if (working_cal_.cal_element.short_state.isEmpty()) {
+            working_cal_.cal_element.short_state = QStringLiteral("IDEAL");
+        }
+        if (working_cal_.cal_element.open_state.isEmpty()) {
+            working_cal_.cal_element.open_state = QStringLiteral("IDEAL");
+        }
+        if (working_cal_.cal_element.load_state.isEmpty()) {
+            working_cal_.cal_element.load_state = QStringLiteral("IDEAL");
+        }
         if (!working_cal_.is_calculated) {
             working_cal_.calcCorrections();
         }
@@ -521,13 +679,27 @@ bool VnaController::saveCalibration(const QString &path, QString *error)
 bool VnaController::loadCalibration(const QString &path, QString *error)
 {
     try {
+        if (isSweeping()) {
+            throw std::runtime_error("Stop the sweep before loading calibration");
+        }
         Calibration loaded;
         loaded.load(path);
+        loaded.cal_element = working_cal_.cal_element;
+        if (loaded.cal_element.short_state.isEmpty()) {
+            loaded.cal_element.short_state = QStringLiteral("IDEAL");
+        }
+        if (loaded.cal_element.open_state.isEmpty()) {
+            loaded.cal_element.open_state = QStringLiteral("IDEAL");
+        }
+        if (loaded.cal_element.load_state.isEmpty()) {
+            loaded.cal_element.load_state = QStringLiteral("IDEAL");
+        }
         loaded.calcCorrections();
         working_cal_ = loaded;
         active_cal_ = std::make_shared<Calibration>(working_cal_);
         sweep_.setCalibration(active_cal_);
         pushSweepSettings();
+        applyCalibrationToStoredSweep();
         emit calibrationChanged();
         emit statusMessage(calibrationSummary());
         return true;
@@ -561,11 +733,8 @@ void VnaController::shutdown()
         return;
     }
     shutdown_ = true;
-    if (SweepWorker *sweep = sweepWorker()) {
-        sweep->requestStop();
-        sweep->setPaused(false);
-        sweep->waitUntilIdle(5000);
-    }
+    cancelPendingStart();
+    waitForWorkerIdle();
     if (worker_ != nullptr && thread_ != nullptr && thread_->isRunning()) {
         QMetaObject::invokeMethod(worker_, "disconnectDevice", Qt::BlockingQueuedConnection);
         HardwareWorker *doomed = worker_;

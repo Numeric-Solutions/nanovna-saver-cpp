@@ -57,11 +57,21 @@ private:
     QCheckBox *ideal_open_ = nullptr;
     QCheckBox *ideal_load_ = nullptr;
     QLineEdit *short_l0_ = nullptr;
+    QLineEdit *short_l1_ = nullptr;
+    QLineEdit *short_l2_ = nullptr;
+    QLineEdit *short_l3_ = nullptr;
     QLineEdit *open_c0_ = nullptr;
+    QLineEdit *open_c1_ = nullptr;
+    QLineEdit *open_c2_ = nullptr;
+    QLineEdit *open_c3_ = nullptr;
     QLineEdit *load_r_ = nullptr;
+    QLineEdit *load_l_ = nullptr;
+    QLineEdit *load_c_ = nullptr;
     QLineEdit *short_delay_ = nullptr;
     QLineEdit *open_delay_ = nullptr;
     QLineEdit *load_delay_ = nullptr;
+    QLineEdit *through_delay_ = nullptr;
+    void syncFieldsFromCalibration();
 };
 
 }  // namespace nanovna

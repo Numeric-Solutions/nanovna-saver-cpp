@@ -24,6 +24,7 @@
 #include <QGroupBox>
 
 class QComboBox;
+class QLabel;
 class QLineEdit;
 class QProgressBar;
 class QPushButton;
@@ -63,6 +64,8 @@ private:
     QPushButton *stop_button_ = nullptr;
     QPushButton *freeze_button_ = nullptr;
     QProgressBar *progress_ = nullptr;
+    QLabel *validation_label_ = nullptr;
+    SweepRange last_valid_range_{};
     bool syncing_ = false;
 };
 
