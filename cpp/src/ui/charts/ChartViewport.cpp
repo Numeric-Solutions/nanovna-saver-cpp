@@ -39,9 +39,19 @@ double clampSpan(double span, double min_span, double max_span)
 }  // namespace
 
 ChartViewport::ChartViewport()
+    : plot_{0.0, 0.0, 1.0, 1.0}
+    , home_{0.0, 1.0, 0.0, 1.0}
+    , bounds_{0.0, 1.0, 0.0, 1.0}
+    , auto_x_(true)
+    , auto_y_(true)
+    , x_scale_(AxisScale::Linear)
+    , y_scale_(AxisScale::Linear)
+    , min_x_span_(1e-12)
+    , min_y_span_(1e-12)
+    , max_x_span_(1e18)
+    , max_y_span_(1e18)
 {
-    plot_ = PlotRect{0.0, 0.0, 1.0, 1.0};
-    home_ = sanitizedBounds(DataBounds{});
+    home_ = sanitizedBounds(home_);
     bounds_ = home_;
 }
 
@@ -181,8 +191,12 @@ bool ChartViewport::containsPixel(double pixel_x, double pixel_y) const
 void ChartViewport::applyBounds(DataBounds bounds)
 {
     bounds = sanitizedBounds(bounds);
-    const double x_span = clampSpan(bounds.xSpan(), min_x_span_, max_x_span_);
-    const double y_span = clampSpan(bounds.ySpan(), min_y_span_, max_y_span_);
+    const double min_x = min_x_span_ > 0.0 ? min_x_span_ : 1e-12;
+    const double min_y = min_y_span_ > 0.0 ? min_y_span_ : 1e-12;
+    const double max_x = max_x_span_ > min_x ? max_x_span_ : 1e18;
+    const double max_y = max_y_span_ > min_y ? max_y_span_ : 1e18;
+    const double x_span = clampSpan(bounds.xSpan(), min_x, max_x);
+    const double y_span = clampSpan(bounds.ySpan(), min_y, max_y);
     const double x_mid = 0.5 * (bounds.x_min + bounds.x_max);
     const double y_mid = 0.5 * (bounds.y_min + bounds.y_max);
     bounds_.x_min = x_mid - 0.5 * x_span;

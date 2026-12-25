@@ -101,9 +101,12 @@ void TestChartMath::viewportZoomAroundCursor()
     const nanovna::ChartPoint before = viewport.pixelToData(25.0, 40.0);
     viewport.zoomAroundCursor(25.0, 40.0, 0.5);
     const nanovna::ChartPoint after = viewport.pixelToData(25.0, 40.0);
-    QVERIFY(std::abs(after.x - before.x) < 1e-9);
-    QVERIFY(std::abs(after.y - before.y) < 1e-9);
-    QVERIFY(viewport.dataBounds().xSpan() < 10.0);
+    QVERIFY2(std::abs(after.x - before.x) < 1e-9,
+             qPrintable(QStringLiteral("cursor x moved from %1 to %2").arg(before.x).arg(after.x)));
+    QVERIFY2(std::abs(after.y - before.y) < 1e-9,
+             qPrintable(QStringLiteral("cursor y moved from %1 to %2").arg(before.y).arg(after.y)));
+    QVERIFY2(viewport.dataBounds().xSpan() < 10.0,
+             qPrintable(QStringLiteral("x span stayed %1").arg(viewport.dataBounds().xSpan())));
 }
 
 void TestChartMath::viewportPanAndReset()
@@ -113,7 +116,8 @@ void TestChartMath::viewportPanAndReset()
     viewport.setHomeBounds({0.0, 100.0, -10.0, 10.0});
     viewport.reset();
     viewport.panPixels(10.0, 0.0);
-    QVERIFY(viewport.dataBounds().x_min < 0.0);
+    QVERIFY2(viewport.dataBounds().x_min < 0.0,
+             qPrintable(QStringLiteral("pan left x_min=%1").arg(viewport.dataBounds().x_min)));
     viewport.reset();
     QCOMPARE(viewport.dataBounds().x_min, 0.0);
     QCOMPARE(viewport.dataBounds().x_max, 100.0);
@@ -124,8 +128,10 @@ void TestChartMath::viewportDegenerateBounds()
     nanovna::ChartViewport viewport;
     viewport.setPlotRect({0.0, 0.0, 80.0, 40.0});
     viewport.setDataBounds({5.0, 5.0, 2.0, 2.0});
-    QVERIFY(viewport.dataBounds().xSpan() > 0.0);
-    QVERIFY(viewport.dataBounds().ySpan() > 0.0);
+    QVERIFY2(viewport.dataBounds().xSpan() > 0.0,
+             qPrintable(QStringLiteral("degenerate x span=%1").arg(viewport.dataBounds().xSpan())));
+    QVERIFY2(viewport.dataBounds().ySpan() > 0.0,
+             qPrintable(QStringLiteral("degenerate y span=%1").arg(viewport.dataBounds().ySpan())));
     const nanovna::PixelPoint pixel = viewport.dataToPixel(5.0, 2.0);
     QVERIFY(std::isfinite(pixel.x));
     QVERIFY(std::isfinite(pixel.y));
