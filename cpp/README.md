@@ -73,11 +73,15 @@ Run the placeholder window (needs a display or offscreen platform):
 ## Golden reference vectors
 
 `cpp/tools/generate_golden.py` imports the Python reference from
-`src/NanoVNASaver/` and writes JSON into `cpp/tests/golden/`.
+`src/NanoVNASaver/` and writes JSON into `cpp/tests/golden/`. Importing
+that package also loads `serial`, so **pyserial** is required along with
+NumPy, SciPy, and PySide6. `pip install -e .` from the repository root
+installs the same runtime set declared in `pyproject.toml`. On Linux,
+PySide6 needs the system library `libEGL.so.1`.
 
 ```bash
 python3 -m venv /tmp/nanovna-golden-venv
-/tmp/nanovna-golden-venv/bin/pip install numpy scipy pyside6
+/tmp/nanovna-golden-venv/bin/pip install -e .
 /tmp/nanovna-golden-venv/bin/python cpp/tools/generate_golden.py
 ```
 

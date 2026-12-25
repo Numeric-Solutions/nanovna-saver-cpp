@@ -362,7 +362,6 @@ def _touchstone_case(
     source: str,
 ) -> dict[str, Any]:
     ts = _touchstone_from_text(text)
-    written = ts.saves(nr_params)
     case = {
         "id": case_id,
         "kind": kind,
@@ -373,7 +372,6 @@ def _touchstone_case(
         "resistance": ts.opts.resistance,
         "comments": ts.comments,
         "s11": _sparam_list(ts.s11),
-        "written": written if kind == "s1p" or nr_params == 4 else written,
         "written_nr_params": nr_params,
     }
     if kind == "s2p":
@@ -455,17 +453,18 @@ def generate_touchstone() -> dict[str, Any]:
         case["input_text"] = text
         cases.append(case)
 
-    # Round-trip write of a parsed RI file: Python always emits "# HZ S RI R 50".
+    # Round-trip write of a parsed file. Touchstone.saves() always emits
+    # "# HZ S RI R 50"; unit/format/resistance below are the parsed opts.
     ts = _touchstone_from_text(valid_s1p)
     cases.append(
         {
             "id": "write_valid_s1p_ri",
             "kind": "s1p",
             "source": "tests/data/valid.s1p",
-            "unit": "hz",
-            "parameter": "s",
-            "format": "ri",
-            "resistance": 50,
+            "unit": ts.opts.unit,
+            "parameter": ts.opts.parameter,
+            "format": ts.opts.format,
+            "resistance": ts.opts.resistance,
             "s11": _sparam_list(ts.s11),
             "written": ts.saves(1),
             "written_nr_params": 1,
@@ -477,10 +476,10 @@ def generate_touchstone() -> dict[str, Any]:
             "id": "write_valid_s2p_ri",
             "kind": "s2p",
             "source": "tests/data/valid.s2p",
-            "unit": "hz",
-            "parameter": "s",
-            "format": "ri",
-            "resistance": 50,
+            "unit": ts2.opts.unit,
+            "parameter": ts2.opts.parameter,
+            "format": ts2.opts.format,
+            "resistance": ts2.opts.resistance,
             "s11": _sparam_list(ts2.s11),
             "s21": _sparam_list(ts2.s21),
             "s12": _sparam_list(ts2.s12),
@@ -837,32 +836,60 @@ def _tdr_lowpass(
     }
 
 
+def _delayed_s11(
+    freqs: list[int], length_m: float, velocity_factor: float, reflection: complex
+) -> list[Datapoint]:
+    delay = 2.0 * length_m / (velocity_factor * speed_of_light)
+    points = []
+    for freq in freqs:
+        gamma = reflection * cmath.exp(-1j * 2 * math.pi * freq * delay)
+        points.append(Datapoint(freq, gamma.real, gamma.imag))
+    return points
+
+
 def generate_tdr() -> dict[str, Any]:
     n = 51
     start = 1_000_000
     stop = 300_000_000
     freqs = [int(round(start + i * (stop - start) / (n - 1))) for i in range(n)]
-    # 2.5 m one-way delay in PE (vf=0.66) looks like a delayed short.
     vf = 0.66
     length_m = 2.5
-    delay = 2.0 * length_m / (vf * speed_of_light)
-    s11 = []
-    for f in freqs:
-        gamma = -0.85 * cmath.exp(-1j * 2 * math.pi * f * delay)
-        s11.append(Datapoint(f, gamma.real, gamma.imag))
-
     fft_points = 256
+    # cable_length_m follows Windows/TDR.py: index_peak = np.argmax(td) on the
+    # *complex* IFFT array. NumPy compares complex values by real part first,
+    # then imaginary part, so this is not the same as argmax(|td|). Phase 1
+    # must reproduce that Python behaviour rather than "fixing" the peak pick.
+    cable_length_note = (
+        "cable_length_m uses np.argmax(td) on the complex IFFT, matching "
+        "Windows/TDR.py. Do not replace this with argmax(abs(td)) in Phase 1."
+    )
+
+    sweeps = [
+        (
+            "delayed_short",
+            _delayed_s11(freqs, length_m, vf, -0.85 + 0j),
+        ),
+        (
+            "delayed_open",
+            _delayed_s11(freqs, length_m, vf, 0.85 + 0j),
+        ),
+    ]
+    windows = [
+        ("Hanning", "|Z| (lowpass)", "hanning_z_lowpass"),
+        ("Normal", "Refl (lowpass)", "kaiser6_refl_lowpass"),
+        ("Blackman", "|Z| (lowpass)", "blackman_z_lowpass"),
+    ]
+
     cases = []
-    for window_name, fmt, case_id in [
-        ("Hanning", "|Z| (lowpass)", "tdr_hanning_z_lowpass"),
-        ("Normal", "Refl (lowpass)", "tdr_kaiser6_refl_lowpass"),
-        ("Blackman", "|Z| (lowpass)", "tdr_blackman_z_lowpass"),
-    ]:
-        rec = _tdr_lowpass(s11, vf, window_name, fft_points, fmt)
-        rec["id"] = case_id
-        rec["kind"] = "tdr_lowpass"
-        rec["cable_length_true_m"] = length_m
-        cases.append(rec)
+    for termination, s11 in sweeps:
+        for window_name, fmt, suffix in windows:
+            rec = _tdr_lowpass(s11, vf, window_name, fft_points, fmt)
+            rec["id"] = f"tdr_{termination}_{suffix}"
+            rec["kind"] = "tdr_lowpass"
+            rec["termination"] = termination
+            rec["cable_length_true_m"] = length_m
+            rec["cable_length_note"] = cable_length_note
+            cases.append(rec)
     return envelope(
         "TDR",
         cases,
@@ -870,7 +897,9 @@ def generate_tdr() -> dict[str, Any]:
             "TDR math mirrors src/NanoVNASaver/Windows/TDR.py using imported "
             "WINDOWING_FUNCTION and kaiser_correction. FFT length is 256 in "
             "these goldens so the JSON stays compact; the Python GUI uses "
-            "2**12 or 2**14."
+            "2**12 or 2**14. cable_length_m is derived from np.argmax(td) on "
+            "the complex IFFT result, which NumPy orders by real part then "
+            "imaginary part; Phase 1 must match that peak index."
         ),
     )
 

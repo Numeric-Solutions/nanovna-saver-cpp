@@ -42,11 +42,26 @@ QJsonObject loadGolden(const QString &fileName)
     const QString path = QDir(goldenDir()).filePath(fileName);
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
+        QTest::qFail(qPrintable(QStringLiteral("failed to open %1: %2")
+                                    .arg(path, file.errorString())),
+                     __FILE__,
+                     __LINE__);
         return {};
     }
     QJsonParseError error;
     const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &error);
-    if (error.error != QJsonParseError::NoError || !doc.isObject()) {
+    if (error.error != QJsonParseError::NoError) {
+        QTest::qFail(qPrintable(QStringLiteral("JSON parse failed for %1: %2")
+                                    .arg(path, error.errorString())),
+                     __FILE__,
+                     __LINE__);
+        return {};
+    }
+    if (!doc.isObject()) {
+        QTest::qFail(qPrintable(QStringLiteral("golden JSON is not an object: %1")
+                                    .arg(path)),
+                     __FILE__,
+                     __LINE__);
         return {};
     }
     return doc.object();
@@ -184,9 +199,16 @@ void TestGoldenLoader::loadTouchstone()
         if (kind == QStringLiteral("s2p")) {
             sawS2p = true;
         }
-        if (obj.contains(QStringLiteral("written"))) {
+        QVERIFY(obj.contains(QStringLiteral("unit")));
+        QVERIFY(obj.contains(QStringLiteral("format")));
+        QVERIFY(obj.contains(QStringLiteral("resistance")));
+        if (obj.value(QStringLiteral("id")).toString().startsWith(QStringLiteral("write_"))) {
             sawWrite = true;
             QVERIFY(obj.value(QStringLiteral("written")).isString());
+            QVERIFY(!obj.value(QStringLiteral("written")).toString().isEmpty());
+        } else {
+            QVERIFY2(!obj.contains(QStringLiteral("written")),
+                     "parse cases should omit duplicated Touchstone write dumps");
         }
         QVERIFY(obj.value(QStringLiteral("s11")).isArray());
         QVERIFY(obj.value(QStringLiteral("s11")).toArray().size() > 0);
@@ -240,18 +262,34 @@ void TestGoldenLoader::loadTdr()
     requireEnvelope(root, QStringLiteral("TDR"));
     const QJsonArray cases = root.value(QStringLiteral("cases")).toArray();
     requireCaseIds(cases);
-    QVERIFY(cases.size() >= 1);
+    QVERIFY(cases.size() >= 2);
+    QVERIFY(root.value(QStringLiteral("notes")).toString().contains(
+        QStringLiteral("np.argmax")));
 
-    const QJsonObject first = cases.at(0).toObject();
-    QVERIFY(first.value(QStringLiteral("s11")).isArray());
-    QVERIFY(first.value(QStringLiteral("s11")).toArray().size() >= 2);
-    QVERIFY(first.value(QStringLiteral("windowed_s11")).isArray());
-    QVERIFY(first.value(QStringLiteral("ifft_magnitude")).isArray());
-    QVERIFY(first.value(QStringLiteral("step_response")).isArray());
-    QVERIFY(first.value(QStringLiteral("distance_axis_m")).isArray());
-    QVERIFY(first.contains(QStringLiteral("velocity_factor")));
-    QCOMPARE(first.value(QStringLiteral("ifft_magnitude")).toArray().size(),
-             first.value(QStringLiteral("distance_axis_m")).toArray().size());
+    bool sawShort = false;
+    bool sawOpen = false;
+    for (const QJsonValue &value : cases) {
+        const QJsonObject obj = value.toObject();
+        QVERIFY(obj.value(QStringLiteral("s11")).isArray());
+        QVERIFY(obj.value(QStringLiteral("s11")).toArray().size() >= 2);
+        QVERIFY(obj.value(QStringLiteral("windowed_s11")).isArray());
+        QVERIFY(obj.value(QStringLiteral("ifft_magnitude")).isArray());
+        QVERIFY(obj.value(QStringLiteral("step_response")).isArray());
+        QVERIFY(obj.value(QStringLiteral("distance_axis_m")).isArray());
+        QVERIFY(obj.contains(QStringLiteral("velocity_factor")));
+        QVERIFY(obj.contains(QStringLiteral("cable_length_m")));
+        QCOMPARE(obj.value(QStringLiteral("ifft_magnitude")).toArray().size(),
+                 obj.value(QStringLiteral("distance_axis_m")).toArray().size());
+        const QString termination = obj.value(QStringLiteral("termination")).toString();
+        if (termination == QStringLiteral("delayed_short")) {
+            sawShort = true;
+        }
+        if (termination == QStringLiteral("delayed_open")) {
+            sawOpen = true;
+        }
+    }
+    QVERIFY(sawShort);
+    QVERIFY(sawOpen);
 }
 
 void TestGoldenLoader::loadAnalysis()

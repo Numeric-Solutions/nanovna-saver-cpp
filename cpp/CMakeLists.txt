@@ -14,13 +14,18 @@ project(nanovna-saver-cpp
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTORCC ON)
-set(CMAKE_AUTOUIC ON)
 
 find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets SerialPort CanvasPainter Test)
 
 qt_standard_project_setup()
+
+function(nanovna_set_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
 
 add_library(nanovna_core STATIC
     src/core/version.cpp
@@ -37,6 +42,7 @@ target_link_libraries(nanovna_core
         Qt6::SerialPort
 )
 target_compile_features(nanovna_core PUBLIC cxx_std_20)
+nanovna_set_warnings(nanovna_core)
 
 add_library(nanovna_ui STATIC
     src/ui/main_window.cpp
@@ -56,6 +62,7 @@ target_link_libraries(nanovna_ui
         Qt6::CanvasPainter
 )
 target_compile_features(nanovna_ui PUBLIC cxx_std_20)
+nanovna_set_warnings(nanovna_ui)
 
 qt_add_executable(nanovna-saver-cpp
     src/main.cpp
@@ -64,6 +71,10 @@ target_link_libraries(nanovna-saver-cpp
     PRIVATE
         nanovna_ui
 )
+set_target_properties(nanovna-saver-cpp PROPERTIES
+    WIN32_EXECUTABLE TRUE
+)
+nanovna_set_warnings(nanovna-saver-cpp)
 
 enable_testing()
 add_subdirectory(tests)

@@ -15,6 +15,7 @@ target_compile_definitions(test_golden_loader
     PRIVATE
         NANOVNA_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
 )
+nanovna_set_warnings(test_golden_loader)
 
 add_test(NAME test_golden_loader COMMAND test_golden_loader)
 set_tests_properties(test_golden_loader PROPERTIES

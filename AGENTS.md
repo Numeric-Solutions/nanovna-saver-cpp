@@ -98,10 +98,17 @@ Straight port first: match the Python reference, then polish.
 
 ## Golden vectors
 
-Regenerate from the repository root (Python 3.10+, NumPy, SciPy, PySide6):
+Regenerate from the repository root. The generator imports
+`src/NanoVNASaver`, whose package `__init__` pulls in the GUI stack, so the
+environment needs Python 3.10+, NumPy, SciPy, PySide6, and **pyserial**.
+The simplest match is `pip install -e .` from this repo's `pyproject.toml`
+(plus a venv). On Linux, PySide6 also needs the system library
+`libEGL.so.1`.
 
 ```bash
-python3 cpp/tools/generate_golden.py
+python3 -m venv /tmp/nanovna-golden-venv
+/tmp/nanovna-golden-venv/bin/pip install -e .
+/tmp/nanovna-golden-venv/bin/python cpp/tools/generate_golden.py
 ```
 
 The generator imports the untouched Python modules and writes deterministic
