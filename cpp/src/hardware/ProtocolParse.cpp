@@ -24,6 +24,7 @@
 #include <charconv>
 #include <cmath>
 #include <string>
+#include <system_error>
 
 namespace nanovna {
 namespace {
@@ -111,6 +112,9 @@ QByteArray formatInt64(std::int64_t value)
 {
     char buf[32];
     const auto result = std::to_chars(buf, buf + sizeof(buf), value);
+    if (result.ec != std::errc{}) {
+        return QByteArray::number(value);
+    }
     return QByteArray(buf, static_cast<int>(result.ptr - buf));
 }
 

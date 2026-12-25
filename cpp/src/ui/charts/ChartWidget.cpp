@@ -1,0 +1,454 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "ui/charts/ChartWidget.hpp"
+
+#include "ui/charts/MarkerModel.hpp"
+
+#include <QAction>
+#include <QCanvasPainter>
+#include <QContextMenuEvent>
+#include <QFont>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QStringList>
+#include <QWheelEvent>
+
+#include <algorithm>
+#include <cmath>
+
+namespace nanovna {
+
+ChartWidget::ChartWidget(QWidget *parent)
+    : QCanvasPainterWidget(parent)
+{
+    setFillColor(theme_.background);
+    setMinimumSize(240, 180);
+    setMouseTracking(true);
+    setFocusPolicy(Qt::ClickFocus);
+    setContextMenuPolicy(Qt::DefaultContextMenu);
+}
+
+void ChartWidget::setTheme(const ChartTheme &theme)
+{
+    theme_ = theme;
+    setFillColor(theme_.background);
+    requestRepaint();
+}
+
+void ChartWidget::setLiveData(std::vector<Datapoint> sweep)
+{
+    live_ = std::move(sweep);
+    rebuildSeries();
+    refreshHover();
+    requestRepaint();
+}
+
+void ChartWidget::setReferenceData(std::vector<Datapoint> sweep)
+{
+    reference_ = std::move(sweep);
+    rebuildSeries();
+    refreshHover();
+    requestRepaint();
+}
+
+void ChartWidget::resetZoom()
+{
+    viewport_.reset();
+    rebuildSeries();
+    requestRepaint();
+}
+
+void ChartWidget::toggleUnits()
+{
+}
+
+QString ChartWidget::chartTitle() const
+{
+    return QStringLiteral("Chart");
+}
+
+void ChartWidget::rebuildSeries()
+{
+    live_series_.clear();
+    reference_series_.clear();
+    live_series_.reserve(live_.size());
+    for (const Datapoint &point : live_) {
+        live_series_.push_back(
+            ChartPoint{static_cast<double>(point.freq_hz), point.gain(), point.freq_hz});
+    }
+    for (const Datapoint &point : reference_) {
+        reference_series_.push_back(
+            ChartPoint{static_cast<double>(point.freq_hz), point.gain(), point.freq_hz});
+    }
+}
+
+void ChartWidget::updateLayout()
+{
+    PlotRect plot;
+    plot.x = left_margin_;
+    plot.y = top_margin_;
+    plot.width = std::max(1.0, static_cast<double>(width()) - left_margin_ - right_margin_);
+    plot.height = std::max(1.0, static_cast<double>(height()) - top_margin_ - bottom_margin_);
+    viewport_.setPlotRect(plot);
+}
+
+void ChartWidget::paint(QCanvasPainter *painter)
+{
+    updateLayout();
+    paintChart(painter);
+}
+
+void ChartWidget::paintChart(QCanvasPainter *painter)
+{
+    drawBackground(painter);
+    painter->setFillStyle(theme_.text);
+    painter->setFont(QFont(QStringLiteral("Sans Serif"), 10));
+    painter->setTextAlign(QCanvasPainter::TextAlign::Left);
+    painter->setTextBaseline(QCanvasPainter::TextBaseline::Top);
+    painter->fillText(chartTitle(), 8.0, 6.0);
+
+    painter->save();
+    painter->setClipRect(viewport_.plotRect().x, viewport_.plotRect().y, viewport_.plotRect().width,
+                         viewport_.plotRect().height);
+    drawPolyline(painter, reference_series_, theme_.reference_trace, 1.6);
+    drawPolyline(painter, live_series_, theme_.live_trace, 2.0);
+    painter->restore();
+    painter->resetClipping();
+    drawMarkersCartesian(painter, live_series_);
+    if (boxing_) {
+        painter->setStrokeStyle(theme_.zoom_box);
+        painter->setLineWidth(1.0);
+        painter->strokeRect(std::min(box_start_.x(), box_end_.x()),
+                            std::min(box_start_.y(), box_end_.y()),
+                            std::abs(box_end_.x() - box_start_.x()),
+                            std::abs(box_end_.y() - box_start_.y()));
+    }
+    drawCrosshair(painter);
+    drawReadoutPill(painter);
+}
+
+HoverHit ChartWidget::hitTest(double pixel_x, double pixel_y) const
+{
+    return nearestCartesianPoint(live_series_, live_, viewport_, pixel_x, pixel_y);
+}
+
+void ChartWidget::populateContextMenu(QMenu *menu)
+{
+    QAction *reset = menu->addAction(QStringLiteral("Reset zoom"));
+    connect(reset, &QAction::triggered, this, &ChartWidget::resetZoom);
+    QAction *units = menu->addAction(QStringLiteral("Toggle units"));
+    connect(units, &QAction::triggered, this, [this]() {
+        toggleUnits();
+        requestRepaint();
+    });
+}
+
+void ChartWidget::applyZoomAround(double pixel_x, double pixel_y, double factor)
+{
+    viewport_.zoomAroundCursor(pixel_x, pixel_y, factor);
+}
+
+void ChartWidget::applyPan(double delta_x, double delta_y)
+{
+    viewport_.panPixels(delta_x, delta_y);
+}
+
+void ChartWidget::applyBoxZoom(double x1, double y1, double x2, double y2)
+{
+    viewport_.zoomToBox(x1, y1, x2, y2);
+}
+
+void ChartWidget::drawBackground(QCanvasPainter *painter) const
+{
+    painter->setFillStyle(theme_.background);
+    painter->fillRect(0.0, 0.0, static_cast<double>(width()), static_cast<double>(height()));
+    const PlotRect plot = viewport_.plotRect();
+    painter->setFillStyle(theme_.plot_background);
+    painter->fillRect(plot.x, plot.y, plot.width, plot.height);
+}
+
+void ChartWidget::drawCrosshair(QCanvasPainter *painter) const
+{
+    if (!hover_active_ || !hover_.valid) {
+        return;
+    }
+    painter->resetClipping();
+    painter->resetTransform();
+    const PlotRect plot = viewport_.plotRect();
+    painter->setStrokeStyle(theme_.crosshair);
+    painter->setLineWidth(1.5);
+    painter->beginPath();
+    painter->moveTo(hover_pos_.x(), plot.y);
+    painter->lineTo(hover_pos_.x(), plot.y + plot.height);
+    painter->moveTo(plot.x, hover_pos_.y());
+    painter->lineTo(plot.x + plot.width, hover_pos_.y());
+    painter->stroke();
+}
+
+void ChartWidget::drawReadoutPill(QCanvasPainter *painter) const
+{
+    if (!hover_active_ || hover_.text.isEmpty()) {
+        return;
+    }
+    painter->resetClipping();
+    painter->resetTransform();
+    painter->setFont(QFont(QStringLiteral("Sans Serif"), 9));
+    painter->setTextAlign(QCanvasPainter::TextAlign::Left);
+    painter->setTextBaseline(QCanvasPainter::TextBaseline::Middle);
+    QRectF text_box = painter->textBoundingBox(hover_.text, 0.0, 0.0);
+    if (text_box.width() < 8.0 || text_box.height() < 8.0) {
+        text_box.setWidth(std::max(48.0, 7.2 * static_cast<double>(hover_.text.size())));
+        text_box.setHeight(16.0);
+    }
+    const double pad_x = 8.0;
+    const double pad_y = 5.0;
+    double x = hover_pos_.x() + 12.0;
+    double y = hover_pos_.y() - text_box.height() - 12.0;
+    QString text = hover_.text;
+    const double max_text_w = std::max(32.0, static_cast<double>(width()) - 24.0);
+    if (text_box.width() > max_text_w) {
+        const int mid = std::max(1, static_cast<int>(text.size() / 2));
+        const qsizetype split_at = text.lastIndexOf(QLatin1Char(' '), mid);
+        const qsizetype split = split_at < 0 ? static_cast<qsizetype>(mid) : split_at;
+        text.replace(split, 1, QLatin1Char('\n'));
+        text_box = painter->textBoundingBox(text, 0.0, 0.0);
+        if (text_box.width() < 8.0) {
+            text_box.setWidth(max_text_w);
+            text_box.setHeight(32.0);
+        }
+    }
+    const double w = std::min(text_box.width() + pad_x * 2.0, static_cast<double>(width()) - 8.0);
+    const double h = text_box.height() + pad_y * 2.0;
+    if (x + w > static_cast<double>(width()) - 4.0) {
+        x = hover_pos_.x() - w - 12.0;
+    }
+    if (x < 4.0) {
+        x = 4.0;
+    }
+    if (x + w > static_cast<double>(width()) - 4.0) {
+        x = std::max(4.0, static_cast<double>(width()) - w - 4.0);
+    }
+    if (y < 4.0) {
+        y = hover_pos_.y() + 12.0;
+    }
+    if (y + h > static_cast<double>(height()) - 4.0) {
+        y = std::max(4.0, static_cast<double>(height()) - h - 4.0);
+    }
+    painter->setFillStyle(theme_.readout_background);
+    painter->beginPath();
+    painter->roundRect(x, y, w, h, 6.0);
+    painter->fill();
+    painter->setFillStyle(theme_.readout_text);
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    if (lines.size() <= 1) {
+        painter->fillText(text, x + pad_x, y + h * 0.5);
+    } else {
+        const double line_h = h / static_cast<double>(lines.size());
+        for (int i = 0; i < lines.size(); ++i) {
+            painter->fillText(lines[i], x + pad_x, y + line_h * (static_cast<double>(i) + 0.5));
+        }
+    }
+}
+
+void ChartWidget::drawMarkersCartesian(QCanvasPainter *painter,
+                                       const std::vector<ChartPoint> &series) const
+{
+    if (series.empty()) {
+        return;
+    }
+    for (const ChartMarker &marker : markers_.markers()) {
+        if (!marker.visible) {
+            continue;
+        }
+        const int index = MarkerModel::nearestIndex(live_, marker.freq_hz);
+        if (index < 0 || static_cast<std::size_t>(index) >= series.size()) {
+            continue;
+        }
+        const ChartPoint &point = series[static_cast<std::size_t>(index)];
+        const PixelPoint pixel = viewport_.dataToPixel(point.x, point.y);
+        painter->setFillStyle(marker.color);
+        painter->beginPath();
+        painter->moveTo(pixel.x, pixel.y + 7.0);
+        painter->lineTo(pixel.x - 6.0, pixel.y - 5.0);
+        painter->lineTo(pixel.x + 6.0, pixel.y - 5.0);
+        painter->closePath();
+        painter->fill();
+        painter->setFillStyle(theme_.text);
+        painter->setFont(QFont(QStringLiteral("Sans Serif"), 8));
+        painter->setTextAlign(QCanvasPainter::TextAlign::Center);
+        painter->setTextBaseline(QCanvasPainter::TextBaseline::Bottom);
+        painter->fillText(marker.name, pixel.x, pixel.y - 8.0);
+    }
+}
+
+void ChartWidget::drawPolyline(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
+                               const QColor &color, double width) const
+{
+    if (series.size() < 2) {
+        if (series.size() == 1 && std::isfinite(series.front().y)) {
+            const PixelPoint pixel = viewport_.dataToPixel(series.front().x, series.front().y);
+            painter->setFillStyle(color);
+            painter->beginPath();
+            painter->circle(pixel.x, pixel.y, 3.0);
+            painter->fill();
+        }
+        return;
+    }
+    painter->setStrokeStyle(color);
+    painter->setLineWidth(width);
+    painter->setLineJoin(QCanvasPainter::LineJoin::Round);
+    painter->setLineCap(QCanvasPainter::LineCap::Round);
+    painter->beginPath();
+    bool started = false;
+    for (const ChartPoint &point : series) {
+        if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
+            started = false;
+            continue;
+        }
+        const PixelPoint pixel = viewport_.dataToPixel(point.x, point.y);
+        if (!started) {
+            painter->moveTo(pixel.x, pixel.y);
+            started = true;
+        } else {
+            painter->lineTo(pixel.x, pixel.y);
+        }
+    }
+    painter->stroke();
+}
+
+void ChartWidget::requestRepaint()
+{
+    update();
+}
+
+void ChartWidget::refreshHover()
+{
+    if (!hover_active_) {
+        return;
+    }
+    hover_ = hitTest(hover_pos_.x(), hover_pos_.y());
+    emit hoverChanged(hover_.text);
+}
+
+void ChartWidget::mouseMoveEvent(QMouseEvent *event)
+{
+    const QPointF pos = event->position();
+    hover_pos_ = pos;
+    if (panning_ && !(event->buttons() & Qt::LeftButton)) {
+        panning_ = false;
+    }
+    if (panning_) {
+        applyPan(pos.x() - drag_last_.x(), pos.y() - drag_last_.y());
+        drag_last_ = pos;
+        requestRepaint();
+        event->accept();
+        return;
+    }
+    if (boxing_) {
+        box_end_ = pos;
+        requestRepaint();
+        event->accept();
+        return;
+    }
+    hover_active_ = true;
+    hover_ = hitTest(pos.x(), pos.y());
+    emit hoverChanged(hover_.text);
+    requestRepaint();
+    event->accept();
+}
+
+void ChartWidget::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton) {
+        if (event->modifiers().testFlag(Qt::ControlModifier)) {
+            boxing_ = true;
+            box_start_ = event->position();
+            box_end_ = box_start_;
+        } else {
+            panning_ = true;
+            drag_last_ = event->position();
+        }
+        event->accept();
+        return;
+    }
+    QCanvasPainterWidget::mousePressEvent(event);
+}
+
+void ChartWidget::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (boxing_ && event->button() == Qt::LeftButton) {
+        boxing_ = false;
+        if (std::hypot(box_end_.x() - box_start_.x(), box_end_.y() - box_start_.y()) > 6.0) {
+            applyBoxZoom(box_start_.x(), box_start_.y(), box_end_.x(), box_end_.y());
+        }
+        requestRepaint();
+        event->accept();
+        return;
+    }
+    panning_ = false;
+    QCanvasPainterWidget::mouseReleaseEvent(event);
+}
+
+void ChartWidget::mouseDoubleClickEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton) {
+        resetZoom();
+        event->accept();
+        return;
+    }
+    QCanvasPainterWidget::mouseDoubleClickEvent(event);
+}
+
+void ChartWidget::wheelEvent(QWheelEvent *event)
+{
+    const double delta = static_cast<double>(event->angleDelta().y());
+    if (delta == 0.0) {
+        event->ignore();
+        return;
+    }
+    const double factor = wheelZoomFactor(delta);
+    applyZoomAround(event->position().x(), event->position().y(), factor);
+    requestRepaint();
+    event->accept();
+}
+
+void ChartWidget::leaveEvent(QEvent *event)
+{
+    hover_active_ = false;
+    hover_ = {};
+    requestRepaint();
+    QCanvasPainterWidget::leaveEvent(event);
+}
+
+void ChartWidget::resizeEvent(QResizeEvent *event)
+{
+    QCanvasPainterWidget::resizeEvent(event);
+    updateLayout();
+}
+
+void ChartWidget::contextMenuEvent(QContextMenuEvent *event)
+{
+    QMenu menu(this);
+    populateContextMenu(&menu);
+    menu.exec(event->globalPos());
+    event->accept();
+}
+
+}  // namespace nanovna

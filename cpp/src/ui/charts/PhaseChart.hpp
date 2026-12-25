@@ -19,19 +19,29 @@
 
 #pragma once
 
-#include <QCanvasPainterWidget>
+#include "ui/charts/FrequencyChart.hpp"
 
 namespace nanovna {
 
-// Phase 0 smoke-test subclass: proves Qt6::CanvasPainter links and that a
-// QCanvasPainterWidget can be constructed inside MainWindow.
-class PlaceholderCanvasWidget : public QCanvasPainterWidget
+class PhaseChart : public FrequencyChart
 {
+    Q_OBJECT
+
 public:
-    explicit PlaceholderCanvasWidget(QWidget *parent = nullptr);
+    explicit PhaseChart(QWidget *parent = nullptr);
+
+    void setUnwrap(bool unwrap);
+    void setUnit(PhaseUnit unit);
+    void toggleUnits() override;
+    [[nodiscard]] QString chartTitle() const override;
 
 protected:
-    void paint(QCanvasPainter *painter) override;
+    void rebuildSeries() override;
+    void populateContextMenu(QMenu *menu) override;
+
+private:
+    bool unwrap_ = false;
+    PhaseUnit unit_ = PhaseUnit::Degrees;
 };
 
 }  // namespace nanovna

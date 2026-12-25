@@ -1,0 +1,271 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "ui/charts/SmithChart.hpp"
+
+#include "ui/charts/MarkerModel.hpp"
+
+#include <QAction>
+#include <QCanvasPainter>
+#include <QFont>
+#include <QMenu>
+
+#include <algorithm>
+#include <cmath>
+
+namespace nanovna {
+
+SmithChart::SmithChart(QWidget *parent)
+    : ChartWidget(parent)
+{
+    left_margin_ = 16.0;
+    right_margin_ = 16.0;
+    top_margin_ = 28.0;
+    bottom_margin_ = 16.0;
+}
+
+void SmithChart::setAdmittanceOverlay(bool enabled)
+{
+    admittance_ = enabled;
+    requestRepaint();
+}
+
+void SmithChart::toggleUnits()
+{
+    setAdmittanceOverlay(!admittance_);
+}
+
+void SmithChart::resetZoom()
+{
+    smithReset(&view_);
+    ChartWidget::resetZoom();
+}
+
+QString SmithChart::chartTitle() const
+{
+    return QStringLiteral("Smith Chart");
+}
+
+void SmithChart::updateLayout()
+{
+    ChartWidget::updateLayout();
+    const PlotRect plot = viewport_.plotRect();
+    view_.center_x = plot.x + plot.width * 0.5;
+    view_.center_y = plot.y + plot.height * 0.5;
+    view_.radius_px = 0.46 * std::min(plot.width, plot.height);
+}
+
+void SmithChart::paintChart(QCanvasPainter *painter)
+{
+    drawBackground(painter);
+    painter->setFillStyle(theme_.text);
+    painter->setFont(QFont(QStringLiteral("Sans Serif"), 10));
+    painter->setTextAlign(QCanvasPainter::TextAlign::Left);
+    painter->setTextBaseline(QCanvasPainter::TextBaseline::Top);
+    painter->fillText(chartTitle(), 8.0, 6.0);
+
+    const PlotRect plot = viewport_.plotRect();
+    painter->save();
+    painter->setClipRect(plot.x, plot.y, plot.width, plot.height);
+    drawGrid(painter);
+    drawGammaTrace(painter, reference_, theme_.reference_trace);
+    drawGammaTrace(painter, live_, theme_.live_trace);
+    painter->restore();
+    painter->resetClipping();
+    drawSmithMarkers(painter);
+    if (boxing_) {
+        painter->setStrokeStyle(theme_.zoom_box);
+        painter->setLineWidth(1.0);
+        painter->strokeRect(std::min(box_start_.x(), box_end_.x()),
+                            std::min(box_start_.y(), box_end_.y()),
+                            std::abs(box_end_.x() - box_start_.x()),
+                            std::abs(box_end_.y() - box_start_.y()));
+    }
+    drawCrosshair(painter);
+    drawReadoutPill(painter);
+}
+
+HoverHit SmithChart::hitTest(double pixel_x, double pixel_y) const
+{
+    return nearestSmithPoint(live_, view_, pixel_x, pixel_y);
+}
+
+void SmithChart::populateContextMenu(QMenu *menu)
+{
+    ChartWidget::populateContextMenu(menu);
+    QAction *adm = menu->addAction(QStringLiteral("Admittance overlay"));
+    adm->setCheckable(true);
+    adm->setChecked(admittance_);
+    connect(adm, &QAction::triggered, this, [this](bool checked) { setAdmittanceOverlay(checked); });
+}
+
+void SmithChart::applyZoomAround(double pixel_x, double pixel_y, double factor)
+{
+    smithZoomAroundCursor(&view_, pixel_x, pixel_y, factor);
+}
+
+void SmithChart::applyPan(double delta_x, double delta_y)
+{
+    smithPanPixels(&view_, delta_x, delta_y);
+}
+
+void SmithChart::applyBoxZoom(double x1, double y1, double x2, double y2)
+{
+    const Complex a = pixelToGamma(x1, y1, view_);
+    const Complex b = pixelToGamma(x2, y2, view_);
+    const double span = std::max(std::abs(a.real() - b.real()), std::abs(a.imag() - b.imag()));
+    if (span < 1e-9) {
+        return;
+    }
+    view_.pan_re = 0.5 * (a.real() + b.real());
+    view_.pan_im = 0.5 * (a.imag() + b.imag());
+    view_.zoom = std::clamp(2.0 / span, 0.25, 64.0);
+}
+
+void SmithChart::strokeGammaCircle(QCanvasPainter *painter, const SmithCircle &circle) const
+{
+    if (!circle.valid) {
+        return;
+    }
+    const PixelPoint center = gammaToPixel(Complex{circle.cx, circle.cy}, view_);
+    const double radius = circle.radius * view_.radius_px * view_.zoom;
+    painter->beginPath();
+    painter->circle(center.x, center.y, radius);
+    painter->stroke();
+}
+
+void SmithChart::strokeGammaArc(QCanvasPainter *painter, const SmithArc &arc) const
+{
+    if (!arc.valid) {
+        return;
+    }
+    if (!arc.circle.valid) {
+        const PixelPoint a = gammaToPixel(arc.start_gamma, view_);
+        const PixelPoint b = gammaToPixel(arc.end_gamma, view_);
+        painter->beginPath();
+        painter->moveTo(a.x, a.y);
+        painter->lineTo(b.x, b.y);
+        painter->stroke();
+        return;
+    }
+    constexpr int kSteps = 48;
+    const std::vector<Complex> samples = sampleSmithArc(arc, kSteps);
+    if (samples.empty()) {
+        return;
+    }
+    painter->beginPath();
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        const PixelPoint pixel = gammaToPixel(samples[i], view_);
+        if (i == 0) {
+            painter->moveTo(pixel.x, pixel.y);
+        } else {
+            painter->lineTo(pixel.x, pixel.y);
+        }
+    }
+    painter->stroke();
+}
+
+void SmithChart::drawGrid(QCanvasPainter *painter) const
+{
+    painter->setStrokeStyle(theme_.axis);
+    painter->setLineWidth(1.4);
+    strokeGammaCircle(painter, resistanceCircle(0.0));
+
+    painter->setStrokeStyle(theme_.grid);
+    painter->setLineWidth(1.0);
+    const PixelPoint left = gammaToPixel(Complex{-1.0, 0.0}, view_);
+    const PixelPoint right = gammaToPixel(Complex{1.0, 0.0}, view_);
+    painter->beginPath();
+    painter->moveTo(left.x, left.y);
+    painter->lineTo(right.x, right.y);
+    painter->stroke();
+
+    for (const double r : defaultResistanceGrid()) {
+        if (r == 0.0) {
+            continue;
+        }
+        strokeGammaCircle(painter, resistanceCircle(r));
+    }
+    for (const double x : defaultReactanceGrid()) {
+        strokeGammaArc(painter, clipReactanceArcToUnitCircle(x));
+        strokeGammaArc(painter, clipReactanceArcToUnitCircle(-x));
+    }
+    if (admittance_) {
+        painter->setStrokeStyle(theme_.admittance_grid);
+        for (const double g : defaultResistanceGrid()) {
+            if (g == 0.0) {
+                continue;
+            }
+            strokeGammaCircle(painter, conductanceCircle(g));
+        }
+        for (const double b : defaultReactanceGrid()) {
+            strokeGammaArc(painter, clipSusceptanceArcToUnitCircle(b));
+            strokeGammaArc(painter, clipSusceptanceArcToUnitCircle(-b));
+        }
+    }
+}
+
+void SmithChart::drawGammaTrace(QCanvasPainter *painter, const std::vector<Datapoint> &sweep,
+                                const QColor &color) const
+{
+    if (sweep.empty()) {
+        return;
+    }
+    painter->setStrokeStyle(color);
+    painter->setLineWidth(2.0);
+    painter->beginPath();
+    bool started = false;
+    for (const Datapoint &point : sweep) {
+        if (!std::isfinite(point.re) || !std::isfinite(point.im)) {
+            started = false;
+            continue;
+        }
+        const PixelPoint pixel = gammaToPixel(point.z(), view_);
+        if (!started) {
+            painter->moveTo(pixel.x, pixel.y);
+            started = true;
+        } else {
+            painter->lineTo(pixel.x, pixel.y);
+        }
+    }
+    painter->stroke();
+}
+
+void SmithChart::drawSmithMarkers(QCanvasPainter *painter) const
+{
+    if (live_.empty()) {
+        return;
+    }
+    for (const ChartMarker &marker : markers_.markers()) {
+        if (!marker.visible) {
+            continue;
+        }
+        const Datapoint point = MarkerModel::interpolate(live_, marker.freq_hz);
+        const PixelPoint pixel = gammaToPixel(point.z(), view_);
+        painter->setFillStyle(marker.color);
+        painter->beginPath();
+        painter->moveTo(pixel.x, pixel.y + 7.0);
+        painter->lineTo(pixel.x - 6.0, pixel.y - 5.0);
+        painter->lineTo(pixel.x + 6.0, pixel.y - 5.0);
+        painter->closePath();
+        painter->fill();
+    }
+}
+
+}  // namespace nanovna

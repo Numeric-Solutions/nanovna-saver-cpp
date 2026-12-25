@@ -1,0 +1,99 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "ui/charts/PhaseChart.hpp"
+
+#include "ui/charts/ChartData.hpp"
+
+#include <QAction>
+#include <QMenu>
+
+namespace nanovna {
+
+PhaseChart::PhaseChart(QWidget *parent)
+    : FrequencyChart(parent)
+{
+    setYAxisTitle(QStringLiteral("deg"));
+}
+
+void PhaseChart::setUnwrap(bool unwrap)
+{
+    unwrap_ = unwrap;
+    resetRangeForUnitChange();
+    rebuildSeries();
+    requestRepaint();
+}
+
+void PhaseChart::setUnit(PhaseUnit unit)
+{
+    unit_ = unit;
+    setYAxisTitle(unit_ == PhaseUnit::Degrees ? QStringLiteral("deg") : QStringLiteral("rad"));
+    resetRangeForUnitChange();
+    rebuildSeries();
+    requestRepaint();
+}
+
+void PhaseChart::toggleUnits()
+{
+    setUnit(unit_ == PhaseUnit::Degrees ? PhaseUnit::Radians : PhaseUnit::Degrees);
+}
+
+QString PhaseChart::chartTitle() const
+{
+    return unwrap_ ? QStringLiteral("Phase (unwrapped)") : QStringLiteral("Phase");
+}
+
+void PhaseChart::rebuildSeries()
+{
+    live_series_ = phaseSeries(live_, unwrap_, unit_);
+    reference_series_ = phaseSeries(reference_, unwrap_, unit_);
+    autoRangeFromSeries();
+    if (!unwrap_ && viewport_.autoRangeY()) {
+        DataBounds bounds = viewport_.homeBounds();
+        if (unit_ == PhaseUnit::Degrees) {
+            bounds.y_min = -180.0;
+            bounds.y_max = 180.0;
+        } else {
+            bounds.y_min = -3.14159265358979323846;
+            bounds.y_max = 3.14159265358979323846;
+        }
+        viewport_.setHomeBounds(bounds);
+        viewport_.reset();
+        viewport_.setHomeBounds(bounds);
+    }
+}
+
+void PhaseChart::populateContextMenu(QMenu *menu)
+{
+    FrequencyChart::populateContextMenu(menu);
+    QAction *unwrap = menu->addAction(QStringLiteral("Unwrap phase"));
+    unwrap->setCheckable(true);
+    unwrap->setChecked(unwrap_);
+    connect(unwrap, &QAction::triggered, this, [this](bool checked) { setUnwrap(checked); });
+    QAction *deg = menu->addAction(QStringLiteral("Units: degrees"));
+    deg->setCheckable(true);
+    deg->setChecked(unit_ == PhaseUnit::Degrees);
+    connect(deg, &QAction::triggered, this, [this]() { setUnit(PhaseUnit::Degrees); });
+    QAction *rad = menu->addAction(QStringLiteral("Units: radians"));
+    rad->setCheckable(true);
+    rad->setChecked(unit_ == PhaseUnit::Radians);
+    connect(rad, &QAction::triggered, this, [this]() { setUnit(PhaseUnit::Radians); });
+}
+
+}  // namespace nanovna

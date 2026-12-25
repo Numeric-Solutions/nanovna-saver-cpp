@@ -15,7 +15,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets SerialPort CanvasPainter Test)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets SerialPort CanvasPainter Test Gui)
 
 qt_standard_project_setup()
 
@@ -25,6 +25,7 @@ function(nanovna_set_warnings target)
     else()
         target_compile_options(${target} PRIVATE
             -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
+            -ffp-contract=off
         )
     endif()
 endfunction()
@@ -103,11 +104,57 @@ target_link_libraries(nanovna_hardware
 target_compile_features(nanovna_hardware PUBLIC cxx_std_20)
 nanovna_set_warnings(nanovna_hardware)
 
+add_library(nanovna_chart_math STATIC
+    src/ui/charts/ChartTypes.cpp
+    src/ui/charts/ChartTypes.hpp
+    src/ui/charts/ChartTheme.cpp
+    src/ui/charts/ChartTheme.hpp
+    src/ui/charts/ChartViewport.cpp
+    src/ui/charts/ChartViewport.hpp
+    src/ui/charts/AxisTicks.cpp
+    src/ui/charts/AxisTicks.hpp
+    src/ui/charts/MarkerModel.cpp
+    src/ui/charts/MarkerModel.hpp
+    src/ui/charts/HoverReadout.cpp
+    src/ui/charts/HoverReadout.hpp
+    src/ui/charts/SmithGridMath.cpp
+    src/ui/charts/SmithGridMath.hpp
+    src/ui/charts/ChartData.cpp
+    src/ui/charts/ChartData.hpp
+)
+add_library(nanovna::chart_math ALIAS nanovna_chart_math)
+target_include_directories(nanovna_chart_math
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(nanovna_chart_math
+    PUBLIC
+        nanovna_core
+        Qt6::Core
+        Qt6::Gui
+)
+target_compile_features(nanovna_chart_math PUBLIC cxx_std_20)
+nanovna_set_warnings(nanovna_chart_math)
+
 add_library(nanovna_ui STATIC
     src/ui/main_window.cpp
     src/ui/main_window.hpp
-    src/ui/placeholder_canvas_widget.cpp
-    src/ui/placeholder_canvas_widget.hpp
+    src/ui/charts/ChartWidget.cpp
+    src/ui/charts/ChartWidget.hpp
+    src/ui/charts/FrequencyChart.cpp
+    src/ui/charts/FrequencyChart.hpp
+    src/ui/charts/LogMagChart.cpp
+    src/ui/charts/LogMagChart.hpp
+    src/ui/charts/SWRChart.cpp
+    src/ui/charts/SWRChart.hpp
+    src/ui/charts/PhaseChart.cpp
+    src/ui/charts/PhaseChart.hpp
+    src/ui/charts/GroupDelayChart.cpp
+    src/ui/charts/GroupDelayChart.hpp
+    src/ui/charts/TDRChart.cpp
+    src/ui/charts/TDRChart.hpp
+    src/ui/charts/SmithChart.cpp
+    src/ui/charts/SmithChart.hpp
 )
 add_library(nanovna::ui ALIAS nanovna_ui)
 target_include_directories(nanovna_ui
@@ -117,6 +164,8 @@ target_include_directories(nanovna_ui
 target_link_libraries(nanovna_ui
     PUBLIC
         nanovna_core
+        nanovna_hardware
+        nanovna_chart_math
         Qt6::Widgets
         Qt6::CanvasPainter
         Qt6::SerialPort

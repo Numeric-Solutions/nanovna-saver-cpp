@@ -86,6 +86,7 @@ Straight port first: match the Python reference, then polish.
 
 ### Phase 3 — GPU chart engine and core charts
 
+- Headless chart math in `nanovna_chart_math` (`Qt6::Core` + `Qt6::Gui`)
 - `QCanvasPainterWidget` chart engine
 - Core charts: Smith, log-mag, phase, VSWR, S11/S21, TDR
 

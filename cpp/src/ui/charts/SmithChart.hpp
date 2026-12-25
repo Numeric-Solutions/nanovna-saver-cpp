@@ -1,0 +1,61 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#pragma once
+
+#include "ui/charts/ChartWidget.hpp"
+#include "ui/charts/SmithGridMath.hpp"
+
+namespace nanovna {
+
+class SmithChart : public ChartWidget
+{
+    Q_OBJECT
+
+public:
+    explicit SmithChart(QWidget *parent = nullptr);
+
+    void setAdmittanceOverlay(bool enabled);
+    [[nodiscard]] bool admittanceOverlay() const noexcept { return admittance_; }
+    void toggleUnits() override;
+    void resetZoom() override;
+    [[nodiscard]] QString chartTitle() const override;
+
+protected:
+    void updateLayout() override;
+    void paintChart(QCanvasPainter *painter) override;
+    HoverHit hitTest(double pixel_x, double pixel_y) const override;
+    void populateContextMenu(QMenu *menu) override;
+    void applyZoomAround(double pixel_x, double pixel_y, double factor) override;
+    void applyPan(double delta_x, double delta_y) override;
+    void applyBoxZoom(double x1, double y1, double x2, double y2) override;
+
+private:
+    void drawGrid(QCanvasPainter *painter) const;
+    void drawGammaTrace(QCanvasPainter *painter, const std::vector<Datapoint> &sweep,
+                        const QColor &color) const;
+    void drawSmithMarkers(QCanvasPainter *painter) const;
+    void strokeGammaArc(QCanvasPainter *painter, const SmithArc &arc) const;
+    void strokeGammaCircle(QCanvasPainter *painter, const SmithCircle &circle) const;
+
+    SmithView view_{};
+    bool admittance_ = false;
+};
+
+}  // namespace nanovna

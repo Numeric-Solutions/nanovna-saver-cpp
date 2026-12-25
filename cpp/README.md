@@ -31,6 +31,9 @@ Libraries:
   calibration, TDR, and analysis (`Qt6::Core` only)
 - `nanovna_hardware` — headless transport, VNA drivers, `ReplayVNA`, and
   async `SweepWorker` (`nanovna_core`, `Qt6::Core`, `Qt6::SerialPort` only)
+- `nanovna_chart_math` — headless chart viewport, ticks, markers, hover
+  lookup, Smith geometry, and series transforms (`nanovna_core`,
+  `Qt6::Core`, `Qt6::Gui`; no GPU surface)
 - `nanovna_ui` — Qt Widgets + Canvas Painter UI
 - `nanovna-saver-cpp` — application executable
 
@@ -86,7 +89,7 @@ cmake --build cpp/build
 QT_QPA_PLATFORM=offscreen ctest --test-dir cpp/build --output-on-failure
 ```
 
-Run the placeholder window (needs a display or offscreen platform):
+Run the Phase 3 preview window (needs a display; GPU / QRhi):
 
 ```bash
 ./cpp/build/nanovna-saver-cpp
@@ -164,6 +167,32 @@ Phase 2 CTest suites (MockTransport / ReplayVNA, no USB hardware):
 - `test_sweep_worker` — QThread sweeps, stitching, averaging, calibration,
   Freeze / Pause / Resume, cancellation
 
+## Phase 3 GPU charts
+
+Chart math lives under `src/ui/charts/` in `nanovna_chart_math` so CTest can
+exercise transforms without creating a `QCanvasPainterWidget`. GPU widgets
+subclass Qt 6.12 `QCanvasPainterWidget` and paint with `QCanvasPainter`.
+
+| Module | Files | Role |
+| --- | --- | --- |
+| Theme / viewport | `ChartTheme.*`, `ChartViewport.*` | Dark/light palettes, data↔pixel maps, pan/zoom |
+| Ticks / markers | `AxisTicks.*`, `MarkerModel.*`, `HoverReadout.*` | 1-2-5 ticks, marker lookup/delta, nearest-point hover |
+| Smith math | `SmithGridMath.*` | `r`/`x`/`g`/`b` circles, unit-circle clipping, Γ↔pixel |
+| Series | `ChartData.*` | LogMag, SWR, phase, group delay, TDR unit transforms |
+| Widgets | `ChartWidget.*`, `FrequencyChart.*`, `SmithChart.*`, … | GPU charts with crosshair, markers, reference traces |
+
+The preview `MainWindow` shows a 2×2 grid fed by a continuous `ReplayVNA`
+sweep (`tests/data/valid.s2p` when available). Freeze / Pause, chart-type
+combos, unit toggles, and Reset zoom are on the toolbar.
+
+Phase 3 CTest suites (headless, no GPU widget):
+
+- `test_chart_math` — viewport, ticks, hover, markers, series transforms,
+  unwrapped group delay, TDR open impedance, unit-toggle reset, and wheel zoom
+- `test_smith_geometry` — Smith circles, clipping, negative `x`/`b` arcs,
+  Γ↔pixel, hit testing
+
 ## License
+
 
 GPL-3.0-or-later. See [`../licenses/LICENSE.txt`](../licenses/LICENSE.txt).

@@ -29,6 +29,7 @@
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
+#include <system_error>
 
 namespace nanovna {
 namespace {
@@ -64,6 +65,9 @@ QString formatRoundTrip(double value)
     char buf[64];
     const auto result =
         std::to_chars(buf, buf + sizeof(buf), value, std::chars_format::general, 17);
+    if (result.ec != std::errc{}) {
+        return QString::number(value, 'g', 17);
+    }
     return QString::fromLatin1(buf, static_cast<int>(result.ptr - buf));
 }
 

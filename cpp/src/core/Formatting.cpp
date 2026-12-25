@@ -24,6 +24,7 @@
 #include <charconv>
 #include <cmath>
 #include <stdexcept>
+#include <system_error>
 
 namespace nanovna {
 namespace {
@@ -62,6 +63,9 @@ QString formatFixed(double val, int decimals)
     char buf[128];
     const auto result =
         std::to_chars(buf, buf + sizeof(buf), val, std::chars_format::fixed, decimals);
+    if (result.ec != std::errc{}) {
+        return QString::number(val, 'g', 12);
+    }
     return QString::fromLatin1(buf, static_cast<int>(result.ptr - buf));
 }
 
