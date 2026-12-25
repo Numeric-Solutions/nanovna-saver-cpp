@@ -1,0 +1,723 @@
+{
+  "cases": [
+    {
+      "capacitive_equivalent_f": "Infinity",
+      "freq_hz": 100000000,
+      "gain_db": "-Infinity",
+      "id": "impedance_matched_50ohm",
+      "im": 0.0,
+      "impedance": {
+        "im": 0.0,
+        "re": 50.0
+      },
+      "inductive_equivalent_h": 0.0,
+      "kind": "datapoint",
+      "phase_rad": 0.0,
+      "q_factor": 0.0,
+      "re": 0.0,
+      "ref_impedance": 50.0,
+      "return_loss_db": "-Infinity",
+      "series_c_f": "Infinity",
+      "series_impedance": "Infinity",
+      "series_l_h": "Infinity",
+      "series_r": "Infinity",
+      "series_x": "Infinity",
+      "shunt_c_f": "Infinity",
+      "shunt_impedance": {
+        "im": 0.0,
+        "re": 0.0
+      },
+      "shunt_l_h": 0.0,
+      "shunt_r": 0.0,
+      "shunt_x": 0.0,
+      "vswr": 1.0,
+      "wavelength_m": 2.99792458
+    },
+    {
+      "capacitive_equivalent_f": "Infinity",
+      "freq_hz": 100000000,
+      "gain_db": 0.0,
+      "id": "gamma_edge_open",
+      "im": 0.0,
+      "impedance": "Infinity",
+      "inductive_equivalent_h": 0.0,
+      "kind": "datapoint",
+      "phase_rad": 0.0,
+      "q_factor": 0.0,
+      "re": 1.0,
+      "ref_impedance": 50.0,
+      "return_loss_db": -0.0,
+      "series_c_f": "Infinity",
+      "series_impedance": {
+        "im": 0.0,
+        "re": 0.0
+      },
+      "series_l_h": 0.0,
+      "series_r": 0.0,
+      "series_x": 0.0,
+      "shunt_c_f": "Infinity",
+      "shunt_impedance": "Infinity",
+      "shunt_l_h": "Infinity",
+      "shunt_r": "Infinity",
+      "shunt_x": "Infinity",
+      "vswr": "Infinity",
+      "wavelength_m": 2.99792458
+    },
+    {
+      "capacitive_equivalent_f": "Infinity",
+      "freq_hz": 100000000,
+      "gain_db": 0.0,
+      "id": "short",
+      "im": 0.0,
+      "impedance": {
+        "im": -0.0,
+        "re": 0.0
+      },
+      "inductive_equivalent_h": -0.0,
+      "kind": "datapoint",
+      "phase_rad": 3.141592653589793,
+      "q_factor": -1,
+      "re": -1.0,
+      "ref_impedance": 50.0,
+      "return_loss_db": -0.0,
+      "series_c_f": "Infinity",
+      "series_impedance": {
+        "im": -0.0,
+        "re": -200.0
+      },
+      "series_l_h": -0.0,
+      "series_r": -200.0,
+      "series_x": -0.0,
+      "shunt_c_f": "Infinity",
+      "shunt_impedance": {
+        "im": 0.0,
+        "re": -12.5
+      },
+      "shunt_l_h": 0.0,
+      "shunt_r": -12.5,
+      "shunt_x": 0.0,
+      "vswr": "Infinity",
+      "wavelength_m": 2.99792458
+    },
+    {
+      "capacitive_equivalent_f": "Infinity",
+      "freq_hz": 144000000,
+      "gain_db": -9.54242509439325,
+      "id": "vswr_2",
+      "im": 0.0,
+      "impedance": {
+        "im": 0.0,
+        "re": 99.99999999999999
+      },
+      "inductive_equivalent_h": 0.0,
+      "kind": "datapoint",
+      "phase_rad": 0.0,
+      "q_factor": 0.0,
+      "re": 0.3333333333333333,
+      "ref_impedance": 50.0,
+      "return_loss_db": 9.54242509439325,
+      "series_c_f": "Infinity",
+      "series_impedance": {
+        "im": 0.0,
+        "re": 200.00000000000003
+      },
+      "series_l_h": 0.0,
+      "series_r": 200.00000000000003,
+      "series_x": 0.0,
+      "shunt_c_f": "Infinity",
+      "shunt_impedance": {
+        "im": 0.0,
+        "re": 12.499999999999996
+      },
+      "shunt_l_h": 0.0,
+      "shunt_r": 12.499999999999996,
+      "shunt_x": 0.0,
+      "vswr": 1.9999999999999998,
+      "wavelength_m": 2.0818920694444443
+    },
+    {
+      "capacitive_equivalent_f": -2.2416189167872583e-10,
+      "freq_hz": 14200000,
+      "gain_db": -6.9897000433601875,
+      "id": "impedance_inductive",
+      "im": 0.4,
+      "impedance": {
+        "im": 50.0,
+        "re": 50.0
+      },
+      "inductive_equivalent_h": 5.604047291968145e-07,
+      "kind": "datapoint",
+      "phase_rad": 1.1071487177940904,
+      "q_factor": 1.0,
+      "re": 0.2,
+      "ref_impedance": 50.0,
+      "return_loss_db": 6.9897000433601875,
+      "series_c_f": 5.6040472919681457e-11,
+      "series_impedance": {
+        "im": -200.0,
+        "re": 0.0
+      },
+      "series_l_h": -2.241618916787258e-06,
+      "series_r": 0.0,
+      "series_x": -200.0,
+      "shunt_c_f": -8.966475667149033e-10,
+      "shunt_impedance": {
+        "im": 12.5,
+        "re": 0.0
+      },
+      "shunt_l_h": 1.4010118229920363e-07,
+      "shunt_r": 0.0,
+      "shunt_x": 12.5,
+      "vswr": 2.618033988749895,
+      "wavelength_m": 21.112144929577465
+    },
+    {
+      "capacitive_equivalent_f": 2.2416189167872583e-10,
+      "freq_hz": 14200000,
+      "gain_db": -6.9897000433601875,
+      "id": "impedance_capacitive",
+      "im": -0.4,
+      "impedance": {
+        "im": -50.0,
+        "re": 50.0
+      },
+      "inductive_equivalent_h": -5.604047291968145e-07,
+      "kind": "datapoint",
+      "phase_rad": -1.1071487177940904,
+      "q_factor": 1.0,
+      "re": 0.2,
+      "ref_impedance": 50.0,
+      "return_loss_db": 6.9897000433601875,
+      "series_c_f": -5.6040472919681457e-11,
+      "series_impedance": {
+        "im": 200.0,
+        "re": -0.0
+      },
+      "series_l_h": 2.241618916787258e-06,
+      "series_r": -0.0,
+      "series_x": 200.0,
+      "shunt_c_f": 8.966475667149033e-10,
+      "shunt_impedance": {
+        "im": -12.5,
+        "re": 0.0
+      },
+      "shunt_l_h": -1.4010118229920363e-07,
+      "shunt_r": 0.0,
+      "shunt_x": -12.5,
+      "vswr": 2.618033988749895,
+      "wavelength_m": 21.112144929577465
+    },
+    {
+      "capacitive_equivalent_f": "Infinity",
+      "freq_hz": 50000000,
+      "gain_db": -13.979400086720375,
+      "id": "impedance_seventy_five_ohm",
+      "im": 0.0,
+      "impedance": {
+        "im": 0.0,
+        "re": 74.99999999999999
+      },
+      "inductive_equivalent_h": 0.0,
+      "kind": "datapoint",
+      "phase_rad": 0.0,
+      "q_factor": 0.0,
+      "re": 0.2,
+      "ref_impedance": 50.0,
+      "return_loss_db": 13.979400086720375,
+      "series_c_f": "Infinity",
+      "series_impedance": {
+        "im": 0.0,
+        "re": 400.0
+      },
+      "series_l_h": 0.0,
+      "series_r": 400.0,
+      "series_x": 0.0,
+      "shunt_c_f": "Infinity",
+      "shunt_impedance": {
+        "im": 0.0,
+        "re": 6.25
+      },
+      "shunt_l_h": 0.0,
+      "shunt_r": 6.25,
+      "shunt_x": 0.0,
+      "vswr": 1.4999999999999998,
+      "wavelength_m": 5.99584916
+    },
+    {
+      "capacitive_equivalent_f": "Infinity",
+      "freq_hz": 10000000,
+      "gain_db": -0.008690235480353834,
+      "id": "gamma_edge_near_open",
+      "im": 0.0,
+      "impedance": {
+        "im": 0.0,
+        "re": 99949.99999999993
+      },
+      "inductive_equivalent_h": 0.0,
+      "kind": "datapoint",
+      "phase_rad": 0.0,
+      "q_factor": 0.0,
+      "re": 0.999,
+      "ref_impedance": 50.0,
+      "return_loss_db": 0.008690235480353834,
+      "series_c_f": "Infinity",
+      "series_impedance": {
+        "im": 0.0,
+        "re": 0.10010010010010019
+      },
+      "series_l_h": 0.0,
+      "series_r": 0.10010010010010019,
+      "series_x": 0.0,
+      "shunt_c_f": "Infinity",
+      "shunt_impedance": {
+        "im": 0.0,
+        "re": 24974.999999999978
+      },
+      "shunt_l_h": 0.0,
+      "shunt_r": 24974.999999999978,
+      "shunt_x": 0.0,
+      "vswr": 1998.9999999999984,
+      "wavelength_m": 29.9792458
+    },
+    {
+      "capacitive_equivalent_f": -3.18309886183791e-11,
+      "freq_hz": 10000000,
+      "gain_db": 0.8635983067474822,
+      "id": "gamma_edge_mag_gt_one",
+      "im": 0.1,
+      "impedance": {
+        "im": 499.99999999999955,
+        "re": -550.0
+      },
+      "inductive_equivalent_h": 7.95774715459476e-06,
+      "kind": "datapoint",
+      "phase_rad": 0.09065988720074511,
+      "q_factor": 0.9090909090909083,
+      "re": 1.1,
+      "ref_impedance": 50.0,
+      "return_loss_db": -0.8635983067474822,
+      "series_c_f": 1.9416903057211234e-09,
+      "series_impedance": {
+        "im": -8.19672131147541,
+        "re": -9.8360655737705
+      },
+      "series_l_h": -1.3045487138679944e-07,
+      "series_r": -9.8360655737705,
+      "series_x": -8.19672131147541,
+      "shunt_c_f": -1.2732395447351636e-10,
+      "shunt_impedance": {
+        "im": 124.9999999999999,
+        "re": -150.0
+      },
+      "shunt_l_h": 1.98943678864869e-06,
+      "shunt_r": -150.0,
+      "shunt_x": 124.9999999999999,
+      "vswr": "Infinity",
+      "wavelength_m": 29.9792458
+    },
+    {
+      "capacitive_equivalent_f": "-Infinity",
+      "freq_hz": 0,
+      "gain_db": -13.01029995663981,
+      "id": "gamma_edge_zero_freq",
+      "im": -0.2,
+      "impedance": {
+        "im": -23.529411764705888,
+        "re": 55.88235294117647
+      },
+      "inductive_equivalent_h": 0,
+      "kind": "datapoint",
+      "phase_rad": -1.1071487177940904,
+      "q_factor": 0.42105263157894746,
+      "re": 0.1,
+      "ref_impedance": 50.0,
+      "return_loss_db": 13.01029995663981,
+      "series_c_f": "-Infinity",
+      "series_impedance": {
+        "im": 400.0,
+        "re": 100.0
+      },
+      "series_l_h": 0,
+      "series_r": 100.0,
+      "series_x": 400.0,
+      "shunt_c_f": "-Infinity",
+      "shunt_impedance": {
+        "im": -5.88235294117647,
+        "re": 1.4705882352941175
+      },
+      "shunt_l_h": 0,
+      "shunt_r": 1.4705882352941175,
+      "shunt_x": -5.88235294117647,
+      "vswr": 1.5760143110525873,
+      "wavelength_m": "Infinity"
+    },
+    {
+      "capacitive_equivalent_f": -9.146835809879043e-12,
+      "freq_hz": 435000000,
+      "gain_db": -6.020599913279624,
+      "id": "pure_imag",
+      "im": 0.5,
+      "impedance": {
+        "im": 40.0,
+        "re": 30.0
+      },
+      "inductive_equivalent_h": 1.4634937295806469e-08,
+      "kind": "datapoint",
+      "phase_rad": 1.5707963267948966,
+      "q_factor": 1.3333333333333333,
+      "re": 0.0,
+      "ref_impedance": 50.0,
+      "return_loss_db": 6.020599913279624,
+      "series_c_f": 1.8293671619758085e-12,
+      "series_impedance": {
+        "im": -200.0,
+        "re": -100.0
+      },
+      "series_l_h": -7.317468647903234e-08,
+      "series_r": -100.0,
+      "series_x": -200.0,
+      "shunt_c_f": -3.6587343239516173e-11,
+      "shunt_impedance": {
+        "im": 10.0,
+        "re": -5.0
+      },
+      "shunt_l_h": 3.658734323951617e-09,
+      "shunt_r": -5.0,
+      "shunt_x": 10.0,
+      "vswr": 3.0,
+      "wavelength_m": 0.6891780643678161
+    },
+    {
+      "capacitive_equivalent_f": "Infinity",
+      "freq_hz": 100000000,
+      "gain_db": "-Infinity",
+      "id": "vswr_matched",
+      "im": 0.0,
+      "impedance": {
+        "im": 0.0,
+        "re": 50.0
+      },
+      "inductive_equivalent_h": 0.0,
+      "kind": "vswr",
+      "phase_rad": 0.0,
+      "q_factor": 0.0,
+      "re": 0.0,
+      "ref_impedance": 50.0,
+      "return_loss_db": "-Infinity",
+      "series_c_f": "Infinity",
+      "series_impedance": "Infinity",
+      "series_l_h": "Infinity",
+      "series_r": "Infinity",
+      "series_x": "Infinity",
+      "shunt_c_f": "Infinity",
+      "shunt_impedance": {
+        "im": 0.0,
+        "re": 0.0
+      },
+      "shunt_l_h": 0.0,
+      "shunt_r": 0.0,
+      "shunt_x": 0.0,
+      "vswr": 1.0,
+      "wavelength_m": 2.99792458
+    },
+    {
+      "capacitive_equivalent_f": "Infinity",
+      "freq_hz": 100000000,
+      "gain_db": -9.54242509439325,
+      "id": "vswr_ratio_2",
+      "im": 0.0,
+      "impedance": {
+        "im": 0.0,
+        "re": 99.99999999999999
+      },
+      "inductive_equivalent_h": 0.0,
+      "kind": "vswr",
+      "phase_rad": 0.0,
+      "q_factor": 0.0,
+      "re": 0.3333333333333333,
+      "ref_impedance": 50.0,
+      "return_loss_db": 9.54242509439325,
+      "series_c_f": "Infinity",
+      "series_impedance": {
+        "im": 0.0,
+        "re": 200.00000000000003
+      },
+      "series_l_h": 0.0,
+      "series_r": 200.00000000000003,
+      "series_x": 0.0,
+      "shunt_c_f": "Infinity",
+      "shunt_impedance": {
+        "im": 0.0,
+        "re": 12.499999999999996
+      },
+      "shunt_l_h": 0.0,
+      "shunt_r": 12.499999999999996,
+      "shunt_x": 0.0,
+      "vswr": 1.9999999999999998,
+      "wavelength_m": 2.99792458
+    },
+    {
+      "capacitive_equivalent_f": "Infinity",
+      "freq_hz": 100000000,
+      "gain_db": 0.0,
+      "id": "vswr_open",
+      "im": 0.0,
+      "impedance": "Infinity",
+      "inductive_equivalent_h": 0.0,
+      "kind": "vswr",
+      "phase_rad": 0.0,
+      "q_factor": 0.0,
+      "re": 1.0,
+      "ref_impedance": 50.0,
+      "return_loss_db": -0.0,
+      "series_c_f": "Infinity",
+      "series_impedance": {
+        "im": 0.0,
+        "re": 0.0
+      },
+      "series_l_h": 0.0,
+      "series_r": 0.0,
+      "series_x": 0.0,
+      "shunt_c_f": "Infinity",
+      "shunt_impedance": "Infinity",
+      "shunt_l_h": "Infinity",
+      "shunt_r": "Infinity",
+      "shunt_x": "Infinity",
+      "vswr": "Infinity",
+      "wavelength_m": 2.99792458
+    },
+    {
+      "capacitive_equivalent_f": -1.3528170162811105e-11,
+      "freq_hz": 100000000,
+      "gain_db": 1.0720996964786835,
+      "id": "vswr_mag_gt_one",
+      "im": 0.8,
+      "impedance": {
+        "im": 117.64705882352942,
+        "re": -20.588235294117656
+      },
+      "inductive_equivalent_h": 1.872411095198769e-07,
+      "kind": "vswr",
+      "phase_rad": 0.7853981633974483,
+      "q_factor": 5.714285714285713,
+      "re": 0.8,
+      "ref_impedance": 50.0,
+      "return_loss_db": -1.0720996964786835,
+      "series_c_f": 2.5464790894703254e-11,
+      "series_impedance": {
+        "im": -62.5,
+        "re": -37.5
+      },
+      "series_l_h": -9.94718394324346e-08,
+      "series_r": -37.5,
+      "series_x": -62.5,
+      "shunt_c_f": -5.411268065124442e-11,
+      "shunt_impedance": {
+        "im": 29.411764705882355,
+        "re": -17.647058823529413
+      },
+      "shunt_l_h": 4.6810277379969225e-08,
+      "shunt_r": -17.647058823529413,
+      "shunt_x": 29.411764705882355,
+      "vswr": "Infinity",
+      "wavelength_m": 2.99792458
+    },
+    {
+      "delays_s": [
+        -1.9791712080282757e-09,
+        -2.2861131683388935e-09,
+        -3.027973539771085e-09,
+        -3.963886831661106e-09,
+        -4.464881712429553e-09
+      ],
+      "id": "group_delay_sweep",
+      "kind": "group_delay",
+      "s11": [
+        {
+          "freq_hz": 100000000,
+          "im": -0.2,
+          "re": 0.1
+        },
+        {
+          "freq_hz": 110000000,
+          "im": -0.18,
+          "re": 0.12
+        },
+        {
+          "freq_hz": 120000000,
+          "im": -0.15,
+          "re": 0.14
+        },
+        {
+          "freq_hz": 130000000,
+          "im": -0.11,
+          "re": 0.16
+        },
+        {
+          "freq_hz": 140000000,
+          "im": -0.06,
+          "re": 0.18
+        }
+      ]
+    },
+    {
+      "gamma": {
+        "im": 0.0,
+        "re": 0.0
+      },
+      "id": "gamma_to_z_matched",
+      "impedance": {
+        "im": 0.0,
+        "re": 50.0
+      },
+      "kind": "gamma_to_impedance",
+      "ref_impedance": 50.0
+    },
+    {
+      "gamma": {
+        "im": 0.0,
+        "re": 0.2
+      },
+      "id": "gamma_to_z_75",
+      "impedance": {
+        "im": 0.0,
+        "re": 74.99999999999999
+      },
+      "kind": "gamma_to_impedance",
+      "ref_impedance": 50.0
+    },
+    {
+      "gamma": {
+        "im": 0.0,
+        "re": 1.0
+      },
+      "id": "gamma_edge_gamma_to_z_open",
+      "impedance": "Infinity",
+      "kind": "gamma_to_impedance",
+      "ref_impedance": 50.0
+    },
+    {
+      "gamma": {
+        "im": 0.0,
+        "re": -1.0
+      },
+      "id": "gamma_to_z_short",
+      "impedance": {
+        "im": -0.0,
+        "re": 0.0
+      },
+      "kind": "gamma_to_impedance",
+      "ref_impedance": 50.0
+    },
+    {
+      "gamma": {
+        "im": -0.4,
+        "re": 0.3
+      },
+      "id": "gamma_to_z_complex",
+      "impedance": {
+        "im": -61.53846153846154,
+        "re": 57.692307692307686
+      },
+      "kind": "gamma_to_impedance",
+      "ref_impedance": 50.0
+    },
+    {
+      "gamma": {
+        "im": 0.0,
+        "re": 0.0
+      },
+      "id": "gamma_edge_reflect_50",
+      "impedance": {
+        "im": 0.0,
+        "re": 50.0
+      },
+      "kind": "reflection_coefficient",
+      "ref_impedance": 50.0
+    },
+    {
+      "gamma": {
+        "im": 0.0,
+        "re": 0.2
+      },
+      "id": "gamma_edge_reflect_75",
+      "impedance": {
+        "im": 0.0,
+        "re": 75.0
+      },
+      "kind": "reflection_coefficient",
+      "ref_impedance": 50.0
+    },
+    {
+      "gamma": {
+        "im": 0.0,
+        "re": -1.0
+      },
+      "id": "gamma_edge_reflect_short",
+      "impedance": {
+        "im": 0.0,
+        "re": 0.0
+      },
+      "kind": "reflection_coefficient",
+      "ref_impedance": 50.0
+    },
+    {
+      "gamma": {
+        "im": 0.45977011494252873,
+        "re": -0.14942528735632185
+      },
+      "id": "gamma_edge_reflect_complex",
+      "impedance": {
+        "im": 30.0,
+        "re": 25.0
+      },
+      "kind": "reflection_coefficient",
+      "ref_impedance": 50.0
+    },
+    {
+      "gamma": {
+        "im": 100000000000000.0,
+        "re": 1.0
+      },
+      "id": "gamma_edge_reflect_neg50_edge",
+      "impedance": {
+        "im": 1e-12,
+        "re": -50.0
+      },
+      "kind": "reflection_coefficient",
+      "ref_impedance": 50.0
+    },
+    {
+      "corr_att_3db": [
+        {
+          "freq_hz": 100000000,
+          "im": 0.0,
+          "re": 0.7062687723113772
+        }
+      ],
+      "id": "norm_and_parallel_serial",
+      "impedance_to_norm_50": {
+        "im": 0.0,
+        "re": 1.0
+      },
+      "kind": "helpers",
+      "norm_to_impedance_1": {
+        "im": 0.0,
+        "re": 50.0
+      },
+      "parallel_to_serial": {
+        "im": 40.0,
+        "re": 20.0
+      },
+      "serial_to_parallel": {
+        "im": 50.0,
+        "re": 25.0
+      }
+    }
+  ],
+  "generator": "cpp/tools/generate_golden.py",
+  "license": "GPL-3.0-or-later",
+  "module": "RFTools",
+  "schema_version": 1,
+  "source": "src/NanoVNASaver (untouched Python reference)"
+}

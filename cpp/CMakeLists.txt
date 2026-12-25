@@ -1,0 +1,80 @@
+# NanoVNA-Saver Qt 6 / C++ port
+# Copyright (C) 2019, 2020 Rune B. Broberg
+# Copyright (C) 2020ff NanoVNA-Saver Authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+cmake_minimum_required(VERSION 3.21)
+
+project(nanovna-saver-cpp
+    VERSION 0.0.0
+    DESCRIPTION "Qt 6 / C++20 port of NanoVNA-Saver"
+    LANGUAGES CXX
+)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets SerialPort CanvasPainter Test)
+
+qt_standard_project_setup()
+
+function(nanovna_set_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+
+add_library(nanovna_core STATIC
+    src/core/version.cpp
+    src/core/version.hpp
+)
+add_library(nanovna::core ALIAS nanovna_core)
+target_include_directories(nanovna_core
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(nanovna_core
+    PUBLIC
+        Qt6::Core
+        Qt6::SerialPort
+)
+target_compile_features(nanovna_core PUBLIC cxx_std_20)
+nanovna_set_warnings(nanovna_core)
+
+add_library(nanovna_ui STATIC
+    src/ui/main_window.cpp
+    src/ui/main_window.hpp
+    src/ui/placeholder_canvas_widget.cpp
+    src/ui/placeholder_canvas_widget.hpp
+)
+add_library(nanovna::ui ALIAS nanovna_ui)
+target_include_directories(nanovna_ui
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(nanovna_ui
+    PUBLIC
+        nanovna_core
+        Qt6::Widgets
+        Qt6::CanvasPainter
+)
+target_compile_features(nanovna_ui PUBLIC cxx_std_20)
+nanovna_set_warnings(nanovna_ui)
+
+qt_add_executable(nanovna-saver-cpp
+    src/main.cpp
+)
+target_link_libraries(nanovna-saver-cpp
+    PRIVATE
+        nanovna_ui
+)
+set_target_properties(nanovna-saver-cpp PROPERTIES
+    WIN32_EXECUTABLE TRUE
+)
+nanovna_set_warnings(nanovna-saver-cpp)
+
+enable_testing()
+add_subdirectory(tests)

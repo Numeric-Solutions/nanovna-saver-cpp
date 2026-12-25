@@ -1,0 +1,71 @@
+name: C++ CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  linux-qt612:
+    name: Linux Qt 6.12
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cpp
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux GL / XKB / Wayland packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build \
+            pkg-config \
+            libgl1-mesa-dev \
+            libglu1-mesa-dev \
+            libegl1-mesa-dev \
+            libgles2-mesa-dev \
+            libvulkan-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            '^libxcb.*-dev' \
+            libx11-xcb-dev \
+            libfontconfig1-dev \
+            libdbus-1-3 \
+            libxcb-cursor0 \
+            libxcb-icccm4 \
+            libxcb-image0 \
+            libxcb-keysyms1 \
+            libxcb-randr0 \
+            libxcb-render-util0 \
+            libxcb-shape0 \
+            libxcb-xinerama0 \
+            libxcb-xkb1
+
+      - name: Install Qt 6.12.1
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.12.1"
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          modules: "qtserialport qtcanvaspainter qtshadertools"
+          cache: true
+          install-deps: true
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${{ env.QT_ROOT_DIR }}"
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure
