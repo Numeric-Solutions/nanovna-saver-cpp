@@ -60,3 +60,25 @@ endfunction()
 nanovna_add_hardware_test(test_vna_v1 test_vna_v1.cpp)
 nanovna_add_hardware_test(test_vna_v2 test_vna_v2.cpp)
 nanovna_add_hardware_test(test_sweep_worker test_sweep_worker.cpp)
+
+function(nanovna_add_chart_test target)
+    qt_add_executable(${target} ${ARGN})
+    target_link_libraries(${target}
+        PRIVATE
+            nanovna_chart_math
+            Qt6::Test
+            Qt6::Gui
+    )
+    target_include_directories(${target}
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    nanovna_set_warnings(${target})
+    add_test(NAME ${target} COMMAND ${target})
+    set_tests_properties(${target} PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+endfunction()
+
+nanovna_add_chart_test(test_chart_math test_chart_math.cpp)
+nanovna_add_chart_test(test_smith_geometry test_smith_geometry.cpp)

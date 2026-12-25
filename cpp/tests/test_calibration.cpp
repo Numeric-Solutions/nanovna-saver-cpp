@@ -150,7 +150,7 @@ void TestCalibration::interpolationOutOfRange()
 void TestCalibration::emptyCalibrationRejected()
 {
     nanovna::Calibration cal = idealCal();
-    QVERIFY_EXCEPTION_THROWN(cal.calcCorrections(), std::invalid_argument);
+    QVERIFY_THROWS_EXCEPTION(std::invalid_argument, cal.calcCorrections());
 }
 
 void TestCalibration::nonIdealGammaModels()

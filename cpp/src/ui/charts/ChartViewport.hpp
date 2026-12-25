@@ -1,0 +1,76 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#pragma once
+
+#include "ui/charts/ChartTypes.hpp"
+
+namespace nanovna {
+
+class ChartViewport
+{
+public:
+    ChartViewport();
+
+    void setPlotRect(PlotRect rect);
+    void setHomeBounds(DataBounds bounds);
+    void setDataBounds(DataBounds bounds);
+    void setAutoRange(bool auto_x, bool auto_y);
+    void setAxisScale(AxisScale x_scale, AxisScale y_scale);
+    void setMinSpan(double min_x_span, double min_y_span);
+    void setMaxSpan(double max_x_span, double max_y_span);
+
+    [[nodiscard]] PlotRect plotRect() const noexcept { return plot_; }
+    [[nodiscard]] DataBounds dataBounds() const noexcept { return bounds_; }
+    [[nodiscard]] DataBounds homeBounds() const noexcept { return home_; }
+    [[nodiscard]] bool autoRangeX() const noexcept { return auto_x_; }
+    [[nodiscard]] bool autoRangeY() const noexcept { return auto_y_; }
+    [[nodiscard]] AxisScale xScale() const noexcept { return x_scale_; }
+    [[nodiscard]] AxisScale yScale() const noexcept { return y_scale_; }
+
+    [[nodiscard]] PixelPoint dataToPixel(double x, double y) const;
+    [[nodiscard]] ChartPoint pixelToData(double pixel_x, double pixel_y) const;
+    [[nodiscard]] bool containsPixel(double pixel_x, double pixel_y) const;
+
+    void zoomAroundCursor(double pixel_x, double pixel_y, double factor);
+    void panPixels(double delta_x, double delta_y);
+    void zoomToBox(double pixel_x1, double pixel_y1, double pixel_x2, double pixel_y2);
+    void reset();
+
+private:
+    void applyBounds(DataBounds bounds);
+    [[nodiscard]] double mapXToUnit(double x) const;
+    [[nodiscard]] double mapYToUnit(double y) const;
+    [[nodiscard]] double mapUnitToX(double unit) const;
+    [[nodiscard]] double mapUnitToY(double unit) const;
+
+    PlotRect plot_{};
+    DataBounds home_{};
+    DataBounds bounds_{};
+    bool auto_x_ = true;
+    bool auto_y_ = true;
+    AxisScale x_scale_ = AxisScale::Linear;
+    AxisScale y_scale_ = AxisScale::Linear;
+    double min_x_span_ = 1e-12;
+    double min_y_span_ = 1e-12;
+    double max_x_span_ = 1e18;
+    double max_y_span_ = 1e18;
+};
+
+}  // namespace nanovna

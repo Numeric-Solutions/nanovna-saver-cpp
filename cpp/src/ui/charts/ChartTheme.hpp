@@ -17,39 +17,41 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-#include "ui/placeholder_canvas_widget.hpp"
+#pragma once
 
-#include <QCanvasPainter>
 #include <QColor>
-#include <QPointF>
 
 namespace nanovna {
 
-PlaceholderCanvasWidget::PlaceholderCanvasWidget(QWidget *parent)
-    : QCanvasPainterWidget(parent)
-{
-    setFillColor(QColor(0x1e, 0x1e, 0x1e));
-    setMinimumSize(320, 240);
-}
+enum class ChartThemeMode {
+    Dark,
+    Light,
+};
 
-void PlaceholderCanvasWidget::paint(QCanvasPainter *painter)
-{
-    const qreal w = width();
-    const qreal h = height();
-    const qreal cx = w / 2.0;
-    const qreal cy = h / 2.0;
-    const qreal radius = qMin(w, h) * 0.35;
+struct ChartTheme {
+    ChartThemeMode mode = ChartThemeMode::Dark;
+    QColor background;
+    QColor plot_background;
+    QColor foreground;
+    QColor grid;
+    QColor axis;
+    QColor text;
+    QColor live_trace;
+    QColor live_trace_secondary;
+    QColor reference_trace;
+    QColor reference_trace_secondary;
+    QColor marker;
+    QColor marker_delta;
+    QColor crosshair;
+    QColor readout_background;
+    QColor readout_text;
+    QColor swr_reference;
+    QColor admittance_grid;
+    QColor zoom_box;
 
-    painter->setFillStyle(QColor(0x1e, 0x1e, 0x1e));
-    painter->fillRect(0, 0, w, h);
-
-    painter->beginPath();
-    painter->circle(QPointF(cx, cy), radius);
-    painter->setFillStyle(QColor(0x2e, 0x7d, 0x32));
-    painter->fill();
-    painter->setStrokeStyle(QColor(0xc8, 0xe6, 0xc9));
-    painter->setLineWidth(2.0);
-    painter->stroke();
-}
+    [[nodiscard]] static ChartTheme dark();
+    [[nodiscard]] static ChartTheme light();
+    [[nodiscard]] static ChartTheme fromMode(ChartThemeMode mode);
+};
 
 }  // namespace nanovna

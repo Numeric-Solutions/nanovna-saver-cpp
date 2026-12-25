@@ -1,0 +1,116 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#pragma once
+
+#include "core/RFTools.hpp"
+#include "ui/charts/ChartTheme.hpp"
+#include "ui/charts/ChartTypes.hpp"
+#include "ui/charts/ChartViewport.hpp"
+#include "ui/charts/HoverReadout.hpp"
+#include "ui/charts/MarkerModel.hpp"
+
+#include <QCanvasPainterWidget>
+#include <QPointF>
+#include <vector>
+
+class QAction;
+class QCanvasPainter;
+class QMenu;
+class QMouseEvent;
+class QWheelEvent;
+
+namespace nanovna {
+
+class ChartWidget : public QCanvasPainterWidget
+{
+    Q_OBJECT
+
+public:
+    explicit ChartWidget(QWidget *parent = nullptr);
+
+    void setTheme(const ChartTheme &theme);
+    [[nodiscard]] const ChartTheme &theme() const noexcept { return theme_; }
+
+    void setLiveData(std::vector<Datapoint> sweep);
+    void setReferenceData(std::vector<Datapoint> sweep);
+    void setSecondaryLiveData(std::vector<Datapoint> sweep);
+    [[nodiscard]] const std::vector<Datapoint> &liveData() const noexcept { return live_; }
+    [[nodiscard]] const std::vector<Datapoint> &referenceData() const noexcept { return reference_; }
+
+    MarkerModel &markers() noexcept { return markers_; }
+    [[nodiscard]] const MarkerModel &markers() const noexcept { return markers_; }
+
+    virtual void resetZoom();
+    virtual void toggleUnits();
+    [[nodiscard]] virtual QString chartTitle() const;
+
+signals:
+    void hoverChanged(const QString &text);
+
+protected:
+    void paint(QCanvasPainter *painter) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+
+    virtual void rebuildSeries();
+    virtual void updateLayout();
+    virtual void paintChart(QCanvasPainter *painter);
+    virtual HoverHit hitTest(double pixel_x, double pixel_y) const;
+    virtual void populateContextMenu(QMenu *menu);
+    virtual void applyZoomAround(double pixel_x, double pixel_y, double factor);
+    virtual void applyPan(double delta_x, double delta_y);
+    virtual void applyBoxZoom(double x1, double y1, double x2, double y2);
+
+    void drawBackground(QCanvasPainter *painter) const;
+    void drawCrosshair(QCanvasPainter *painter) const;
+    void drawReadoutPill(QCanvasPainter *painter) const;
+    void drawMarkersCartesian(QCanvasPainter *painter, const std::vector<ChartPoint> &series) const;
+    void drawPolyline(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
+                      const QColor &color, double width) const;
+    void requestRepaint();
+
+    ChartTheme theme_ = ChartTheme::dark();
+    ChartViewport viewport_;
+    MarkerModel markers_;
+    std::vector<Datapoint> live_;
+    std::vector<Datapoint> reference_;
+    std::vector<Datapoint> live_secondary_;
+    std::vector<ChartPoint> live_series_;
+    std::vector<ChartPoint> reference_series_;
+    HoverHit hover_{};
+    QPointF hover_pos_{};
+    bool hover_active_ = false;
+    bool panning_ = false;
+    bool boxing_ = false;
+    QPointF drag_last_{};
+    QPointF box_start_{};
+    QPointF box_end_{};
+    double left_margin_ = 58.0;
+    double right_margin_ = 16.0;
+    double top_margin_ = 34.0;
+    double bottom_margin_ = 36.0;
+};
+
+}  // namespace nanovna

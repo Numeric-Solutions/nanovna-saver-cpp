@@ -19,11 +19,26 @@
 
 #pragma once
 
+#include "core/RFTools.hpp"
+#include "ui/charts/ChartTypes.hpp"
+
 #include <QMainWindow>
+#include <array>
+#include <memory>
+#include <vector>
+
+class QComboBox;
+class QGridLayout;
+class QLabel;
+class QPushButton;
+class QThread;
+class QTimer;
 
 namespace nanovna {
 
-class PlaceholderCanvasWidget;
+class ChartWidget;
+class ReplayVNA;
+class SweepWorker;
 
 class MainWindow : public QMainWindow
 {
@@ -31,9 +46,42 @@ class MainWindow : public QMainWindow
 
 public:
     explicit MainWindow(QWidget *parent = nullptr);
+    ~MainWindow() override;
 
 private:
-    PlaceholderCanvasWidget *canvas_ = nullptr;
+    struct Pane {
+        QComboBox *kind = nullptr;
+        ChartWidget *chart = nullptr;
+    };
+
+    void buildUi();
+    void startReplaySweep();
+    void stopReplaySweep();
+    void applySweepToCharts();
+    void replacePaneChart(int index, ChartKind kind);
+    void resetAllZoom();
+    void toggleAllUnits();
+    void feedChart(ChartWidget *chart, ChartKind kind);
+    [[nodiscard]] ChartWidget *makeChart(ChartKind kind, QWidget *parent);
+    void applySharedUnits(ChartWidget *chart, ChartKind kind);
+    [[nodiscard]] QString findSampleTouchstone() const;
+
+    std::array<Pane, 4> panes_{};
+    QGridLayout *grid_ = nullptr;
+    QPushButton *freeze_button_ = nullptr;
+    QPushButton *pause_button_ = nullptr;
+    QLabel *hover_label_ = nullptr;
+
+    QThread *sweep_thread_ = nullptr;
+    SweepWorker *worker_ = nullptr;
+    QTimer *refresh_timer_ = nullptr;
+    bool sweep_dirty_ = false;
+    bool linear_units_ = false;
+    std::shared_ptr<ReplayVNA> replay_;
+    std::vector<Datapoint> live_s11_;
+    std::vector<Datapoint> live_s21_;
+    std::vector<Datapoint> reference_s11_;
+    std::vector<Datapoint> reference_s21_;
 };
 
 }  // namespace nanovna

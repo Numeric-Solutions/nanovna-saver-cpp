@@ -19,19 +19,35 @@
 
 #pragma once
 
-#include <QCanvasPainterWidget>
+#include "core/TDR.hpp"
+#include "ui/charts/FrequencyChart.hpp"
 
 namespace nanovna {
 
-// Phase 0 smoke-test subclass: proves Qt6::CanvasPainter links and that a
-// QCanvasPainterWidget can be constructed inside MainWindow.
-class PlaceholderCanvasWidget : public QCanvasPainterWidget
+class TDRChart : public FrequencyChart
 {
+    Q_OBJECT
+
 public:
-    explicit PlaceholderCanvasWidget(QWidget *parent = nullptr);
+    explicit TDRChart(QWidget *parent = nullptr);
+
+    void setXUnit(TdrXUnit unit);
+    void setYUnit(TdrYUnit unit);
+    void setVelocityFactor(double velocity_factor);
+    void toggleUnits() override;
+    [[nodiscard]] QString chartTitle() const override;
 
 protected:
-    void paint(QCanvasPainter *painter) override;
+    void rebuildSeries() override;
+    void populateContextMenu(QMenu *menu) override;
+    HoverHit hitTest(double pixel_x, double pixel_y) const override;
+
+private:
+    TdrXUnit x_unit_ = TdrXUnit::Meters;
+    TdrYUnit y_unit_ = TdrYUnit::ImpedanceOhm;
+    double velocity_factor_ = 0.66;
+    TdrResult tdr_{};
+    TdrResult tdr_reference_{};
 };
 
 }  // namespace nanovna
