@@ -127,10 +127,15 @@ void TestTdr::complexArgmaxMatchesNumpy()
 
 void TestTdr::rejectsShortSweep()
 {
-    QVERIFY_EXCEPTION_THROWN(
-        nanovna::computeTdrLowpass({{1, 0.0, 0.0}}, 0.66, nanovna::TdrWindow::Hanning, 256,
-                                   nanovna::TdrFormat::MagZLowpass),
-        std::invalid_argument);
+    bool threw = false;
+    try {
+        static_cast<void>(nanovna::computeTdrLowpass(
+            {{1, 0.0, 0.0}}, 0.66, nanovna::TdrWindow::Hanning, 256,
+            nanovna::TdrFormat::MagZLowpass));
+    } catch (const std::invalid_argument &) {
+        threw = true;
+    }
+    QVERIFY(threw);
 }
 
 QTEST_APPLESS_MAIN(TestTdr)
