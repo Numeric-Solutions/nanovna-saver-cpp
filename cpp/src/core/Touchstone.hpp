@@ -64,6 +64,7 @@ public:
     void loads(const QString &text);
     void save(int nr_params = 1);
     [[nodiscard]] QString saves(int nr_params = 1) const;
+    [[nodiscard]] bool empty() const noexcept { return sdata_[0].empty(); }
 
     QString filename;
     QStringList comments;
@@ -76,7 +77,6 @@ private:
     [[nodiscard]] Complex interpolate(const QString &name, std::int64_t freq_hz) const;
 
     std::array<std::vector<Datapoint>, 4> sdata_{};
-    bool interp_ready_ = false;
 };
 
 [[nodiscard]] QString pythonFloatStr(double value);

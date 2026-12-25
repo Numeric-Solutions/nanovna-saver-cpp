@@ -20,6 +20,9 @@
 #include "core/Calibration.hpp"
 #include "golden_support.hpp"
 
+#include <QDir>
+#include <QFile>
+
 #include <cmath>
 #include <stdexcept>
 
@@ -55,6 +58,8 @@ private slots:
     void interpolationOutOfRange();
     void emptyCalibrationRejected();
     void nonIdealGammaModels();
+    void saveReloadPrecision();
+    void rejectsBadCalibration();
 };
 
 void TestCalibration::goldenVectors()
@@ -157,13 +162,61 @@ void TestCalibration::nonIdealGammaModels()
     const nanovna::Complex gs = cal.gammaShort(100000000);
     const nanovna::Complex go = cal.gammaOpen(100000000);
     const nanovna::Complex gl = cal.gammaLoad(100000000);
-    QVERIFY(std::isfinite(gs.real()) && std::isfinite(gs.imag()));
-    QVERIFY(std::isfinite(go.real()) && std::isfinite(go.imag()));
+    QVERIFY(gs.real() < 0.0);
+    QVERIFY(std::abs(std::abs(gs) - 1.0) < 0.05);
+    QVERIFY(go.real() > 0.0);
+    QVERIFY(std::abs(std::abs(go) - 1.0) < 0.05);
     compareComplex(gl, nanovna::kIdealLoad, 1e-12, 1e-12);
     cal.cal_element.through_is_ideal = false;
     cal.cal_element.through_length = 1e-9;
     const nanovna::Complex gt = cal.gammaThrough(100000000);
     QVERIFY(std::abs(std::abs(gt) - 1.0) < 1e-12);
+}
+
+void TestCalibration::saveReloadPrecision()
+{
+    nanovna::Calibration cal = idealCal();
+    cal.insert(QStringLiteral("short"), {{100000000, -0.9123456789012345, 0.1234567890123456}});
+    cal.insert(QStringLiteral("open"), {{100000000, 0.9123456789012345, -0.1234567890123456}});
+    cal.insert(QStringLiteral("load"), {{100000000, 0.0123456789012345, -0.0012345678901234}});
+    const QString path = QDir::temp().filePath(QStringLiteral("nanovna-cal-roundtrip.cal"));
+    cal.save(path);
+    nanovna::Calibration loaded;
+    loaded.load(path);
+    const nanovna::CalData &got = loaded.dataset.at(100000000);
+    compareNumber(got.short_m.real(), -0.9123456789012345, 1e-15, 1e-15);
+    compareNumber(got.short_m.imag(), 0.1234567890123456, 1e-15, 1e-15);
+    QFile::remove(path);
+}
+
+void TestCalibration::rejectsBadCalibration()
+{
+    nanovna::Calibration cal = idealCal();
+    cal.insert(QStringLiteral("short"), {{100000000, -1.0, 0.0}});
+    cal.insert(QStringLiteral("open"), {{100000000, -1.0, 0.0}});
+    cal.insert(QStringLiteral("load"), {{100000000, 0.0, 0.0}});
+    bool threw = false;
+    try {
+        cal.calcCorrections();
+    } catch (const std::exception &) {
+        threw = true;
+    }
+    QVERIFY(threw);
+    QVERIFY(!cal.is_calculated);
+
+    nanovna::Calibration file_cal = idealCal();
+    file_cal.cal_element.short_state = QStringLiteral("FILE");
+    file_cal.insert(QStringLiteral("short"), {{100000000, -0.9, 0.0}});
+    file_cal.insert(QStringLiteral("open"), {{100000000, 0.9, 0.0}});
+    file_cal.insert(QStringLiteral("load"), {{100000000, 0.0, 0.0}});
+    threw = false;
+    try {
+        file_cal.calcCorrections();
+    } catch (const std::exception &) {
+        threw = true;
+    }
+    QVERIFY(threw);
+    QVERIFY(!file_cal.is_calculated);
 }
 
 QTEST_APPLESS_MAIN(TestCalibration)

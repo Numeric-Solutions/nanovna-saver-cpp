@@ -30,6 +30,7 @@ private slots:
     void goldenVectors();
     void complexArgmaxMatchesNumpy();
     void rejectsShortSweep();
+    void bandpassAndBounds();
 };
 
 void TestTdr::goldenVectors()
@@ -132,6 +133,29 @@ void TestTdr::rejectsShortSweep()
         static_cast<void>(nanovna::computeTdrLowpass(
             {{1, 0.0, 0.0}}, 0.66, nanovna::TdrWindow::Hanning, 256,
             nanovna::TdrFormat::MagZLowpass));
+    } catch (const std::invalid_argument &) {
+        threw = true;
+    }
+    QVERIFY(threw);
+}
+
+void TestTdr::bandpassAndBounds()
+{
+    const std::vector<nanovna::Datapoint> s11{
+        {1000000, 0.2, -0.1},
+        {2000000, 0.1, -0.2},
+        {3000000, 0.0, -0.3},
+    };
+    const nanovna::TdrResult band = nanovna::computeTdrBandpass(
+        s11, 0.66, nanovna::TdrWindow::Hanning, 64, nanovna::TdrFormat::ReflBandpass);
+    QCOMPARE(band.format_name, QStringLiteral("Refl (bandpass)"));
+    QCOMPARE(static_cast<int>(band.step_response.size()), 64);
+    QVERIFY(band.step_response.front() >= 0.0);
+
+    bool threw = false;
+    try {
+        static_cast<void>(nanovna::computeTdrLowpass(
+            s11, 0.66, nanovna::TdrWindow::Hanning, 4, nanovna::TdrFormat::MagZLowpass));
     } catch (const std::invalid_argument &) {
         threw = true;
     }

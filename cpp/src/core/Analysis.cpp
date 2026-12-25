@@ -54,8 +54,8 @@ PeakSet localMaxima1d(const std::vector<double> &x)
                 out.left_edges.push_back(left);
                 out.right_edges.push_back(right);
                 out.peaks.push_back((left + right) / 2);
+                i = i_ahead;
             }
-            i = i_ahead;
         }
         ++i;
     }
@@ -317,6 +317,12 @@ int centerFromIdx(const std::vector<double> &gains, int idx, double delta)
 
 int cutOffLeft(const std::vector<double> &gains, int idx, double peak_gain, double attn)
 {
+    if (gains.empty()) {
+        return -1;
+    }
+    if (idx >= static_cast<int>(gains.size())) {
+        idx = static_cast<int>(gains.size()) - 1;
+    }
     for (int i = idx; i >= 0; --i) {
         if ((peak_gain - gains[static_cast<std::size_t>(i)]) > attn) {
             return i;
@@ -327,6 +333,9 @@ int cutOffLeft(const std::vector<double> &gains, int idx, double peak_gain, doub
 
 int cutOffRight(const std::vector<double> &gains, int idx, double peak_gain, double attn)
 {
+    if (idx < 0) {
+        idx = 0;
+    }
     for (int i = idx; i < static_cast<int>(gains.size()); ++i) {
         if ((peak_gain - gains[static_cast<std::size_t>(i)]) > attn) {
             return i;
@@ -356,7 +365,8 @@ std::pair<int, int> dipCutOffs(const std::vector<double> &gains, double peak_gai
 std::pair<double, double> calculateRolloff(const std::vector<Datapoint> &s21, int idx_1,
                                            int idx_2)
 {
-    if (idx_1 == idx_2) {
+    const int n = static_cast<int>(s21.size());
+    if (idx_1 < 0 || idx_2 < 0 || idx_1 >= n || idx_2 >= n || idx_1 == idx_2) {
         return {std::numeric_limits<double>::quiet_NaN(),
                 std::numeric_limits<double>::quiet_NaN()};
     }

@@ -80,19 +80,52 @@ std::vector<Complex> inverseFft(const std::vector<Complex> &in)
     return out;
 }
 
-std::vector<Complex> convolveFull(const std::vector<Complex> &a,
-                                  const std::vector<Complex> &b)
+std::vector<Complex> convolveOnes(const std::vector<Complex> &td)
 {
-    if (a.empty() || b.empty()) {
+    if (td.empty()) {
         return {};
     }
-    std::vector<Complex> out(a.size() + b.size() - 1);
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        for (std::size_t j = 0; j < b.size(); ++j) {
-            out[i + j] += a[i] * b[j];
-        }
+    const std::size_t n = td.size();
+    std::vector<Complex> prefix(n + 1);
+    for (std::size_t i = 0; i < n; ++i) {
+        prefix[i + 1] = prefix[i] + td[i];
+    }
+    std::vector<Complex> out(2 * n - 1);
+    for (std::size_t k = 0; k < out.size(); ++k) {
+        const std::size_t begin = k + 1 > n ? k + 1 - n : 0;
+        const std::size_t end = std::min(k, n - 1);
+        out[k] = prefix[end + 1] - prefix[begin];
     }
     return out;
+}
+
+std::vector<Complex> inverseFftPadded(const std::vector<Complex> &in, int fft_points)
+{
+    std::vector<Complex> padded(static_cast<std::size_t>(fft_points));
+    const std::size_t copy_n = std::min(in.size(), padded.size());
+    std::copy_n(in.begin(), copy_n, padded.begin());
+    return inverseFft(padded);
+}
+
+void fillDistanceAxis(TdrResult &result)
+{
+    result.distance_axis_m.resize(static_cast<std::size_t>(result.fft_points));
+    for (int i = 0; i < result.fft_points; ++i) {
+        const double t = (result.fft_points == 1)
+            ? 0.0
+            : (static_cast<double>(i) / static_cast<double>(result.fft_points - 1))
+                / result.step_size_hz;
+        result.distance_axis_m[static_cast<std::size_t>(i)] =
+            t * result.velocity_factor * kSpeedOfLight;
+    }
+    result.index_peak = numpyArgmaxComplex(result.ifft);
+    if (result.index_peak < 0
+        || static_cast<std::size_t>(result.index_peak) >= result.distance_axis_m.size()) {
+        throw std::runtime_error("TDR peak index out of range");
+    }
+    const double raw_len =
+        result.distance_axis_m[static_cast<std::size_t>(result.index_peak)] / 2.0;
+    result.cable_length_m = std::nearbyint(raw_len * 1000.0) / 1000.0;
 }
 
 double kaiserBeta(TdrWindow window)
@@ -175,9 +208,26 @@ QString tdrWindowName(TdrWindow window)
     return {};
 }
 
+std::vector<double> kaiserCoefficients(int length, double beta)
+{
+    std::vector<double> w(static_cast<std::size_t>(std::max(length, 0)), 1.0);
+    if (length <= 1) {
+        return w;
+    }
+    const double m = static_cast<double>(length - 1);
+    const double alpha = m / 2.0;
+    const double i0_beta = std::cyl_bessel_i(0.0, beta);
+    for (int n = 0; n < length; ++n) {
+        const double r = (static_cast<double>(n) - alpha) / alpha;
+        w[static_cast<std::size_t>(n)] =
+            std::cyl_bessel_i(0.0, beta * std::sqrt(std::max(0.0, 1.0 - r * r))) / i0_beta;
+    }
+    return w;
+}
+
 std::vector<double> tdrWindowCoefficients(TdrWindow window, int length)
 {
-    std::vector<double> w(static_cast<std::size_t>(length), 1.0);
+    std::vector<double> w(static_cast<std::size_t>(std::max(length, 0)), 1.0);
     if (length <= 1) {
         return w;
     }
@@ -197,49 +247,13 @@ std::vector<double> tdrWindowCoefficients(TdrWindow window, int length)
         }
         return w;
     }
-    const double beta = kaiserBeta(window);
-    const double alpha = m / 2.0;
-    const double i0_beta = std::cyl_bessel_i(0.0, beta);
-    for (int n = 0; n < length; ++n) {
-        const double r = (static_cast<double>(n) - alpha) / alpha;
-        w[static_cast<std::size_t>(n)] =
-            std::cyl_bessel_i(0.0, beta * std::sqrt(std::max(0.0, 1.0 - r * r))) / i0_beta;
-    }
-    return w;
+    return kaiserCoefficients(length, kaiserBeta(window));
 }
 
 double kaiserCorrection(int length, double beta)
 {
-    const auto window = tdrWindowCoefficients(
-        beta == 0.0 ? TdrWindow::Kaiser0
-                    : (beta == 6.0 ? TdrWindow::Kaiser6
-                                   : (beta == 13.0 ? TdrWindow::Kaiser13
-                                                   : TdrWindow::Kaiser100)),
-        length);
     double sum = 0.0;
-    if (beta != 0.0 && beta != 6.0 && beta != 13.0 && beta != 100.0) {
-        const auto custom = [&]() {
-            std::vector<double> w(static_cast<std::size_t>(length), 1.0);
-            if (length <= 1) {
-                return w;
-            }
-            const double m = static_cast<double>(length - 1);
-            const double alpha = m / 2.0;
-            const double i0_beta = std::cyl_bessel_i(0.0, beta);
-            for (int n = 0; n < length; ++n) {
-                const double r = (static_cast<double>(n) - alpha) / alpha;
-                w[static_cast<std::size_t>(n)] =
-                    std::cyl_bessel_i(0.0, beta * std::sqrt(std::max(0.0, 1.0 - r * r)))
-                    / i0_beta;
-            }
-            return w;
-        }();
-        for (double v : custom) {
-            sum += v;
-        }
-        return sum;
-    }
-    for (double v : window) {
+    for (double v : kaiserCoefficients(length, beta)) {
         sum += v;
     }
     return sum;
@@ -281,6 +295,16 @@ TdrResult computeTdrLowpass(const std::vector<Datapoint> &s11,
     if (s11.size() < 2) {
         throw std::invalid_argument("TDR requires at least two S11 points");
     }
+    if (format == TdrFormat::ReflBandpass) {
+        throw std::invalid_argument("use computeTdrBandpass for Refl (bandpass)");
+    }
+    if (fft_points <= 0) {
+        throw std::invalid_argument("fft_points must be positive");
+    }
+    const int hermitian_len = static_cast<int>(2 * s11.size() - 1);
+    if (fft_points < hermitian_len) {
+        throw std::invalid_argument("fft_points must be at least 2*N-1");
+    }
     TdrResult result;
     result.window_name = tdrWindowName(window);
     result.velocity_factor = velocity_factor;
@@ -318,6 +342,9 @@ TdrResult computeTdrLowpass(const std::vector<Datapoint> &s11,
         static_cast<std::size_t>(pad_points + 1), Complex{});
     padded.insert(padded.end(), result.windowed_s11.begin(), result.windowed_s11.end());
     padded.insert(padded.end(), static_cast<std::size_t>(pad_points), Complex{});
+    if (static_cast<int>(padded.size()) != fft_points) {
+        throw std::invalid_argument("TDR padding did not reach fft_points");
+    }
     result.windowed_s11_padded = ifftShift(padded);
 
     result.ifft = inverseFft(result.windowed_s11_padded);
@@ -326,18 +353,16 @@ TdrResult computeTdrLowpass(const std::vector<Datapoint> &s11,
         result.ifft_magnitude[i] = std::abs(result.ifft[i]);
     }
 
-    std::vector<Complex> step(static_cast<std::size_t>(fft_points), Complex{1.0, 0.0});
-    std::vector<Complex> step_response = convolveFull(result.ifft, step);
+    std::vector<Complex> step_response = convolveOnes(result.ifft);
     std::vector<Complex> reversed = result.ifft;
     std::reverse(reversed.begin(), reversed.end());
-    const std::vector<Complex> step_response_rev = convolveFull(reversed, step);
+    const std::vector<Complex> step_response_rev = convolveOnes(reversed);
     for (std::size_t i = 0; i < step_response.size(); ++i) {
         step_response[i] += step_response_rev[i];
     }
-    result.step_response_raw.assign(
-        step_response.begin(),
-        step_response.begin() + std::min(step_response.size(),
-                                         static_cast<std::size_t>(fft_points)));
+    const auto raw_count = std::min(step_response.size(), static_cast<std::size_t>(fft_points));
+    result.step_response_raw.assign(step_response.begin(),
+                                    step_response.begin() + static_cast<std::ptrdiff_t>(raw_count));
 
     std::vector<Complex> step_z(step_response.size());
     for (std::size_t i = 0; i < step_response.size(); ++i) {
@@ -375,20 +400,62 @@ TdrResult computeTdrLowpass(const std::vector<Datapoint> &s11,
         }
     }
 
-    result.distance_axis_m.resize(static_cast<std::size_t>(fft_points));
-    for (int i = 0; i < fft_points; ++i) {
-        const double t = (fft_points == 1)
-            ? 0.0
-            : (static_cast<double>(i) / static_cast<double>(fft_points - 1))
-                / result.step_size_hz;
-        result.distance_axis_m[static_cast<std::size_t>(i)] =
-            t * velocity_factor * kSpeedOfLight;
+    fillDistanceAxis(result);
+    return result;
+}
+
+TdrResult computeTdrBandpass(const std::vector<Datapoint> &s11,
+                             double velocity_factor,
+                             TdrWindow window,
+                             int fft_points,
+                             TdrFormat format)
+{
+    if (s11.size() < 2) {
+        throw std::invalid_argument("TDR requires at least two S11 points");
+    }
+    if (format != TdrFormat::ReflBandpass) {
+        throw std::invalid_argument("computeTdrBandpass requires Refl (bandpass)");
+    }
+    if (fft_points <= 0) {
+        throw std::invalid_argument("fft_points must be positive");
     }
 
-    result.index_peak = numpyArgmaxComplex(result.ifft);
-    const double raw_len =
-        result.distance_axis_m[static_cast<std::size_t>(result.index_peak)] / 2.0;
-    result.cable_length_m = std::nearbyint(raw_len * 1000.0) / 1000.0;
+    TdrResult result;
+    result.window_name = tdrWindowName(window);
+    result.format_name = QStringLiteral("Refl (bandpass)");
+    result.velocity_factor = velocity_factor;
+    result.fft_points = fft_points;
+    result.step_size_hz = static_cast<double>(s11[1].freq_hz - s11[0].freq_hz);
+    if (result.step_size_hz == 0.0) {
+        throw std::invalid_argument("Cannot compute cable length at 0 span");
+    }
+
+    std::vector<Complex> spectrum;
+    spectrum.reserve(s11.size());
+    for (const Datapoint &dp : s11) {
+        spectrum.push_back(dp.z());
+    }
+    result.window_coefficients =
+        tdrWindowCoefficients(window, static_cast<int>(spectrum.size()));
+    result.window_correction =
+        tdrWindowCorrection(window, static_cast<int>(spectrum.size()));
+    result.windowed_s11.resize(spectrum.size());
+    for (std::size_t i = 0; i < spectrum.size(); ++i) {
+        result.windowed_s11[i] = spectrum[i] * result.window_coefficients[i];
+    }
+
+    const std::vector<Complex> td_complex = inverseFftPadded(result.windowed_s11, fft_points);
+    result.ifft.resize(td_complex.size());
+    result.ifft_magnitude.resize(td_complex.size());
+    result.step_response.resize(td_complex.size());
+    for (std::size_t i = 0; i < td_complex.size(); ++i) {
+        const double mag = std::abs(td_complex[i]);
+        result.ifft[i] = {mag, 0.0};
+        result.ifft_magnitude[i] = mag;
+        result.step_response[i] =
+            mag * static_cast<double>(fft_points) / result.window_correction;
+    }
+    fillDistanceAxis(result);
     return result;
 }
 

@@ -21,6 +21,8 @@
 #include "core/SITools.hpp"
 #include "golden_support.hpp"
 
+#include <cstdint>
+
 class TestSiTools : public QObject
 {
     Q_OBJECT
@@ -29,6 +31,9 @@ private slots:
     void goldenVectors();
     void parseFailures();
     void extraFormatting();
+    void highFrequencyParse();
+    void halfEvenRounding();
+    void ohmSymbol();
 };
 
 void TestSiTools::goldenVectors()
@@ -66,7 +71,8 @@ void TestSiTools::goldenVectors()
             compareNumber(parsed.toDouble(), jsonNumber(obj.value(QStringLiteral("parsed"))));
             QCOMPARE(parsed.toString(), obj.value(QStringLiteral("formatted")).toString());
             QCOMPARE(nanovna::parseFrequency(input),
-                     obj.value(QStringLiteral("parse_frequency")).toInt());
+                     static_cast<std::int64_t>(
+                         obj.value(QStringLiteral("parse_frequency")).toInteger()));
             compareNumber(nanovna::parseValue(input, QStringLiteral("Hz")),
                           jsonNumber(obj.value(QStringLiteral("parse_value"))));
         }
@@ -75,7 +81,7 @@ void TestSiTools::goldenVectors()
 
 void TestSiTools::parseFailures()
 {
-    QCOMPARE(nanovna::parseFrequency(QStringLiteral("not-a-frequency")), -1);
+    QCOMPARE(nanovna::parseFrequency(QStringLiteral("not-a-frequency")), std::int64_t{-1});
     QCOMPARE(nanovna::parseValue(QStringLiteral("bogus")), 0.0);
 }
 
@@ -86,6 +92,29 @@ void TestSiTools::extraFormatting()
     QCOMPARE(nanovna::Value(1).toString(), QStringLiteral("1.00000"));
     QCOMPARE(nanovna::Value(10).toString(), QStringLiteral("10.0000"));
     QCOMPARE(nanovna::Value(100).toString(), QStringLiteral("100.000"));
+}
+
+void TestSiTools::highFrequencyParse()
+{
+    QCOMPARE(nanovna::parseFrequency(QStringLiteral("2.4GHz")), std::int64_t{2400000000});
+    QCOMPARE(nanovna::parseFrequency(QStringLiteral("6.3GHz")), std::int64_t{6300000000});
+    QCOMPARE(nanovna::Value(QStringLiteral("2.5Hz"), QStringLiteral("Hz")).toInt(),
+             std::int64_t{2});
+    QCOMPARE(nanovna::Value(QStringLiteral("3.5Hz"), QStringLiteral("Hz")).toInt(),
+             std::int64_t{4});
+}
+
+void TestSiTools::halfEvenRounding()
+{
+    QCOMPARE(nanovna::formatFrequency(355218500), QStringLiteral("355.219MHz"));
+}
+
+void TestSiTools::ohmSymbol()
+{
+    const QString text = nanovna::formatResistance(50.0);
+    QVERIFY(text.contains(QChar(0x2126)));
+    QVERIFY(!text.contains(QChar(0x03A9)));
+    QCOMPARE(nanovna::formatResistance(-1.0), QStringLiteral("- ") + QChar(0x2126));
 }
 
 QTEST_APPLESS_MAIN(TestSiTools)

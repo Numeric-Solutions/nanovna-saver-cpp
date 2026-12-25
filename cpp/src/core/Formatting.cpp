@@ -21,6 +21,7 @@
 
 #include <QChar>
 
+#include <charconv>
 #include <cmath>
 #include <stdexcept>
 
@@ -56,10 +57,12 @@ const Format kFmtParse{.parse_sloppy_unit = true,
                        .parse_clamp_min = 0.0};
 const Format kFmtParseValue{.parse_sloppy_unit = true, .parse_sloppy_kilo = true};
 
-QString formatFixed3(double val)
+QString formatFixed(double val, int decimals)
 {
-    const double rounded = std::nearbyint(val * 1000.0) / 1000.0;
-    return QString::number(rounded, 'f', 3);
+    char buf[128];
+    const auto result =
+        std::to_chars(buf, buf + sizeof(buf), val, std::chars_format::fixed, decimals);
+    return QString::fromLatin1(buf, static_cast<int>(result.ptr - buf));
 }
 
 }  // namespace
@@ -104,7 +107,7 @@ QString formatGain(double val, bool invert)
     if (invert) {
         val = -val;
     }
-    return formatFixed3(val) + QStringLiteral(" dB");
+    return formatFixed(val, 3) + QStringLiteral(" dB");
 }
 
 QString formatQFactor(double val, bool allow_negative)
@@ -117,20 +120,20 @@ QString formatQFactor(double val, bool allow_negative)
 
 QString formatVswr(double val)
 {
-    return formatFixed3(val);
+    return formatFixed(val, 3);
 }
 
 QString formatMagnitude(double val)
 {
-    return formatFixed3(val);
+    return formatFixed(val, 3);
 }
 
 QString formatResistance(double val, bool allow_negative)
 {
     if (!allow_negative && val < 0.0) {
-        return QStringLiteral("- ") + QChar(0x03A9);
+        return QStringLiteral("- ") + QChar(0x2126);
     }
-    return Value(val, QString(QChar(0x03A9)), kFmtReact).toString();
+    return Value(val, QString(QChar(0x2126)), kFmtReact).toString();
 }
 
 QString formatCapacitance(double val, bool allow_negative)
@@ -157,8 +160,7 @@ QString formatGroupDelay(double val)
 QString formatPhase(double val_rad)
 {
     const double deg = val_rad * 180.0 / 3.14159265358979323846;
-    const double rounded = std::nearbyint(deg * 100.0) / 100.0;
-    return QString::number(rounded, 'f', 2) + QChar(0x00B0);
+    return formatFixed(deg, 2) + QChar(0x00B0);
 }
 
 QString formatComplexAdm(Complex z, bool allow_negative)
@@ -180,7 +182,7 @@ QString formatComplexImp(Complex z, bool allow_negative)
     const QString re = Value(z.real(), {}, fmt_re).toString();
     const QString im = Value(std::abs(z.imag()), {}, kFmtComplex).toString();
     return re + (z.imag() < 0.0 ? QStringLiteral("-") : QStringLiteral("+"))
-        + QStringLiteral("j") + im + QLatin1Char(' ') + QChar(0x03A9);
+        + QStringLiteral("j") + im + QLatin1Char(' ') + QChar(0x2126);
 }
 
 QString formatWavelength(double length_m)
@@ -193,7 +195,7 @@ QString formatYAxis(double val, const QString &unit)
     return Value(val, unit, kFmtShort).toString();
 }
 
-int parseFrequency(const QString &freq)
+std::int64_t parseFrequency(const QString &freq)
 {
     try {
         return Value(freq, QStringLiteral("Hz"), kFmtParse).toInt();

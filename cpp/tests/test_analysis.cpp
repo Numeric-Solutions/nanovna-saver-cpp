@@ -20,6 +20,9 @@
 #include "core/Analysis.hpp"
 #include "golden_support.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 class TestAnalysis : public QObject
 {
     Q_OBJECT
@@ -27,6 +30,8 @@ class TestAnalysis : public QObject
 private slots:
     void goldenVectors();
     void emptyInputs();
+    void peakFindingAcrossSweep();
+    void rolloffBounds();
 };
 
 void TestAnalysis::goldenVectors()
@@ -99,6 +104,33 @@ void TestAnalysis::emptyInputs()
     QVERIFY(nanovna::maxima({}).empty());
     QVERIFY(nanovna::minima({}).empty());
     QCOMPARE(nanovna::centerFromIdx({}, 0), -1);
+}
+
+void TestAnalysis::peakFindingAcrossSweep()
+{
+    // Sweep positions where a non-peak rise must not skip the following crest.
+    for (int phase = 0; phase < 8; ++phase) {
+        std::vector<double> data(8);
+        for (int i = 0; i < 8; ++i) {
+            data[static_cast<std::size_t>(i)] =
+                std::sin((i + phase) * 0.7) + 0.3 * std::sin((i + phase) * 1.9);
+        }
+        const auto peaks = nanovna::maxima(data, -100.0);
+        if (phase == 7) {
+            QCOMPARE(static_cast<int>(peaks.size()), 1);
+            QCOMPARE(peaks.front(), 4);
+        }
+    }
+}
+
+void TestAnalysis::rolloffBounds()
+{
+    const std::vector<nanovna::Datapoint> s21{{100000000, 0.5, 0.0},
+                                              {200000000, 0.1, 0.0}};
+    const auto missing = nanovna::calculateRolloff(s21, -1, 1);
+    QVERIFY(std::isnan(missing.first) && std::isnan(missing.second));
+    const auto oob = nanovna::calculateRolloff(s21, 0, 9);
+    QVERIFY(std::isnan(oob.first) && std::isnan(oob.second));
 }
 
 QTEST_APPLESS_MAIN(TestAnalysis)

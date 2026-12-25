@@ -22,9 +22,11 @@
 #include <QChar>
 #include <QStringList>
 
+#include <charconv>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace nanovna {
 namespace {
@@ -45,13 +47,11 @@ int prefixIndex(const QString &token)
 
 QString formatFixed(double value, int decimals, bool always_signed)
 {
-    QString text = QString::number(value, 'f', decimals);
-    // QString::number uses round-half-away-from-zero in some Qt versions;
-    // rebuild with Python-compatible rounding via nearbyint on scaled value.
-    const double scale = std::pow(10.0, decimals);
-    const double rounded = std::nearbyint(value * scale) / scale;
-    text = QString::number(rounded, 'f', decimals);
-    if (always_signed && rounded >= 0.0 && !text.startsWith(QLatin1Char('+'))) {
+    char buf[128];
+    const auto result =
+        std::to_chars(buf, buf + sizeof(buf), value, std::chars_format::fixed, decimals);
+    QString text = QString::fromLatin1(buf, static_cast<int>(result.ptr - buf));
+    if (always_signed && value >= 0.0 && !text.startsWith(QLatin1Char('+'))) {
         text.prepend(QLatin1Char('+'));
     }
     return text;
@@ -170,9 +170,9 @@ QString Value::toString() const
     return result + fmt.space_str + kPrefixes.at(offset + 10) + unit_;
 }
 
-int Value::toInt() const
+std::int64_t Value::toInt() const
 {
-    return static_cast<int>(std::llround(value_));
+    return static_cast<std::int64_t>(std::nearbyint(value_));
 }
 
 Value &Value::parse(const QString &text)

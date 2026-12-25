@@ -24,6 +24,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <stdexcept>
 
 namespace nanovna {
 namespace {
@@ -174,7 +175,11 @@ Complex parallelToSerial(Complex z)
 
 Complex reflectionCoefficient(Complex z, double ref_impedance)
 {
-    return (z - ref_impedance) / (z + ref_impedance);
+    const Complex denom = z + ref_impedance;
+    if (isZero(denom)) {
+        throw std::domain_error("reflection coefficient denominator is zero");
+    }
+    return (z - ref_impedance) / denom;
 }
 
 Complex serialToParallel(Complex z)

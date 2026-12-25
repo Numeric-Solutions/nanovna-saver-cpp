@@ -22,6 +22,7 @@
 
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 class TestRfTools : public QObject
 {
@@ -170,8 +171,15 @@ void TestRfTools::nanInfHandling()
     QVERIFY(std::isinf(zp.real()) && std::isinf(zp.imag()));
     QVERIFY(std::isnan(nanovna::gammaToImpedance(
                            {std::numeric_limits<double>::quiet_NaN(), 0.0})
-                           .real())
-            || std::isfinite(nanovna::gammaToImpedance({0.2, 0.0}).real()));
+                           .real()));
+    QVERIFY(std::isfinite(nanovna::gammaToImpedance({0.2, 0.0}).real()));
+    bool threw = false;
+    try {
+        static_cast<void>(nanovna::reflectionCoefficient({-50.0, 0.0}));
+    } catch (const std::domain_error &) {
+        threw = true;
+    }
+    QVERIFY(threw);
 }
 
 QTEST_APPLESS_MAIN(TestRfTools)

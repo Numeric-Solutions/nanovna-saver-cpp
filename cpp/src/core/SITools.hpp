@@ -20,6 +20,7 @@
 #pragma once
 
 #include <QString>
+#include <cstdint>
 #include <limits>
 
 namespace nanovna {
@@ -63,7 +64,7 @@ public:
 
     [[nodiscard]] QString toString() const;
     [[nodiscard]] double toDouble() const noexcept { return value_; }
-    [[nodiscard]] int toInt() const;
+    [[nodiscard]] std::int64_t toInt() const;
     [[nodiscard]] double value() const noexcept { return value_; }
     void setValue(double value) noexcept { value_ = value; }
     Value &parse(const QString &text);

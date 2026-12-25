@@ -23,6 +23,9 @@
 #include <QDir>
 #include <QFile>
 
+#include <clocale>
+#include <stdexcept>
+
 namespace {
 
 QString readTestFile(const QString &name)
@@ -55,6 +58,9 @@ private slots:
     void goldenVectors();
     void roundTripSynthetic();
     void commentsAndResistance();
+    void rejectsBadTokens();
+    void boundsAndIoErrors();
+    void localeIndependentWrite();
 };
 
 void TestTouchstone::goldenVectors()
@@ -116,6 +122,93 @@ void TestTouchstone::commentsAndResistance()
     QCOMPARE(ts.comments.size(), 1);
     QCOMPARE(ts.s11().front().freq_hz, std::int64_t{1000000000});
     compareNumber(ts.s11().front().re, 0.5, 1e-12, 1e-12);
+}
+
+void TestTouchstone::rejectsBadTokens()
+{
+    nanovna::Touchstone ts;
+    bool threw = false;
+    try {
+        ts.loads(QStringLiteral("# HZ S RI R 50\n1000000 0.1x -0.2\n"));
+    } catch (const std::invalid_argument &) {
+        threw = true;
+    }
+    QVERIFY(threw);
+
+    threw = false;
+    try {
+        ts.loads(QStringLiteral("# HZ S RI R abc\n1000000 0.1 -0.2\n"));
+    } catch (const std::invalid_argument &) {
+        threw = true;
+    }
+    QVERIFY(threw);
+
+    threw = false;
+    try {
+        ts.loads(QStringLiteral("# HZ S RI R 50\nnan 0.1 -0.2\n"));
+    } catch (const std::invalid_argument &) {
+        threw = true;
+    }
+    QVERIFY(threw);
+}
+
+void TestTouchstone::boundsAndIoErrors()
+{
+    nanovna::Touchstone empty;
+    bool threw = false;
+    try {
+        static_cast<void>(empty.minFreq());
+    } catch (const std::out_of_range &) {
+        threw = true;
+    }
+    QVERIFY(threw);
+
+    nanovna::Touchstone oneport;
+    oneport.loads(QStringLiteral("# HZ S RI R 50\n1000000 0.1 -0.2\n"));
+    threw = false;
+    try {
+        static_cast<void>(oneport.saves(4));
+    } catch (const std::invalid_argument &) {
+        threw = true;
+    }
+    QVERIFY(threw);
+
+    nanovna::Touchstone missing;
+    missing.filename = QStringLiteral("/tmp/nanovna-missing-touchstone-file.s1p");
+    threw = false;
+    try {
+        missing.load();
+    } catch (const std::runtime_error &) {
+        threw = true;
+    }
+    QVERIFY(threw);
+
+    nanovna::Touchstone badwrite;
+    badwrite.loads(QStringLiteral("# HZ S RI R 50\n1000000 0.1 -0.2\n"));
+    badwrite.filename = QStringLiteral("/no/such/dir/out.s1p");
+    threw = false;
+    try {
+        badwrite.save(1);
+    } catch (const std::runtime_error &) {
+        threw = true;
+    }
+    QVERIFY(threw);
+}
+
+void TestTouchstone::localeIndependentWrite()
+{
+    const char *previous = std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
+    if (previous == nullptr) {
+        previous = std::setlocale(LC_NUMERIC, "de_DE");
+    }
+    nanovna::Touchstone ts;
+    ts.loads(QStringLiteral("# HZ S RI R 50\n1000000 0.5 -0.25\n"));
+    const QString written = ts.saves(1);
+    if (previous != nullptr) {
+        std::setlocale(LC_NUMERIC, "C");
+    }
+    QVERIFY(written.contains(QLatin1Char('.')));
+    QVERIFY(!written.contains(QLatin1Char(',')));
 }
 
 QTEST_APPLESS_MAIN(TestTouchstone)

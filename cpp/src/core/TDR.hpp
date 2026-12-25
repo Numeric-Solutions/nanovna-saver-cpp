@@ -76,5 +76,10 @@ struct TdrResult {
                                           TdrWindow window,
                                           int fft_points,
                                           TdrFormat format);
+[[nodiscard]] TdrResult computeTdrBandpass(const std::vector<Datapoint> &s11,
+                                           double velocity_factor,
+                                           TdrWindow window,
+                                           int fft_points,
+                                           TdrFormat format);
 
 }  // namespace nanovna

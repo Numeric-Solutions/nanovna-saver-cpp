@@ -23,6 +23,7 @@
 #include "core/SITools.hpp"
 
 #include <QString>
+#include <cstdint>
 
 namespace nanovna {
 
@@ -46,7 +47,7 @@ namespace nanovna {
 [[nodiscard]] QString formatComplexImp(Complex z, bool allow_negative = false);
 [[nodiscard]] QString formatWavelength(double length_m);
 [[nodiscard]] QString formatYAxis(double val, const QString &unit = {});
-[[nodiscard]] int parseFrequency(const QString &freq);
+[[nodiscard]] std::int64_t parseFrequency(const QString &freq);
 [[nodiscard]] double parseValue(const QString &val, const QString &unit = {},
                                 const Format &fmt = Format{.parse_sloppy_unit = true,
                                                            .parse_sloppy_kilo = true});

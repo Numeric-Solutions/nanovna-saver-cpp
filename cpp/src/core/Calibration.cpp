@@ -20,11 +20,12 @@
 #include "core/Calibration.hpp"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QRegularExpression>
 #include <QTextStream>
-#include <QtGlobal>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -56,6 +57,22 @@ Complex lerpComplex(const std::vector<std::int64_t> &freqs,
     const Complex hi = values[idx];
     return {lo.real() + t * (hi.real() - lo.real()),
             lo.imag() + t * (hi.imag() - lo.imag())};
+}
+
+QString formatRoundTrip(double value)
+{
+    char buf[64];
+    const auto result =
+        std::to_chars(buf, buf + sizeof(buf), value, std::chars_format::general, 17);
+    return QString::fromLatin1(buf, static_cast<int>(result.ptr - buf));
+}
+
+void appendComplexPair(QString &out, Complex z)
+{
+    out += QLatin1Char(' ');
+    out += formatRoundTrip(z.real());
+    out += QLatin1Char(' ');
+    out += formatRoundTrip(z.imag());
 }
 
 bool parseComplexPair(const QStringList &parts, int index, Complex *out)
@@ -94,7 +111,6 @@ void CalDataSet::clear()
 CalDataSet &CalDataSet::fromStr(const QString &text)
 {
     clear();
-    QString header;
     const QStringList lines = text.split(QLatin1Char('\n'));
     for (const QString &raw : lines) {
         const QString line = raw.trimmed();
@@ -104,9 +120,6 @@ CalDataSet &CalDataSet::fromStr(const QString &text)
         }
         if (line.startsWith(QLatin1Char('#'))
             && line.contains(QStringLiteral("ShortR"), Qt::CaseInsensitive)) {
-            header = line.contains(QStringLiteral("ThroughR"), Qt::CaseInsensitive)
-                ? QStringLiteral("through")
-                : QStringLiteral("sol");
             continue;
         }
         if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) {
@@ -144,7 +157,6 @@ CalDataSet &CalDataSet::fromStr(const QString &text)
             // Short 2-port files store isolation in the thrurefl columns.
             insert(QStringLiteral("isolation"), {freq, z.real(), z.imag()});
         }
-        Q_UNUSED(header);
     }
     return *this;
 }
@@ -276,21 +288,13 @@ QString CalDataSet::toString() const
     for (const auto freq : frequencies()) {
         const CalData &c = data_.at(freq);
         out += QString::number(c.freq_hz);
-        out += QStringLiteral(" %1 %2 %3 %4 %5 %6")
-                   .arg(c.short_m.real())
-                   .arg(c.short_m.imag())
-                   .arg(c.open_m.real())
-                   .arg(c.open_m.imag())
-                   .arg(c.load_m.real())
-                   .arg(c.load_m.imag());
+        appendComplexPair(out, c.short_m);
+        appendComplexPair(out, c.open_m);
+        appendComplexPair(out, c.load_m);
         if (c.has_through) {
-            out += QStringLiteral(" %1 %2 %3 %4 %5 %6")
-                       .arg(c.through.real())
-                       .arg(c.through.imag())
-                       .arg(c.thrurefl.real())
-                       .arg(c.thrurefl.imag())
-                       .arg(c.isolation.real())
-                       .arg(c.isolation.imag());
+            appendComplexPair(out, c.through);
+            appendComplexPair(out, c.thrurefl);
+            appendComplexPair(out, c.isolation);
         }
         out += QLatin1Char('\n');
     }
@@ -330,6 +334,9 @@ Complex Calibration::gammaShort(std::int64_t freq_hz)
         return kIdealShort;
     }
     if (cal_element.short_state == QLatin1String("FILE")) {
+        if (cal_element.short_touchstone.s11().empty()) {
+            throw std::runtime_error("short calibration file is empty or failed to load");
+        }
         cal_element.short_touchstone.genInterpolationS11();
         const Datapoint dp =
             cal_element.short_touchstone.sFreq(QStringLiteral("11"), freq_hz);
@@ -351,6 +358,9 @@ Complex Calibration::gammaOpen(std::int64_t freq_hz)
         return kIdealOpen;
     }
     if (cal_element.open_state == QLatin1String("FILE")) {
+        if (cal_element.open_touchstone.s11().empty()) {
+            throw std::runtime_error("open calibration file is empty or failed to load");
+        }
         cal_element.open_touchstone.genInterpolationS11();
         const Datapoint dp =
             cal_element.open_touchstone.sFreq(QStringLiteral("11"), freq_hz);
@@ -372,6 +382,9 @@ Complex Calibration::gammaLoad(std::int64_t freq_hz)
         return kIdealLoad;
     }
     if (cal_element.load_state == QLatin1String("FILE")) {
+        if (cal_element.load_touchstone.s11().empty()) {
+            throw std::runtime_error("load calibration file is empty or failed to load");
+        }
         cal_element.load_touchstone.genInterpolationS11();
         const Datapoint dp =
             cal_element.load_touchstone.sFreq(QStringLiteral("11"), freq_hz);
@@ -432,24 +445,35 @@ void Calibration::calcPort2(std::int64_t freq_hz, CalData &cal)
 
     cal.e30 = cal.isolation;
     cal.e10e01 = cal.e00 * cal.e11 - cal.delta_e;
-    cal.e22 = gm7 / (gm7 * cal.e11 * gt * gt + cal.e10e01 * gt * gt);
+    const Complex denom = gm7 * cal.e11 * gt * gt + cal.e10e01 * gt * gt;
+    if ((denom.real() == 0.0 && denom.imag() == 0.0)
+        || (gt.real() == 0.0 && gt.imag() == 0.0)) {
+        throw std::runtime_error("calibration port-2 denominator is zero");
+    }
+    cal.e22 = gm7 / denom;
     cal.e10e32 = (gm4 - gm6) * (Complex{1.0, 0.0} - cal.e11 * cal.e22 * gt * gt) / gt;
 }
 
 void Calibration::calcCorrections()
 {
+    is_calculated = false;
     if (!isValid1Port()) {
         throw std::invalid_argument(
             "All of short, open and load calibration steps must be completed");
     }
-    for (auto &entry : dataset.data()) {
-        calcPort1(entry.first, entry.second);
-        if (isValid2Port()) {
-            calcPort2(entry.first, entry.second);
+    try {
+        for (auto &entry : dataset.data()) {
+            calcPort1(entry.first, entry.second);
+            if (isValid2Port()) {
+                calcPort2(entry.first, entry.second);
+            }
         }
+        genInterpolation();
+        is_calculated = true;
+    } catch (...) {
+        is_calculated = false;
+        throw;
     }
-    genInterpolation();
-    is_calculated = true;
 }
 
 void Calibration::genInterpolation()
@@ -517,7 +541,7 @@ void Calibration::save(const QString &filename) const
 
 void Calibration::load(const QString &filename)
 {
-    source = filename.section(QLatin1Char('/'), -1);
+    source = QFileInfo(filename).fileName();
     QFile file(filename);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         throw std::runtime_error("failed to read calibration");

@@ -6,7 +6,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(nanovna-saver-cpp
-    VERSION 0.0.0
+    VERSION 0.1.0
     DESCRIPTION "Qt 6 / C++20 port of NanoVNA-Saver"
     LANGUAGES CXX
 )

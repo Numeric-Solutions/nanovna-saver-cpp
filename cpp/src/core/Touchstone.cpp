@@ -19,15 +19,18 @@
 
 #include "core/Touchstone.hpp"
 
+#include <QByteArray>
 #include <QFile>
 #include <QRegularExpression>
 #include <QTextStream>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
+#include <limits>
 #include <stdexcept>
+#include <string>
+#include <system_error>
 
 namespace nanovna {
 namespace {
@@ -81,6 +84,19 @@ QString pythonExp(int exp)
         + QStringLiteral("%1").arg(mag, 2, 10, QLatin1Char('0'));
 }
 
+double parseFullDouble(const QString &token)
+{
+    const QByteArray latin1 = token.toLatin1();
+    double value = 0.0;
+    const char *begin = latin1.constData();
+    const char *end = begin + latin1.size();
+    const auto result = std::from_chars(begin, end, value);
+    if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(value)) {
+        throw std::invalid_argument("invalid Touchstone number");
+    }
+    return value;
+}
+
 }  // namespace
 
 QString pythonFloatStr(double value)
@@ -99,22 +115,29 @@ QString pythonFloatStr(double value)
     std::string digits;
     int exp = 0;
     for (int prec = 1; prec <= 17; ++prec) {
-        std::snprintf(buf, sizeof(buf), "%.*e", prec - 1, value);
-        if (std::strtod(buf, nullptr) == value) {
-            digits = buf;
+        const auto conv = std::to_chars(buf, buf + sizeof(buf), value,
+                                        std::chars_format::scientific, prec - 1);
+        if (conv.ec != std::errc{}) {
+            continue;
+        }
+        double parsed = 0.0;
+        const auto back = std::from_chars(buf, conv.ptr, parsed);
+        if (back.ec == std::errc{} && parsed == value) {
+            digits.assign(buf, conv.ptr);
             break;
         }
     }
     if (digits.empty()) {
-        std::snprintf(buf, sizeof(buf), "%.16e", value);
-        digits = buf;
+        const auto conv = std::to_chars(buf, buf + sizeof(buf), value,
+                                        std::chars_format::scientific, 16);
+        digits.assign(buf, conv.ptr);
     }
 
     const bool negative = digits[0] == '-';
     std::string body = negative ? digits.substr(1) : digits;
     const auto epos = body.find('e');
     std::string mant = body.substr(0, epos);
-    exp = std::atoi(body.c_str() + epos + 1);
+    exp = std::stoi(body.substr(epos + 1));
     mant.erase(std::remove(mant.begin(), mant.end(), '.'), mant.end());
     while (mant.size() > 1 && mant.back() == '0') {
         mant.pop_back();
@@ -207,11 +230,11 @@ void TouchstoneOptions::parse(const QString &line)
                 throw std::invalid_argument("Illegal option line");
             }
             ++i;
-            bool ok = false;
-            resistance = params[i].toInt(&ok);
-            if (!ok) {
-                resistance = static_cast<int>(params[i].toDouble());
+            const double parsed = parseFullDouble(params[i]);
+            if (!(parsed > 0.0) || parsed > static_cast<double>(std::numeric_limits<int>::max())) {
+                throw std::invalid_argument("Illegal option line");
             }
+            resistance = static_cast<int>(parsed);
             presist = true;
         } else {
             throw std::invalid_argument("Illegal option line");
@@ -243,22 +266,26 @@ void Touchstone::swap()
 
 std::int64_t Touchstone::minFreq() const
 {
+    if (s11().empty()) {
+        throw std::out_of_range("Touchstone has no S11 data");
+    }
     return s11().front().freq_hz;
 }
 
 std::int64_t Touchstone::maxFreq() const
 {
+    if (s11().empty()) {
+        throw std::out_of_range("Touchstone has no S11 data");
+    }
     return s11().back().freq_hz;
 }
 
 void Touchstone::genInterpolation()
 {
-    interp_ready_ = true;
 }
 
 void Touchstone::genInterpolationS11()
 {
-    interp_ready_ = true;
 }
 
 Complex Touchstone::interpolate(const QString &name, std::int64_t freq_hz) const
@@ -270,18 +297,14 @@ void Touchstone::load()
 {
     QFile file(filename);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        return;
+        throw std::runtime_error("failed to open Touchstone file");
     }
     loads(QString::fromUtf8(file.readAll()));
 }
 
 void Touchstone::loads(const QString &text)
 {
-    try {
-        loadsOrThrow(text);
-    } catch (const std::exception &) {
-        // Match Python: parse failures are logged and swallowed by loads().
-    }
+    loadsOrThrow(text);
 }
 
 QString Touchstone::parseComments(const QStringList &lines, int *index)
@@ -302,8 +325,8 @@ void Touchstone::appendLineData(std::int64_t freq_hz, const QStringList &data)
 {
     int field = 0;
     for (int i = 0; i + 1 < data.size(); i += 2) {
-        const double a = data[i].toDouble();
-        const double b = data[i + 1].toDouble();
+        const double a = parseFullDouble(data[i]);
+        const double b = parseFullDouble(data[i + 1]);
         Complex z;
         if (opts.format == QLatin1String("ri")) {
             z = {a, b};
@@ -349,7 +372,12 @@ void Touchstone::loadsOrThrow(const QString &text)
         if (parts.size() < 3) {
             throw std::invalid_argument("incomplete Touchstone line");
         }
-        const double freq_raw = parts[0].toDouble() * static_cast<double>(opts.factor());
+        const double freq_raw = parseFullDouble(parts[0]) * static_cast<double>(opts.factor());
+        if (!std::isfinite(freq_raw)
+            || freq_raw < static_cast<double>(std::numeric_limits<std::int64_t>::min())
+            || freq_raw > static_cast<double>(std::numeric_limits<std::int64_t>::max())) {
+            throw std::invalid_argument("Touchstone frequency out of range");
+        }
         const auto freq_hz = static_cast<std::int64_t>(std::nearbyint(freq_raw));
         QStringList data = parts.mid(1);
         const int data_len = static_cast<int>(data.size());
@@ -369,10 +397,10 @@ void Touchstone::loadsOrThrow(const QString &text)
     }
     if (need_reorder) {
         for (auto &datalist : sdata_) {
-            std::sort(datalist.begin(), datalist.end(),
-                      [](const Datapoint &a, const Datapoint &b) {
-                          return a.freq_hz < b.freq_hz;
-                      });
+            std::stable_sort(datalist.begin(), datalist.end(),
+                             [](const Datapoint &a, const Datapoint &b) {
+                                 return a.freq_hz < b.freq_hz;
+                             });
         }
     }
 }
@@ -381,16 +409,25 @@ void Touchstone::save(int nr_params)
 {
     QFile file(filename);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        return;
+        throw std::runtime_error("failed to write Touchstone file");
     }
     QTextStream out(&file);
     out << saves(nr_params);
+    if (out.status() != QTextStream::Ok) {
+        throw std::runtime_error("failed to write Touchstone file");
+    }
 }
 
 QString Touchstone::saves(int nr_params) const
 {
     if (nr_params != 1 && nr_params != 4) {
         throw std::invalid_argument("nr_params must be 1 or 4");
+    }
+    if (nr_params == 4) {
+        if (s21().size() != s11().size() || s12().size() != s11().size()
+            || s22().size() != s11().size()) {
+            throw std::invalid_argument("saves(4) requires complete 2-port data");
+        }
     }
     QString ts = QStringLiteral("# HZ S RI R 50\n");
     for (int i = 0; i < static_cast<int>(s11().size()); ++i) {
@@ -401,6 +438,9 @@ QString Touchstone::saves(int nr_params) const
         ts += QLatin1Char(' ');
         ts += pythonFloatStr(dp_s11.im);
         for (int j = 1; j < nr_params; ++j) {
+            if (static_cast<std::size_t>(i) >= sdata_[static_cast<std::size_t>(j)].size()) {
+                throw std::invalid_argument("saves port count exceeds available data");
+            }
             const Datapoint &dp = sdata_[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)];
             if (dp.freq_hz != dp_s11.freq_hz) {
                 throw std::runtime_error("Frequencies of sdata not correlated");
