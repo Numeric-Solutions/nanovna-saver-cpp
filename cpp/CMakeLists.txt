@@ -138,6 +138,8 @@ add_library(nanovna_chart_math STATIC
     src/ui/charts/ChartTheme.hpp
     src/ui/charts/TraceStyle.cpp
     src/ui/charts/TraceStyle.hpp
+    src/ui/charts/TraceDash.cpp
+    src/ui/charts/TraceDash.hpp
     src/ui/charts/ChartViewport.cpp
     src/ui/charts/ChartViewport.hpp
     src/ui/charts/AxisTicks.cpp

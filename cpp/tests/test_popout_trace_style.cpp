@@ -21,6 +21,8 @@
 #include "ui/charts/ChartPopoutWindow.hpp"
 #include "ui/charts/ChartWidget.hpp"
 #include "ui/charts/TraceStyle.hpp"
+#include "session/SessionSettings.hpp"
+#include "ui/dialogs/DisplaySettingsDialog.hpp"
 #include "ui/dialogs/GnomeColorPicker.hpp"
 #include "ui/dialogs/TraceStyleDialog.hpp"
 #include "ui/main_window.hpp"
@@ -29,7 +31,9 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
 #include <QSettings>
@@ -50,6 +54,13 @@ private slots:
     void closeMainWindowWithPopoutsOpen();
     void traceStyleDialogRoundTrip();
     void gnomePickerHasFortyFiveSwatches();
+    void reopenTraceStyleDialogCancelStillReverts();
+    void typingDecimalLineWidthKeepsFraction();
+    void themeSwitchUpdatesOpenTraceStyleDialog();
+    void customizedWidthStillFollowsThemeColors();
+    void themeOnlyDisplayChangeKeepsPopout();
+    void closeRevertsUnconfirmedTracePreview();
+    void colorPickerButtonsStayThemed();
 };
 
 namespace {
@@ -343,6 +354,171 @@ void TestPopoutTraceStyle::gnomePickerHasFortyFiveSwatches()
     }
     QCOMPARE(count, 45);
     QVERIFY(picker.findChild<QPushButton *>(QStringLiteral("gnomeCustomColor")) != nullptr);
+}
+
+void TestPopoutTraceStyle::reopenTraceStyleDialogCancelStillReverts()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::TraceStyleDialog *dialog = window.traceStyleDialog();
+    QVERIFY(dialog != nullptr);
+    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("primaryLineWidth"));
+    auto *apply = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleApply"));
+    QVERIFY(width != nullptr);
+    QVERIFY(apply != nullptr);
+    width->setValue(4.0);
+    apply->click();
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, 4.0);
+
+    window.showTraceStyleDialog();
+    QApplication::processEvents();
+    width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("primaryLineWidth"));
+    auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleCancel"));
+    QVERIFY(width != nullptr);
+    QVERIFY(cancel != nullptr);
+    width->setValue(1.2);
+    cancel->click();
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, 4.0);
+}
+
+void TestPopoutTraceStyle::typingDecimalLineWidthKeepsFraction()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::TraceStyleDialog *dialog = window.traceStyleDialog();
+    QVERIFY(dialog != nullptr);
+    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("primaryLineWidth"));
+    QVERIFY(width != nullptr);
+    auto *edit = width->findChild<QLineEdit *>();
+    QVERIFY(edit != nullptr);
+    edit->setFocus();
+    edit->selectAll();
+    QTest::keyClicks(edit, QStringLiteral("3.5"));
+    QApplication::processEvents();
+    QCOMPARE(width->value(), 3.5);
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, 3.5);
+}
+
+void TestPopoutTraceStyle::themeSwitchUpdatesOpenTraceStyleDialog()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::TraceStyleDialog *dialog = window.traceStyleDialog();
+    QVERIFY(dialog != nullptr);
+    QAction *light = findAction(&window, QStringLiteral("Light theme"));
+    QVERIFY(light != nullptr);
+    light->trigger();
+    QApplication::processEvents();
+
+    QCOMPARE(window.currentTraceStyles().primary.lineColor, QColor(0x1a, 0x5f, 0xb4));
+    QCOMPARE(dialog->styles().primary.lineColor, QColor(0x1a, 0x5f, 0xb4));
+    auto *reset = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleReset"));
+    QVERIFY(reset != nullptr);
+    reset->click();
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles(), nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Light));
+    auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleCancel"));
+    QVERIFY(cancel != nullptr);
+}
+
+void TestPopoutTraceStyle::customizedWidthStillFollowsThemeColors()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::TraceStyleSet styles = window.currentTraceStyles();
+    styles.primary.lineWidth = 3.5;
+    window.setTraceStyles(styles);
+    QAction *light = findAction(&window, QStringLiteral("Light theme"));
+    QVERIFY(light != nullptr);
+    light->trigger();
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, 3.5);
+    QCOMPARE(window.currentTraceStyles().primary.lineColor, QColor(0x1a, 0x5f, 0xb4));
+    QCOMPARE(window.currentTraceStyles().reference.lineColor, QColor(0xe5, 0xa5, 0x0a));
+}
+
+void TestPopoutTraceStyle::themeOnlyDisplayChangeKeepsPopout()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+    window.popOutChartPane(1);
+    QApplication::processEvents();
+    QVERIFY(window.isChartPanePoppedOut(1));
+
+    nanovna::DisplayLayout layout = window.currentDisplayLayout();
+    layout.theme = nanovna::ChartThemeMode::Light;
+    window.setDisplayLayout(layout);
+    QApplication::processEvents();
+    QVERIFY(window.isChartPanePoppedOut(1));
+    QVERIFY(window.chartPopoutWindow(1) != nullptr);
+    QCOMPARE(window.chartPane(1)->theme().mode, nanovna::ChartThemeMode::Light);
+}
+
+void TestPopoutTraceStyle::closeRevertsUnconfirmedTracePreview()
+{
+    QSettings settings;
+    settings.clear();
+
+    auto *window = new nanovna::MainWindow();
+    window->show();
+    QApplication::processEvents();
+    const nanovna::TraceStyleSet defaults = window->currentTraceStyles();
+    nanovna::TraceStyleDialog *dialog = window->traceStyleDialog();
+    QVERIFY(dialog != nullptr);
+    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("primaryLineWidth"));
+    QVERIFY(width != nullptr);
+    width->setValue(4.5);
+    QApplication::processEvents();
+    QCOMPARE(window->currentTraceStyles().primary.lineWidth, 4.5);
+    window->close();
+    QApplication::processEvents();
+    delete window;
+    QApplication::processEvents();
+
+    const nanovna::TraceStyleSet loaded =
+        nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark);
+    QCOMPARE(loaded.primary.lineWidth, defaults.primary.lineWidth);
+}
+
+void TestPopoutTraceStyle::colorPickerButtonsStayThemed()
+{
+    nanovna::ColorSwatchButton swatch;
+    swatch.setColor(QColor(0xff, 0x78, 0x00));
+    QVERIFY(swatch.styleSheet().contains(QStringLiteral("QPushButton#colorSwatchButton")));
+    nanovna::GnomeColorPickerDialog picker(QColor(0xff, 0xff, 0xff));
+    auto *custom = picker.findChild<QPushButton *>(QStringLiteral("gnomeCustomColor"));
+    QVERIFY(custom != nullptr);
+    QVERIFY(!custom->styleSheet().contains(QStringLiteral("#ff7800")));
+    auto *white = picker.findChild<QToolButton *>(QStringLiteral("gnomeSwatch_7_0"));
+    QVERIFY(white != nullptr);
+    QVERIFY(white->styleSheet().contains(QStringLiteral("#1b1f24"))
+            || white->styleSheet().contains(QStringLiteral("#5e5c64")));
 }
 
 QTEST_MAIN(TestPopoutTraceStyle)

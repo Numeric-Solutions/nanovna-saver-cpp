@@ -86,7 +86,8 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle(QStringLiteral("NanoVNA-Saver C++"));
     resize(1440, 900);
     restoreSettings();
-    trace_styles_ = loadTraceStyles(QSettings(), layout_.theme);
+    committed_trace_styles_ = trace_styles_;
+    applied_theme_mode_ = layout_.theme;
     buildUi();
     applyPersistedSweep();
     buildMenus();
@@ -100,6 +101,7 @@ MainWindow::MainWindow(QWidget *parent)
 MainWindow::~MainWindow()
 {
     shutting_down_ = true;
+    revertUnconfirmedTracePreview();
     dockAllPoppedOutCharts();
     teardownUiConnections();
     persistSettings();
@@ -123,6 +125,7 @@ AnalysisDialog *MainWindow::analysisDialog()
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     shutting_down_ = true;
+    revertUnconfirmedTracePreview();
     dockAllPoppedOutCharts();
     teardownUiConnections();
     persistSettings();
@@ -779,14 +782,14 @@ void MainWindow::applySweepToCharts()
 
 void MainWindow::applyTheme()
 {
-    if (layout_.theme == ChartThemeMode::Light
-        && trace_styles_ == defaultTraceStyles(ChartThemeMode::Dark)) {
-        trace_styles_ = defaultTraceStyles(ChartThemeMode::Light);
+    if (layout_.theme != applied_theme_mode_) {
+        retargetTraceStyleSetColors(trace_styles_, applied_theme_mode_, layout_.theme);
+        retargetTraceStyleSetColors(committed_trace_styles_, applied_theme_mode_, layout_.theme);
+        applied_theme_mode_ = layout_.theme;
         persistTraceStyles();
-    } else if (layout_.theme == ChartThemeMode::Dark
-               && trace_styles_ == defaultTraceStyles(ChartThemeMode::Light)) {
-        trace_styles_ = defaultTraceStyles(ChartThemeMode::Dark);
-        persistTraceStyles();
+        if (trace_style_dialog_ != nullptr) {
+            trace_style_dialog_->applyThemeChange(layout_.theme);
+        }
     }
     const ChartTheme theme = ChartTheme::fromMode(layout_.theme);
     QPalette palette;
@@ -802,9 +805,19 @@ void MainWindow::applyTheme()
 
 void MainWindow::applyLayout(const DisplayLayout &layout)
 {
+    const bool panes_changed =
+        layout.grid != layout_.grid || layout.chart_kinds != layout_.chart_kinds;
     layout_ = layout;
     applyTheme();
-    rebuildChartGrid();
+    if (panes_changed) {
+        rebuildChartGrid();
+    }
+}
+
+void MainWindow::setDisplayLayout(const DisplayLayout &layout)
+{
+    applyLayout(layout);
+    persistSettings();
 }
 
 void MainWindow::updateStatus()
@@ -827,7 +840,7 @@ void MainWindow::persistSettings()
 {
     QSettings settings;
     saveDisplayLayout(settings, layout_);
-    saveTraceStyles(settings, trace_styles_);
+    saveTraceStyles(settings, committed_trace_styles_);
     PersistedHoverSettings hover;
     hover.show_hover_readout = hover_mode_.persistentHoverEnabled();
     hover.show_crosshairs = hover_mode_.persistentCrosshairsEnabled();
@@ -847,6 +860,8 @@ void MainWindow::restoreSettings()
     QSettings settings;
     layout_ = loadDisplayLayout(settings);
     trace_styles_ = loadTraceStyles(settings, layout_.theme);
+    committed_trace_styles_ = trace_styles_;
+    applied_theme_mode_ = layout_.theme;
     const PersistedHoverSettings hover = loadHoverSettings(settings);
     hover_mode_.setPersistentMode(sanitizeHoverMode(hover.show_hover_readout, hover.show_crosshairs));
     const QByteArray geometry = settings.value(QStringLiteral("window/geometry")).toByteArray();
@@ -1179,14 +1194,11 @@ void MainWindow::attachChartToPane(int index)
     pane.chart->show();
 }
 
-void MainWindow::closePopoutWindow(int index, bool dock_chart)
+void MainWindow::closePopoutWindow(int index)
 {
     Pane &pane = panes_[static_cast<std::size_t>(index)];
     if (pane.popout != nullptr) {
         pane.popout->setAllowClose(true);
-        if (dock_chart && pane.chart != nullptr && pane.popout->chart() == pane.chart) {
-            pane.popout->takeChart();
-        }
         pane.popout->hide();
         pane.popout->deleteLater();
         pane.popout = nullptr;
@@ -1213,7 +1225,7 @@ void MainWindow::dockChartPane(int index)
     if (pane.chart != nullptr && pane.popout->chart() == pane.chart) {
         pane.popout->takeChart();
     }
-    closePopoutWindow(index, false);
+    closePopoutWindow(index);
     attachChartToPane(index);
     if (!shutting_down_ && pane.chart != nullptr) {
         pane.chart->refreshHoverFromCursor();
@@ -1229,14 +1241,14 @@ void MainWindow::dockAllPoppedOutCharts()
     }
 }
 
-void MainWindow::applyTraceStylesToCharts()
+void MainWindow::applyTraceStylesToCharts(bool sync_dialog)
 {
     for (Pane &pane : panes_) {
         if (pane.chart != nullptr) {
             pane.chart->setTraceStyles(trace_styles_);
         }
     }
-    if (trace_style_dialog_ != nullptr) {
+    if (sync_dialog && trace_style_dialog_ != nullptr) {
         trace_style_dialog_->setThemeMode(layout_.theme);
         trace_style_dialog_->setStyles(trace_styles_);
     }
@@ -1245,16 +1257,36 @@ void MainWindow::applyTraceStylesToCharts()
 void MainWindow::persistTraceStyles()
 {
     QSettings settings;
-    saveTraceStyles(settings, trace_styles_);
+    saveTraceStyles(settings, committed_trace_styles_);
 }
 
-void MainWindow::setTraceStyles(const TraceStyleSet &styles)
+void MainWindow::previewTraceStyles(const TraceStyleSet &styles)
 {
     trace_styles_.primary = sanitizeTraceStyle(styles.primary, defaultPrimaryTraceStyle(layout_.theme));
     trace_styles_.reference =
         sanitizeTraceStyle(styles.reference, defaultReferenceTraceStyle(layout_.theme));
-    applyTraceStylesToCharts();
+    applyTraceStylesToCharts(false);
+}
+
+void MainWindow::commitTraceStyles(const TraceStyleSet &styles)
+{
+    previewTraceStyles(styles);
+    committed_trace_styles_ = trace_styles_;
     persistTraceStyles();
+}
+
+void MainWindow::revertUnconfirmedTracePreview()
+{
+    if (trace_styles_ == committed_trace_styles_) {
+        return;
+    }
+    trace_styles_ = committed_trace_styles_;
+    applyTraceStylesToCharts(true);
+}
+
+void MainWindow::setTraceStyles(const TraceStyleSet &styles)
+{
+    commitTraceStyles(styles);
 }
 
 TraceStyleDialog *MainWindow::traceStyleDialog()
@@ -1265,9 +1297,17 @@ TraceStyleDialog *MainWindow::traceStyleDialog()
 
 void MainWindow::showTraceStyleDialog()
 {
+    if (trace_style_dialog_ != nullptr && trace_style_dialog_->isVisible()) {
+        trace_style_dialog_->raise();
+        trace_style_dialog_->activateWindow();
+        return;
+    }
     if (trace_style_dialog_ == nullptr) {
         trace_style_dialog_ = new TraceStyleDialog(trace_styles_, layout_.theme, this);
-        connect(trace_style_dialog_, &TraceStyleDialog::stylesApplied, this, &MainWindow::setTraceStyles);
+        connect(trace_style_dialog_, &TraceStyleDialog::stylesApplied, this,
+                &MainWindow::previewTraceStyles);
+        connect(trace_style_dialog_, &TraceStyleDialog::stylesCommitted, this,
+                &MainWindow::commitTraceStyles);
     } else {
         trace_style_dialog_->setThemeMode(layout_.theme);
         trace_style_dialog_->setStyles(trace_styles_);

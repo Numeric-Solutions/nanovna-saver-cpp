@@ -18,6 +18,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "ui/charts/ChartTheme.hpp"
+#include "ui/charts/TraceDash.hpp"
 #include "ui/charts/TraceStyle.hpp"
 
 #include <QColor>
@@ -35,7 +36,11 @@ private slots:
     void equalityAndResolvedMarkerColor();
     void clampAndSanitize();
     void gnomeHigPaletteIntegrity();
+    void gnomeHigAllFortyFiveHexValues();
     void dashPatterns();
+    void clippedDashesAtExtremeZoom();
+    void singlePointFallbackDot();
+    void perColorThemeRetarget();
     void enumNameRoundTrip();
 };
 
@@ -147,6 +152,25 @@ void TestTraceStyle::gnomeHigPaletteIntegrity()
     QCOMPARE(nanovna::gnomeHigSwatchName(0, 0), QStringLiteral("Blue 1"));
 }
 
+void TestTraceStyle::gnomeHigAllFortyFiveHexValues()
+{
+    const char *hex[nanovna::kGnomeHigSwatchCount] = {
+        "#99c1f1", "#62a0ea", "#3584e4", "#1c71d8", "#1a5fb4", "#8ff0a4", "#57e389", "#33d17a",
+        "#2ec27e", "#26a269", "#f9f06b", "#f8e45c", "#f6d32d", "#f5c211", "#e5a50a", "#ffbe6f",
+        "#ffa348", "#ff7800", "#e66100", "#c64600", "#f66151", "#ed333b", "#e01b24", "#c01c28",
+        "#a51d2d", "#dc8add", "#c061cb", "#9141ac", "#813d9c", "#613583", "#cdab8f", "#b5835a",
+        "#986a44", "#865e3c", "#63452c", "#ffffff", "#f6f5f4", "#deddda", "#c0bfbc", "#9a9996",
+        "#77767b", "#5e5c64", "#3d3846", "#241f31", "#000000",
+    };
+    for (int column = 0; column < nanovna::kGnomeHigColumns; ++column) {
+        for (int row = 0; row < nanovna::kGnomeHigRows; ++row) {
+            const int index = column * nanovna::kGnomeHigRows + row;
+            QCOMPARE(nanovna::colorToHex(nanovna::gnomeHigSwatch(column, row)),
+                     QString::fromLatin1(hex[index]));
+        }
+    }
+}
+
 void TestTraceStyle::dashPatterns()
 {
     QVERIFY(nanovna::lineDashPattern(nanovna::LineStyle::Solid, 2.0).empty());
@@ -157,6 +181,63 @@ void TestTraceStyle::dashPatterns()
     const auto dotted = nanovna::lineDashPattern(nanovna::LineStyle::Dotted, 2.0);
     QCOMPARE(dotted.size(), std::size_t{2});
     QVERIFY(dotted[0] < dashed[0]);
+}
+
+void TestTraceStyle::clippedDashesAtExtremeZoom()
+{
+    nanovna::PlotRect plot;
+    plot.x = 40.0;
+    plot.y = 20.0;
+    plot.width = 400.0;
+    plot.height = 240.0;
+    const std::vector<nanovna::PixelPoint> pixels{
+        {-1.0e7, 140.0},
+        {1.0e7, 140.0},
+    };
+    const std::vector<char> valid{1, 1};
+    const auto dashes = nanovna::generateClippedDashes(pixels, valid, plot, nanovna::LineStyle::Dashed, 2.0);
+    QVERIFY(!dashes.empty());
+    QVERIFY(dashes.size() < 200);
+    for (const nanovna::DashSegment &segment : dashes) {
+        QVERIFY(segment.start.x >= plot.x - 8.0);
+        QVERIFY(segment.end.x <= plot.x + plot.width + 8.0);
+        QVERIFY(std::isfinite(segment.start.x));
+        QVERIFY(std::isfinite(segment.end.x));
+    }
+
+    const nanovna::ClippedSegment clipped =
+        nanovna::clipSegmentToRect(pixels[0], pixels[1], plot, 4.0);
+    QVERIFY(clipped.visible);
+    QVERIFY(clipped.skipped_before > 1.0e6);
+    QVERIFY(clipped.skipped_after > 1.0e6);
+}
+
+void TestTraceStyle::singlePointFallbackDot()
+{
+    nanovna::TraceStyle style = nanovna::defaultPrimaryTraceStyle(nanovna::ChartThemeMode::Dark);
+    QVERIFY(nanovna::cartesianTraceNeedsFallbackDot(1, style));
+    QVERIFY(!nanovna::cartesianTraceNeedsFallbackDot(2, style));
+    style.markerShape = nanovna::PointMarkerShape::Circle;
+    QVERIFY(!nanovna::cartesianTraceNeedsFallbackDot(1, style));
+}
+
+void TestTraceStyle::perColorThemeRetarget()
+{
+    nanovna::TraceStyleSet styles = nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark);
+    styles.primary.lineWidth = 3.5;
+    styles.reference.markerShape = nanovna::PointMarkerShape::Square;
+    nanovna::retargetTraceStyleSetColors(styles, nanovna::ChartThemeMode::Dark,
+                                         nanovna::ChartThemeMode::Light);
+    QCOMPARE(styles.primary.lineColor, QColor(0x1a, 0x5f, 0xb4));
+    QCOMPARE(styles.reference.lineColor, QColor(0xe5, 0xa5, 0x0a));
+    QCOMPARE(styles.primary.lineWidth, 3.5);
+    QCOMPARE(styles.reference.markerShape, nanovna::PointMarkerShape::Square);
+
+    styles.primary.lineColor = QColor(0xff, 0x78, 0x00);
+    nanovna::retargetTraceStyleSetColors(styles, nanovna::ChartThemeMode::Light,
+                                         nanovna::ChartThemeMode::Dark);
+    QCOMPARE(styles.primary.lineColor, QColor(0xff, 0x78, 0x00));
+    QCOMPARE(styles.reference.lineColor, QColor(0xf8, 0xe4, 0x5c));
 }
 
 void TestTraceStyle::enumNameRoundTrip()

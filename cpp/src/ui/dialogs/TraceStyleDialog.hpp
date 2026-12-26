@@ -20,6 +20,7 @@
 #pragma once
 
 #include "ui/charts/ChartTheme.hpp"
+#include "ui/charts/TraceDash.hpp"
 #include "ui/charts/TraceStyle.hpp"
 
 #include <QDialog>
@@ -42,11 +43,13 @@ public:
 
     void setStyles(const TraceStyleSet &styles);
     void setThemeMode(ChartThemeMode theme);
+    void applyThemeChange(ChartThemeMode theme);
     [[nodiscard]] TraceStyleSet styles() const;
     [[nodiscard]] TraceStyleSet originalStyles() const noexcept { return original_; }
 
 signals:
     void stylesApplied(const TraceStyleSet &styles);
+    void stylesCommitted(const TraceStyleSet &styles);
 
 public slots:
     void applyStyles();

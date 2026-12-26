@@ -254,8 +254,11 @@ double clampTraceMarkerSize(double size) noexcept
 
 TraceStyle sanitizeTraceStyle(TraceStyle style, const TraceStyle &fallback)
 {
-    if (!style.lineColor.isValid()) {
+    if (!style.lineColor.isValid() || style.lineColor.alpha() == 0) {
         style.lineColor = fallback.lineColor;
+    }
+    if (!std::isfinite(style.lineWidth)) {
+        style.lineWidth = fallback.lineWidth;
     }
     style.lineWidth = clampTraceLineWidth(style.lineWidth);
     if (static_cast<int>(style.lineStyle) < static_cast<int>(LineStyle::Solid)
@@ -266,8 +269,11 @@ TraceStyle sanitizeTraceStyle(TraceStyle style, const TraceStyle &fallback)
         || static_cast<int>(style.markerShape) > static_cast<int>(PointMarkerShape::Diamond)) {
         style.markerShape = fallback.markerShape;
     }
+    if (!std::isfinite(style.markerSize)) {
+        style.markerSize = fallback.markerSize;
+    }
     style.markerSize = clampTraceMarkerSize(style.markerSize);
-    if (!style.markerColor.isValid()) {
+    if (!style.markerColor.isValid() || style.markerColor.alpha() == 0) {
         style.markerColor = fallback.markerColor.isValid() ? fallback.markerColor : style.lineColor;
     }
     return style;

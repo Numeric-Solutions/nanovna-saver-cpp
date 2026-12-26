@@ -20,8 +20,8 @@
 #include "ui/charts/ChartWidget.hpp"
 
 #include "ui/charts/MarkerModel.hpp"
-
 #include "ui/charts/MarkerStep.hpp"
+#include "ui/charts/TraceDash.hpp"
 
 #include <QAction>
 #include <QActionGroup>
@@ -403,16 +403,6 @@ void ChartWidget::drawMarkersCartesian(QCanvasPainter *painter,
     }
 }
 
-void ChartWidget::drawPolyline(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
-                               const QColor &color, double width) const
-{
-    TraceStyle style;
-    style.lineColor = color;
-    style.lineWidth = width;
-    style.markerColor = color;
-    drawStyledTrace(painter, series, style);
-}
-
 void ChartWidget::drawStyledTrace(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
                                   const TraceStyle &style) const
 {
@@ -431,56 +421,9 @@ void ChartWidget::drawStyledTrace(QCanvasPainter *painter, const std::vector<Cha
 void ChartWidget::drawPointMarker(QCanvasPainter *painter, const PixelPoint &pixel,
                                   const TraceStyle &style) const
 {
-    const PointMarkerShape shape =
-        style.markerShape == PointMarkerShape::None && !style.connected ? PointMarkerShape::Circle
-                                                                       : style.markerShape;
-    if (shape == PointMarkerShape::None) {
-        return;
-    }
-    const double size = clampTraceMarkerSize(style.markerSize);
-    const double half = size * 0.5;
-    const QColor color = style.resolvedMarkerColor();
-    painter->setFillStyle(color);
-    painter->setStrokeStyle(color);
-    painter->setLineWidth(std::max(1.0, style.lineWidth * 0.75));
-    painter->setLineCap(QCanvasPainter::LineCap::Round);
-    switch (shape) {
-    case PointMarkerShape::Circle:
-        painter->beginPath();
-        painter->circle(pixel.x, pixel.y, half);
-        painter->fill();
-        break;
-    case PointMarkerShape::Square:
-        painter->fillRect(pixel.x - half, pixel.y - half, size, size);
-        break;
-    case PointMarkerShape::Triangle:
-        painter->beginPath();
-        painter->moveTo(pixel.x, pixel.y - half);
-        painter->lineTo(pixel.x - half, pixel.y + half);
-        painter->lineTo(pixel.x + half, pixel.y + half);
-        painter->closePath();
-        painter->fill();
-        break;
-    case PointMarkerShape::Cross:
-        painter->beginPath();
-        painter->moveTo(pixel.x - half, pixel.y);
-        painter->lineTo(pixel.x + half, pixel.y);
-        painter->moveTo(pixel.x, pixel.y - half);
-        painter->lineTo(pixel.x, pixel.y + half);
-        painter->stroke();
-        break;
-    case PointMarkerShape::Diamond:
-        painter->beginPath();
-        painter->moveTo(pixel.x, pixel.y - half);
-        painter->lineTo(pixel.x + half, pixel.y);
-        painter->lineTo(pixel.x, pixel.y + half);
-        painter->lineTo(pixel.x - half, pixel.y);
-        painter->closePath();
-        painter->fill();
-        break;
-    case PointMarkerShape::None:
-        break;
-    }
+    std::vector<PixelPoint> pixels{pixel};
+    std::vector<char> valid{1};
+    drawStyledPixels(painter, pixels, valid, style);
 }
 
 void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<PixelPoint> &pixels,
@@ -490,7 +433,17 @@ void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<Pi
         return;
     }
     const TraceStyle sanitized = sanitizeTraceStyle(style, style);
+    const PlotRect plot = viewport_.plotRect();
     const bool draw_line = sanitized.connected && sanitized.lineStyle != LineStyle::None;
+    int finite_points = 0;
+    PixelPoint single_point{};
+    for (std::size_t i = 0; i < pixels.size(); ++i) {
+        if (valid[i] == 0) {
+            continue;
+        }
+        ++finite_points;
+        single_point = pixels[i];
+    }
     if (draw_line) {
         painter->setStrokeStyle(sanitized.lineColor);
         painter->setLineWidth(sanitized.lineWidth);
@@ -498,8 +451,8 @@ void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<Pi
         painter->setLineCap(sanitized.lineStyle == LineStyle::Dotted ? QCanvasPainter::LineCap::Round
                                                                     : QCanvasPainter::LineCap::Butt);
         const std::vector<double> dash = lineDashPattern(sanitized.lineStyle, sanitized.lineWidth);
+        painter->beginPath();
         if (dash.empty()) {
-            painter->beginPath();
             bool started = false;
             for (std::size_t i = 0; i < pixels.size(); ++i) {
                 if (valid[i] == 0) {
@@ -513,84 +466,102 @@ void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<Pi
                     painter->lineTo(pixels[i].x, pixels[i].y);
                 }
             }
-            painter->stroke();
         } else {
-            const double on = dash[0];
-            const double off = dash.size() > 1 ? dash[1] : dash[0];
-            double remaining = on;
-            bool drawing = true;
-            bool have_prev = false;
-            PixelPoint prev{};
-            painter->beginPath();
-            bool path_open = false;
-            auto flush = [&]() {
-                if (path_open) {
-                    painter->stroke();
-                    path_open = false;
-                }
-            };
-            for (std::size_t i = 0; i < pixels.size(); ++i) {
-                if (valid[i] == 0) {
-                    flush();
-                    have_prev = false;
-                    remaining = on;
-                    drawing = true;
-                    continue;
-                }
-                if (!have_prev) {
-                    prev = pixels[i];
-                    have_prev = true;
-                    continue;
-                }
-                const double dx = pixels[i].x - prev.x;
-                const double dy = pixels[i].y - prev.y;
-                const double length = std::hypot(dx, dy);
-                if (length < 1e-9) {
-                    prev = pixels[i];
-                    continue;
-                }
-                double consumed = 0.0;
-                while (consumed < length) {
-                    const double step = std::min(remaining, length - consumed);
-                    const double t0 = consumed / length;
-                    const double t1 = (consumed + step) / length;
-                    const double x0 = prev.x + dx * t0;
-                    const double y0 = prev.y + dy * t0;
-                    const double x1 = prev.x + dx * t1;
-                    const double y1 = prev.y + dy * t1;
-                    if (drawing) {
-                        if (!path_open) {
-                            painter->beginPath();
-                            painter->moveTo(x0, y0);
-                            path_open = true;
-                        }
-                        painter->lineTo(x1, y1);
-                    } else {
-                        flush();
-                    }
-                    consumed += step;
-                    remaining -= step;
-                    if (remaining <= 1e-9) {
-                        flush();
-                        drawing = !drawing;
-                        remaining = drawing ? on : off;
-                    }
-                }
-                prev = pixels[i];
+            const std::vector<DashSegment> dashes =
+                generateClippedDashes(pixels, valid, plot, sanitized.lineStyle, sanitized.lineWidth);
+            for (const DashSegment &segment : dashes) {
+                painter->moveTo(segment.start.x, segment.start.y);
+                painter->lineTo(segment.end.x, segment.end.y);
             }
-            flush();
         }
+        painter->stroke();
     }
 
-    const bool draw_markers = sanitized.markerShape != PointMarkerShape::None || !sanitized.connected;
-    if (!draw_markers) {
+    PointMarkerShape shape = sanitized.markerShape;
+    if (shape == PointMarkerShape::None && !sanitized.connected) {
+        shape = PointMarkerShape::Circle;
+    }
+    if (cartesianTraceNeedsFallbackDot(finite_points, sanitized)) {
+        shape = PointMarkerShape::Circle;
+    }
+    if (shape == PointMarkerShape::None) {
         return;
     }
+
+    const double size = clampTraceMarkerSize(sanitized.markerSize);
+    const double half = size * 0.5;
+    const double cull = half + 1.0;
+    const QColor color = sanitized.resolvedMarkerColor();
+    painter->setFillStyle(color);
+    painter->setStrokeStyle(color);
+    painter->setLineWidth(std::max(1.0, sanitized.lineWidth * 0.75));
+    painter->setLineCap(QCanvasPainter::LineCap::Round);
+
+    std::vector<PixelPoint> visible;
+    visible.reserve(pixels.size());
     for (std::size_t i = 0; i < pixels.size(); ++i) {
         if (valid[i] == 0) {
             continue;
         }
-        drawPointMarker(painter, pixels[i], sanitized);
+        const PixelPoint &pixel = pixels[i];
+        if (pixel.x < plot.x - cull || pixel.x > plot.x + plot.width + cull || pixel.y < plot.y - cull
+            || pixel.y > plot.y + plot.height + cull) {
+            continue;
+        }
+        visible.push_back(pixel);
+    }
+    if (visible.empty()) {
+        if (cartesianTraceNeedsFallbackDot(finite_points, sanitized)) {
+            visible.push_back(single_point);
+        } else {
+            return;
+        }
+    }
+
+    painter->beginPath();
+    switch (shape) {
+    case PointMarkerShape::Circle:
+        for (const PixelPoint &pixel : visible) {
+            painter->circle(pixel.x, pixel.y, half);
+        }
+        painter->fill();
+        break;
+    case PointMarkerShape::Square:
+        for (const PixelPoint &pixel : visible) {
+            painter->rect(pixel.x - half, pixel.y - half, size, size);
+        }
+        painter->fill();
+        break;
+    case PointMarkerShape::Triangle:
+        for (const PixelPoint &pixel : visible) {
+            painter->moveTo(pixel.x, pixel.y - half);
+            painter->lineTo(pixel.x - half, pixel.y + half);
+            painter->lineTo(pixel.x + half, pixel.y + half);
+            painter->closePath();
+        }
+        painter->fill();
+        break;
+    case PointMarkerShape::Cross:
+        for (const PixelPoint &pixel : visible) {
+            painter->moveTo(pixel.x - half, pixel.y);
+            painter->lineTo(pixel.x + half, pixel.y);
+            painter->moveTo(pixel.x, pixel.y - half);
+            painter->lineTo(pixel.x, pixel.y + half);
+        }
+        painter->stroke();
+        break;
+    case PointMarkerShape::Diamond:
+        for (const PixelPoint &pixel : visible) {
+            painter->moveTo(pixel.x, pixel.y - half);
+            painter->lineTo(pixel.x + half, pixel.y);
+            painter->lineTo(pixel.x, pixel.y + half);
+            painter->lineTo(pixel.x - half, pixel.y);
+            painter->closePath();
+        }
+        painter->fill();
+        break;
+    case PointMarkerShape::None:
+        break;
     }
 }
 

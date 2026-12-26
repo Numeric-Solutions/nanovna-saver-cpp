@@ -30,10 +30,23 @@
 namespace nanovna {
 namespace {
 
+int colorLuminance(const QColor &color)
+{
+    return (color.red() * 299 + color.green() * 587 + color.blue() * 114) / 1000;
+}
+
 QString contrastText(const QColor &color)
 {
-    const int luminance = (color.red() * 299 + color.green() * 587 + color.blue() * 114) / 1000;
-    return luminance > 140 ? QStringLiteral("#1b1f24") : QStringLiteral("#f5f7fa");
+    return colorLuminance(color) > 140 ? QStringLiteral("#1b1f24") : QStringLiteral("#f5f7fa");
+}
+
+QString swatchBorder(const QColor &color, bool selected)
+{
+    if (!selected) {
+        return QStringLiteral("1px solid #5e5c64");
+    }
+    return colorLuminance(color) > 140 ? QStringLiteral("2px solid #1b1f24")
+                                       : QStringLiteral("2px solid #ffffff");
 }
 
 }  // namespace
@@ -121,9 +134,7 @@ void GnomeColorPickerDialog::refreshSelection()
             const bool selected = color.rgb() == selected_.rgb();
             button->setStyleSheet(
                 QStringLiteral("QToolButton { background-color: %1; border: %2; }")
-                    .arg(colorToHex(color),
-                         selected ? QStringLiteral("2px solid #ffffff")
-                                  : QStringLiteral("1px solid #5e5c64")));
+                    .arg(colorToHex(color), swatchBorder(color, selected)));
         }
     }
 }
@@ -149,7 +160,8 @@ void ColorSwatchButton::setColor(const QColor &color)
 
 void ColorSwatchButton::openPicker()
 {
-    GnomeColorPickerDialog dialog(color_, this);
+    QWidget *host = window() != nullptr ? window() : parentWidget();
+    GnomeColorPickerDialog dialog(color_, host);
     if (dialog.exec() == QDialog::Accepted) {
         setColor(dialog.selectedColor());
         emit colorChanged(color_);
@@ -159,8 +171,9 @@ void ColorSwatchButton::openPicker()
 void ColorSwatchButton::refreshAppearance()
 {
     setText(colorToHex(color_));
-    setStyleSheet(QStringLiteral("QPushButton { background-color: %1; color: %2; border: 1px solid #5e5c64; }")
-                      .arg(colorToHex(color_), contrastText(color_)));
+    setStyleSheet(
+        QStringLiteral("QPushButton#colorSwatchButton { background-color: %1; color: %2; border: 1px solid #5e5c64; }")
+            .arg(colorToHex(color_), contrastText(color_)));
 }
 
 }  // namespace nanovna

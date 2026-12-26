@@ -22,6 +22,7 @@
 #include "session/DisplayLayout.hpp"
 #include "ui/charts/ChartTypes.hpp"
 #include "ui/charts/HoverMode.hpp"
+#include "ui/charts/TraceDash.hpp"
 #include "ui/charts/TraceStyle.hpp"
 
 #include <QMainWindow>
@@ -76,6 +77,7 @@ public:
     [[nodiscard]] ChartPopoutPlaceholder *chartPopoutPlaceholder(int index) const;
     [[nodiscard]] TraceStyleSet currentTraceStyles() const { return trace_styles_; }
     void setTraceStyles(const TraceStyleSet &styles);
+    void setDisplayLayout(const DisplayLayout &layout);
     TraceStyleDialog *traceStyleDialog();
     void showTraceStyleDialog();
 
@@ -138,10 +140,13 @@ private:
     bool handleMarkerShortcut(QKeyEvent *event);
     void nudgeMarkers(int percent, int direction, bool all_enabled);
     void teardownUiConnections();
-    void applyTraceStylesToCharts();
+    void applyTraceStylesToCharts(bool sync_dialog);
     void persistTraceStyles();
+    void previewTraceStyles(const TraceStyleSet &styles);
+    void commitTraceStyles(const TraceStyleSet &styles);
+    void revertUnconfirmedTracePreview();
     void dockAllPoppedOutCharts();
-    void closePopoutWindow(int index, bool dock_chart);
+    void closePopoutWindow(int index);
     void attachChartToPane(int index);
     void connectChartSignals(ChartWidget *chart, int pane_index);
 
@@ -166,6 +171,8 @@ private:
     DisplayLayout layout_{};
     HoverModeController hover_mode_{};
     TraceStyleSet trace_styles_{};
+    TraceStyleSet committed_trace_styles_{};
+    ChartThemeMode applied_theme_mode_ = ChartThemeMode::Dark;
     bool shutting_down_ = false;
 };
 

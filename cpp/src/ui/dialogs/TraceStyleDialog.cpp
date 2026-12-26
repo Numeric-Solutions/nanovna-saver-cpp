@@ -66,10 +66,12 @@ TraceStyleDialog::TraceStyleDialog(TraceStyleSet styles, ChartThemeMode theme, Q
     connect(apply, &QPushButton::clicked, this, [this]() {
         applyStyles();
         original_ = current_;
+        emit stylesCommitted(current_);
     });
     connect(ok, &QPushButton::clicked, this, [this]() {
         applyStyles();
         original_ = current_;
+        emit stylesCommitted(current_);
         accept();
     });
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
@@ -212,6 +214,14 @@ void TraceStyleDialog::setThemeMode(ChartThemeMode theme)
     theme_ = theme;
 }
 
+void TraceStyleDialog::applyThemeChange(ChartThemeMode theme)
+{
+    retargetTraceStyleSetColors(original_, theme_, theme);
+    retargetTraceStyleSetColors(current_, theme_, theme);
+    theme_ = theme;
+    setStyles(current_);
+}
+
 TraceStyleSet TraceStyleDialog::styles() const
 {
     TraceStyleSet styles;
@@ -239,6 +249,8 @@ void TraceStyleDialog::resetToDefaults()
 {
     setStyles(defaultTraceStyles(theme_));
     applyStyles();
+    original_ = current_;
+    emit stylesCommitted(current_);
 }
 
 void TraceStyleDialog::revertAndReject()

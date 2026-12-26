@@ -22,8 +22,11 @@
 #include "ui/charts/TraceStyle.hpp"
 
 #include <QFileInfo>
+#include <QMetaType>
 #include <QSettings>
 #include <QVariant>
+
+#include <cmath>
 
 namespace nanovna {
 namespace {
@@ -185,18 +188,41 @@ void saveOneTraceStyle(QSettings &settings, const QString &role, const TraceStyl
     settings.setValue(prefix + QStringLiteral("markerUsesLineColor"), style.markerUsesLineColor);
 }
 
+QColor loadTraceColor(const QVariant &value, const QColor &fallback)
+{
+    const QColor parsed = colorFromHex(value.toString(), fallback);
+    if (!parsed.isValid() || parsed.alpha() == 0) {
+        return fallback;
+    }
+    return parsed;
+}
+
+bool loadStrictBool(const QVariant &value, bool fallback)
+{
+    if (value.metaType().id() == QMetaType::Bool) {
+        return value.toBool();
+    }
+    const QString text = value.toString().trimmed().toLower();
+    if (text == QLatin1String("true") || text == QLatin1String("1") || text == QLatin1String("yes")) {
+        return true;
+    }
+    if (text == QLatin1String("false") || text == QLatin1String("0") || text == QLatin1String("no")) {
+        return false;
+    }
+    return fallback;
+}
+
 TraceStyle loadOneTraceStyle(const QSettings &settings, const QString &role, const TraceStyle &fallback)
 {
     TraceStyle style = fallback;
     const QString prefix = tracePrefix(role);
     if (settings.contains(prefix + QStringLiteral("lineColor"))) {
-        style.lineColor =
-            colorFromHex(settings.value(prefix + QStringLiteral("lineColor")).toString(), fallback.lineColor);
+        style.lineColor = loadTraceColor(settings.value(prefix + QStringLiteral("lineColor")), fallback.lineColor);
     }
     if (settings.contains(prefix + QStringLiteral("lineWidth"))) {
         bool ok = false;
         const double width = settings.value(prefix + QStringLiteral("lineWidth")).toDouble(&ok);
-        style.lineWidth = ok ? width : fallback.lineWidth;
+        style.lineWidth = (ok && std::isfinite(width)) ? width : fallback.lineWidth;
     }
     if (settings.contains(prefix + QStringLiteral("lineStyle"))) {
         bool ok = false;
@@ -207,7 +233,7 @@ TraceStyle loadOneTraceStyle(const QSettings &settings, const QString &role, con
         }
     }
     if (settings.contains(prefix + QStringLiteral("connected"))) {
-        style.connected = settings.value(prefix + QStringLiteral("connected")).toBool();
+        style.connected = loadStrictBool(settings.value(prefix + QStringLiteral("connected")), fallback.connected);
     }
     if (settings.contains(prefix + QStringLiteral("markerShape"))) {
         bool ok = false;
@@ -220,14 +246,15 @@ TraceStyle loadOneTraceStyle(const QSettings &settings, const QString &role, con
     if (settings.contains(prefix + QStringLiteral("markerSize"))) {
         bool ok = false;
         const double size = settings.value(prefix + QStringLiteral("markerSize")).toDouble(&ok);
-        style.markerSize = ok ? size : fallback.markerSize;
+        style.markerSize = (ok && std::isfinite(size)) ? size : fallback.markerSize;
     }
     if (settings.contains(prefix + QStringLiteral("markerColor"))) {
-        style.markerColor = colorFromHex(settings.value(prefix + QStringLiteral("markerColor")).toString(),
-                                         fallback.markerColor);
+        style.markerColor =
+            loadTraceColor(settings.value(prefix + QStringLiteral("markerColor")), fallback.markerColor);
     }
     if (settings.contains(prefix + QStringLiteral("markerUsesLineColor"))) {
-        style.markerUsesLineColor = settings.value(prefix + QStringLiteral("markerUsesLineColor")).toBool();
+        style.markerUsesLineColor = loadStrictBool(
+            settings.value(prefix + QStringLiteral("markerUsesLineColor")), fallback.markerUsesLineColor);
     }
     return sanitizeTraceStyle(style, fallback);
 }

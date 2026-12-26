@@ -117,8 +117,6 @@ protected:
     void drawReadoutPill(QCanvasPainter *painter) const;
     void drawSnapHighlight(QCanvasPainter *painter) const;
     void drawMarkersCartesian(QCanvasPainter *painter, const std::vector<ChartPoint> &series) const;
-    void drawPolyline(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
-                      const QColor &color, double width) const;
     void drawStyledTrace(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
                          const TraceStyle &style) const;
     void drawStyledPixels(QCanvasPainter *painter, const std::vector<PixelPoint> &pixels,
