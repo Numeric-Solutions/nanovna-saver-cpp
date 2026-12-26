@@ -22,8 +22,11 @@
 #include <QGroupBox>
 #include <vector>
 
+class QCheckBox;
 class QLabel;
+class QLineEdit;
 class QVBoxLayout;
+class QWidget;
 
 namespace nanovna {
 
@@ -39,13 +42,29 @@ public:
     void refresh();
 
 private:
+    struct MarkerRow {
+        int id = 0;
+        QWidget *container = nullptr;
+        QCheckBox *enable = nullptr;
+        QLineEdit *frequency = nullptr;
+        QLabel *readout = nullptr;
+    };
+
+    void syncRows();
     void rebuildRows();
+    void updateRowsInPlace();
+    void applyVisible(int id, bool visible);
+    void applyFrequency(int id);
     void snap(int kind);
+    void notifyMarkersChanged();
+    [[nodiscard]] bool rowsMatchModel() const;
+    [[nodiscard]] MarkerRow *rowForId(int id);
 
     VnaController *controller_ = nullptr;
-    QVBoxLayout *rows_ = nullptr;
+    QVBoxLayout *rows_layout_ = nullptr;
     QLabel *delta_label_ = nullptr;
-    std::vector<QLabel *> readout_labels_;
+    std::vector<MarkerRow> rows_;
+    bool updating_ = false;
 };
 
 }  // namespace nanovna
