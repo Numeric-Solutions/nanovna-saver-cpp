@@ -40,6 +40,7 @@ private slots:
     void nearestHit();
     void negativeReactanceArc();
     void negativeSusceptanceArc();
+    void smithGridModeLayers();
 };
 
 void TestSmithGeometry::resistanceCircles()
@@ -189,6 +190,32 @@ void TestSmithGeometry::negativeSusceptanceArc()
 {
     verifyArcFollowsCircle(nanovna::clipSusceptanceArcToUnitCircle(-1.0));
     verifyArcFollowsCircle(nanovna::clipSusceptanceArcToUnitCircle(-2.0));
+}
+
+void TestSmithGeometry::smithGridModeLayers()
+{
+    QVERIFY(nanovna::smithGridShowsImpedance(nanovna::SmithGridMode::Impedance));
+    QVERIFY(!nanovna::smithGridShowsAdmittance(nanovna::SmithGridMode::Impedance));
+
+    QVERIFY(!nanovna::smithGridShowsImpedance(nanovna::SmithGridMode::Admittance));
+    QVERIFY(nanovna::smithGridShowsAdmittance(nanovna::SmithGridMode::Admittance));
+
+    QVERIFY(nanovna::smithGridShowsImpedance(nanovna::SmithGridMode::Both));
+    QVERIFY(nanovna::smithGridShowsAdmittance(nanovna::SmithGridMode::Both));
+
+    const nanovna::SmithCircle r1 = nanovna::resistanceCircle(1.0);
+    const nanovna::SmithCircle g1 = nanovna::conductanceCircle(1.0);
+    QVERIFY(r1.valid);
+    QVERIFY(g1.valid);
+    QVERIFY(r1.cx > 0.0);
+    QVERIFY(g1.cx < 0.0);
+
+    const nanovna::SmithArc x1 = nanovna::clipReactanceArcToUnitCircle(1.0);
+    const nanovna::SmithArc b1 = nanovna::clipSusceptanceArcToUnitCircle(1.0);
+    QVERIFY(x1.valid);
+    QVERIFY(b1.valid);
+    QVERIFY(x1.start_gamma.real() >= -1.0e-12);
+    QVERIFY(b1.start_gamma.real() <= 1.0e-12);
 }
 
 QTEST_GUILESS_MAIN(TestSmithGeometry)

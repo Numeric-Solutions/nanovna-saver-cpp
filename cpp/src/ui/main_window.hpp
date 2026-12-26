@@ -54,6 +54,10 @@ public:
     CalibrationDialog *calibrationDialog();
     AnalysisDialog *analysisDialog();
 
+    [[nodiscard]] ChartWidget *chartPane(int index) const;
+    [[nodiscard]] DisplayLayout currentDisplayLayout() const { return layout_; }
+    void setChartPaneKind(int index, ChartKind kind);
+
 protected:
     void closeEvent(QCloseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
@@ -71,7 +75,7 @@ private:
     void applyTheme();
     void applySweepToCharts();
     void feedChart(ChartWidget *chart, ChartKind kind);
-    [[nodiscard]] ChartWidget *makeChart(ChartKind kind, QWidget *parent);
+    [[nodiscard]] ChartWidget *makeChart(ChartKind kind, QWidget *parent, int pane_index);
     void replacePaneChart(int index, ChartKind kind);
     void updateStatus();
     void persistSettings();

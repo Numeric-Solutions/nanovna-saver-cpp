@@ -22,6 +22,7 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QPushButton>
 #include <QVBoxLayout>
 
 namespace nanovna {
@@ -33,12 +34,16 @@ DisplaySettingsDialog::DisplaySettingsDialog(DisplayLayout layout, QWidget *pare
     auto *root = new QVBoxLayout(this);
     auto *form = new QFormLayout();
     grid_combo_ = new QComboBox(this);
+    grid_combo_->setObjectName(QStringLiteral("displayGrid"));
+    grid_combo_->setToolTip(QStringLiteral("Choose how many chart panes to show"));
     grid_combo_->addItem(QStringLiteral("1×1"), static_cast<int>(ChartGridLayout::OneByOne));
     grid_combo_->addItem(QStringLiteral("1×2"), static_cast<int>(ChartGridLayout::OneByTwo));
     grid_combo_->addItem(QStringLiteral("2×1"), static_cast<int>(ChartGridLayout::TwoByOne));
     grid_combo_->addItem(QStringLiteral("2×2"), static_cast<int>(ChartGridLayout::TwoByTwo));
     grid_combo_->setCurrentIndex(static_cast<int>(layout.grid));
     theme_combo_ = new QComboBox(this);
+    theme_combo_->setObjectName(QStringLiteral("displayTheme"));
+    theme_combo_->setToolTip(QStringLiteral("Choose the dark or light chart theme"));
     theme_combo_->addItem(QStringLiteral("Dark"), static_cast<int>(ChartThemeMode::Dark));
     theme_combo_->addItem(QStringLiteral("Light"), static_cast<int>(ChartThemeMode::Light));
     theme_combo_->setCurrentIndex(layout.theme == ChartThemeMode::Light ? 1 : 0);
@@ -46,6 +51,9 @@ DisplaySettingsDialog::DisplaySettingsDialog(DisplayLayout layout, QWidget *pare
     form->addRow(QStringLiteral("Theme"), theme_combo_);
     for (int i = 0; i < 4; ++i) {
         slot_combos_[static_cast<std::size_t>(i)] = new QComboBox(this);
+        slot_combos_[static_cast<std::size_t>(i)]->setObjectName(QStringLiteral("displayChart%1").arg(i + 1));
+        slot_combos_[static_cast<std::size_t>(i)]->setToolTip(
+            QStringLiteral("Choose the plot type for chart pane %1").arg(i + 1));
         for (int k = 0; k <= static_cast<int>(ChartKind::Tdr); ++k) {
             slot_combos_[static_cast<std::size_t>(i)]->addItem(chartKindName(static_cast<ChartKind>(k)),
                                                               k);
@@ -56,6 +64,12 @@ DisplaySettingsDialog::DisplaySettingsDialog(DisplayLayout layout, QWidget *pare
     }
     root->addLayout(form);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    if (QPushButton *ok_btn = buttons->button(QDialogButtonBox::Ok)) {
+        ok_btn->setToolTip(QStringLiteral("Apply the selected display settings"));
+    }
+    if (QPushButton *cancel_btn = buttons->button(QDialogButtonBox::Cancel)) {
+        cancel_btn->setToolTip(QStringLiteral("Close without changing display settings"));
+    }
     root->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);

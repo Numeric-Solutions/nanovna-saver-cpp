@@ -71,7 +71,7 @@ void GroupDelayChart::toggleUnits()
 
 QString GroupDelayChart::chartTitle() const
 {
-    return QStringLiteral("Group Delay");
+    return reflective_ ? QStringLiteral("S11 Group Delay") : QStringLiteral("S21 Group Delay");
 }
 
 void GroupDelayChart::rebuildSeries()

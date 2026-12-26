@@ -22,6 +22,7 @@
 #include "ui/charts/MarkerModel.hpp"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QCanvasPainter>
 #include <QContextMenuEvent>
 #include <QFont>
@@ -82,6 +83,16 @@ void ChartWidget::toggleUnits()
 QString ChartWidget::chartTitle() const
 {
     return QStringLiteral("Chart");
+}
+
+void ChartWidget::setChartKind(ChartKind kind)
+{
+    chart_kind_ = kind;
+}
+
+void ChartWidget::fillContextMenu(QMenu *menu)
+{
+    populateContextMenu(menu);
 }
 
 void ChartWidget::rebuildSeries()
@@ -158,6 +169,23 @@ void ChartWidget::populateContextMenu(QMenu *menu)
         toggleUnits();
         requestRepaint();
     });
+
+    QMenu *plot_type = menu->addMenu(QStringLiteral("Plot Type"));
+    auto *group = new QActionGroup(plot_type);
+    group->setExclusive(true);
+    for (int i = 0; i <= static_cast<int>(ChartKind::Tdr); ++i) {
+        const auto kind = static_cast<ChartKind>(i);
+        QAction *action = plot_type->addAction(chartKindPlotTypeName(kind));
+        action->setCheckable(true);
+        action->setChecked(kind == chart_kind_);
+        action->setData(i);
+        group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, kind]() {
+            if (kind != chart_kind_) {
+                emit plotTypeRequested(kind);
+            }
+        });
+    }
 }
 
 void ChartWidget::applyZoomAround(double pixel_x, double pixel_y, double factor)
@@ -445,9 +473,10 @@ void ChartWidget::resizeEvent(QResizeEvent *event)
 
 void ChartWidget::contextMenuEvent(QContextMenuEvent *event)
 {
-    QMenu menu(this);
-    populateContextMenu(&menu);
-    menu.exec(event->globalPos());
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    populateContextMenu(menu);
+    menu->popup(event->globalPos());
     event->accept();
 }
 

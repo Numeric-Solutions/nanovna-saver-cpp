@@ -56,9 +56,17 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
     auto *layout = new QVBoxLayout(this);
     auto *form = new QFormLayout();
     start_edit_ = new QLineEdit(this);
+    start_edit_->setObjectName(QStringLiteral("sweepStart"));
+    start_edit_->setToolTip(QStringLiteral("Sweep start frequency, for example 3.6 MHz"));
     stop_edit_ = new QLineEdit(this);
+    stop_edit_->setObjectName(QStringLiteral("sweepStop"));
+    stop_edit_->setToolTip(QStringLiteral("Sweep stop frequency, for example 30 MHz"));
     center_edit_ = new QLineEdit(this);
+    center_edit_->setObjectName(QStringLiteral("sweepCenter"));
+    center_edit_->setToolTip(QStringLiteral("Sweep center frequency"));
     span_edit_ = new QLineEdit(this);
+    span_edit_->setObjectName(QStringLiteral("sweepSpan"));
+    span_edit_->setToolTip(QStringLiteral("Sweep span from start to stop"));
     setFreqEdit(start_edit_, 3600000);
     setFreqEdit(stop_edit_, 30000000);
     form->addRow(QStringLiteral("Start"), start_edit_);
@@ -66,18 +74,27 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
     form->addRow(QStringLiteral("Center"), center_edit_);
     form->addRow(QStringLiteral("Span"), span_edit_);
     segments_spin_ = new QSpinBox(this);
+    segments_spin_->setObjectName(QStringLiteral("sweepSegments"));
+    segments_spin_->setToolTip(QStringLiteral("Number of sweep segments to stitch together"));
     segments_spin_->setRange(1, 64);
     segments_spin_->setValue(1);
     form->addRow(QStringLiteral("Segments"), segments_spin_);
     mode_combo_ = new QComboBox(this);
+    mode_combo_->setObjectName(QStringLiteral("sweepMode"));
+    mode_combo_->setToolTip(QStringLiteral("Single, continuous, or averaged sweep mode"));
     mode_combo_->addItem(QStringLiteral("Single"), static_cast<int>(SweepMode::Single));
     mode_combo_->addItem(QStringLiteral("Continuous"), static_cast<int>(SweepMode::Continuous));
     mode_combo_->addItem(QStringLiteral("Averaged"), static_cast<int>(SweepMode::Average));
     form->addRow(QStringLiteral("Mode"), mode_combo_);
     averages_spin_ = new QSpinBox(this);
+    averages_spin_->setObjectName(QStringLiteral("sweepAverages"));
+    averages_spin_->setToolTip(QStringLiteral("Number of sweeps to average"));
     averages_spin_->setRange(1, 64);
     averages_spin_->setValue(3);
     truncates_spin_ = new QSpinBox(this);
+    truncates_spin_->setObjectName(QStringLiteral("sweepTruncates"));
+    truncates_spin_->setToolTip(
+        QStringLiteral("Discard this many values furthest from the average at each frequency"));
     truncates_spin_->setRange(0, 32);
     form->addRow(QStringLiteral("Averages"), averages_spin_);
     form->addRow(QStringLiteral("Truncates"), truncates_spin_);
@@ -89,12 +106,19 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
 
     auto *buttons = new QHBoxLayout();
     sweep_button_ = new QPushButton(QStringLiteral("Sweep"), this);
+    sweep_button_->setObjectName(QStringLiteral("sweepStartButton"));
+    sweep_button_->setToolTip(QStringLiteral("Start a sweep (F5 runs a single sweep)"));
     stop_button_ = new QPushButton(QStringLiteral("Stop"), this);
+    stop_button_->setObjectName(QStringLiteral("sweepStopButton"));
+    stop_button_->setToolTip(QStringLiteral("Stop the current sweep (Esc)"));
     buttons->addWidget(sweep_button_);
     buttons->addWidget(stop_button_);
     layout->addLayout(buttons);
 
     freeze_button_ = new QPushButton(QStringLiteral("Freeze / Pause"), this);
+    freeze_button_->setObjectName(QStringLiteral("sweepFreeze"));
+    freeze_button_->setToolTip(QStringLiteral(
+        "Pause sweep and display updates, or resume them (Space; works when a chart or non-input widget has focus)"));
     freeze_button_->setCheckable(true);
     freeze_button_->setMinimumHeight(36);
     freeze_button_->setStyleSheet(

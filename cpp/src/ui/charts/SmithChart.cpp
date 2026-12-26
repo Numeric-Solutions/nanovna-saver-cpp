@@ -22,12 +22,14 @@
 #include "ui/charts/MarkerModel.hpp"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QCanvasPainter>
 #include <QFont>
 #include <QMenu>
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace nanovna {
 
@@ -40,15 +42,25 @@ SmithChart::SmithChart(QWidget *parent)
     bottom_margin_ = 16.0;
 }
 
-void SmithChart::setAdmittanceOverlay(bool enabled)
+void SmithChart::setGridMode(SmithGridMode mode)
 {
-    admittance_ = enabled;
+    grid_mode_ = mode;
     requestRepaint();
 }
 
 void SmithChart::toggleUnits()
 {
-    setAdmittanceOverlay(!admittance_);
+    switch (grid_mode_) {
+    case SmithGridMode::Impedance:
+        setGridMode(SmithGridMode::Both);
+        break;
+    case SmithGridMode::Both:
+        setGridMode(SmithGridMode::Admittance);
+        break;
+    case SmithGridMode::Admittance:
+        setGridMode(SmithGridMode::Impedance);
+        break;
+    }
 }
 
 void SmithChart::resetZoom()
@@ -109,10 +121,22 @@ HoverHit SmithChart::hitTest(double pixel_x, double pixel_y) const
 void SmithChart::populateContextMenu(QMenu *menu)
 {
     ChartWidget::populateContextMenu(menu);
-    QAction *adm = menu->addAction(QStringLiteral("Admittance overlay"));
-    adm->setCheckable(true);
-    adm->setChecked(admittance_);
-    connect(adm, &QAction::triggered, this, [this](bool checked) { setAdmittanceOverlay(checked); });
+    QMenu *grid_menu = menu->addMenu(QStringLiteral("Grid"));
+    auto *group = new QActionGroup(grid_menu);
+    group->setExclusive(true);
+    const std::pair<SmithGridMode, QString> modes[] = {
+        {SmithGridMode::Impedance, QStringLiteral("Impedance")},
+        {SmithGridMode::Admittance, QStringLiteral("Admittance")},
+        {SmithGridMode::Both, QStringLiteral("Both")},
+    };
+    for (const auto &entry : modes) {
+        QAction *action = grid_menu->addAction(entry.second);
+        action->setCheckable(true);
+        action->setChecked(grid_mode_ == entry.first);
+        group->addAction(action);
+        const SmithGridMode mode = entry.first;
+        connect(action, &QAction::triggered, this, [this, mode]() { setGridMode(mode); });
+    }
 }
 
 void SmithChart::applyZoomAround(double pixel_x, double pixel_y, double factor)
@@ -196,18 +220,24 @@ void SmithChart::drawGrid(QCanvasPainter *painter) const
     painter->lineTo(right.x, right.y);
     painter->stroke();
 
-    for (const double r : defaultResistanceGrid()) {
-        if (r == 0.0) {
-            continue;
+    if (smithGridShowsImpedance(grid_mode_)) {
+        painter->setStrokeStyle(theme_.grid);
+        painter->setLineWidth(1.0);
+        for (const double r : defaultResistanceGrid()) {
+            if (r == 0.0) {
+                continue;
+            }
+            strokeGammaCircle(painter, resistanceCircle(r));
         }
-        strokeGammaCircle(painter, resistanceCircle(r));
+        for (const double x : defaultReactanceGrid()) {
+            strokeGammaArc(painter, clipReactanceArcToUnitCircle(x));
+            strokeGammaArc(painter, clipReactanceArcToUnitCircle(-x));
+        }
     }
-    for (const double x : defaultReactanceGrid()) {
-        strokeGammaArc(painter, clipReactanceArcToUnitCircle(x));
-        strokeGammaArc(painter, clipReactanceArcToUnitCircle(-x));
-    }
-    if (admittance_) {
-        painter->setStrokeStyle(theme_.admittance_grid);
+    if (smithGridShowsAdmittance(grid_mode_)) {
+        painter->setStrokeStyle(grid_mode_ == SmithGridMode::Both ? theme_.admittance_grid
+                                                                 : theme_.grid);
+        painter->setLineWidth(1.0);
         for (const double g : defaultResistanceGrid()) {
             if (g == 0.0) {
                 continue;

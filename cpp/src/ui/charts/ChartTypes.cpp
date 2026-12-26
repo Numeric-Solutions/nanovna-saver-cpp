@@ -49,6 +49,31 @@ QString chartKindName(ChartKind kind)
     return QStringLiteral("Chart");
 }
 
+QString chartKindPlotTypeName(ChartKind kind)
+{
+    switch (kind) {
+    case ChartKind::Smith:
+        return QStringLiteral("Smith");
+    case ChartKind::LogMagS11:
+        return QStringLiteral("S11 LogMag");
+    case ChartKind::LogMagS21:
+        return QStringLiteral("S21 LogMag");
+    case ChartKind::Swr:
+        return QStringLiteral("S11 SWR");
+    case ChartKind::PhaseS11:
+        return QStringLiteral("S11 Phase");
+    case ChartKind::PhaseS21:
+        return QStringLiteral("S21 Phase");
+    case ChartKind::GroupDelayS11:
+        return QStringLiteral("S11 Group Delay");
+    case ChartKind::GroupDelayS21:
+        return QStringLiteral("S21 Group Delay");
+    case ChartKind::Tdr:
+        return QStringLiteral("TDR");
+    }
+    return QStringLiteral("Chart");
+}
+
 double clampFinite(double value, double fallback)
 {
     return std::isfinite(value) ? value : fallback;

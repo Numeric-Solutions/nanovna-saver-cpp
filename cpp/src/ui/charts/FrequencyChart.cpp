@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace nanovna {
 
@@ -36,7 +37,9 @@ FrequencyChart::FrequencyChart(QWidget *parent)
     : ChartWidget(parent)
 {
     viewport_.setFrequencyAxisLimits(true);
+    left_margin_ = 82.0;
     top_margin_ = 42.0;
+    bottom_margin_ = 42.0;
 }
 
 void FrequencyChart::setYAxisTitle(QString title)
@@ -209,17 +212,27 @@ void FrequencyChart::drawGrid(QCanvasPainter *painter) const
 
 void FrequencyChart::drawAxisTitles(QCanvasPainter *painter) const
 {
+    const PlotRect plot = viewport_.plotRect();
     painter->setFillStyle(theme_.axis);
     painter->setFont(QFont(QStringLiteral("Sans Serif"), 8));
     painter->setTextAlign(QCanvasPainter::TextAlign::Center);
     painter->setTextBaseline(QCanvasPainter::TextBaseline::Bottom);
-    painter->fillText(x_axis_title_, static_cast<double>(width()) * 0.5,
-                      static_cast<double>(height()) - 4.0);
-    if (!y_axis_title_.isEmpty()) {
-        painter->setTextAlign(QCanvasPainter::TextAlign::Left);
-        painter->setTextBaseline(QCanvasPainter::TextBaseline::Bottom);
-        painter->fillText(y_axis_title_, 8.0, 20.0);
+    painter->fillText(x_axis_title_, plot.x + plot.width * 0.5, static_cast<double>(height()) - 4.0);
+    if (y_axis_title_.isEmpty()) {
+        return;
     }
+
+    // Rotate 90° counter-clockwise and center the unit label in the left margin,
+    // clear of both the Y tick numbers and the plot title at the top.
+    const double label_x = 14.0;
+    const double label_y = plot.y + plot.height * 0.5;
+    painter->save();
+    painter->translate(label_x, label_y);
+    painter->rotate(-std::numbers::pi / 2.0);
+    painter->setTextAlign(QCanvasPainter::TextAlign::Center);
+    painter->setTextBaseline(QCanvasPainter::TextBaseline::Middle);
+    painter->fillText(y_axis_title_, 0.0, 0.0);
+    painter->restore();
 }
 
 void FrequencyChart::drawReferenceLines(QCanvasPainter *painter) const

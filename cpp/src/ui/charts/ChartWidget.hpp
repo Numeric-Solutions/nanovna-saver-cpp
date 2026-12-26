@@ -61,8 +61,13 @@ public:
     virtual void toggleUnits();
     [[nodiscard]] virtual QString chartTitle() const;
 
+    void setChartKind(ChartKind kind);
+    [[nodiscard]] ChartKind chartKind() const noexcept { return chart_kind_; }
+    void fillContextMenu(QMenu *menu);
+
 signals:
     void hoverChanged(const QString &text);
+    void plotTypeRequested(ChartKind kind);
 
 protected:
     void paint(QCanvasPainter *painter) override;
@@ -112,6 +117,7 @@ protected:
     double right_margin_ = 16.0;
     double top_margin_ = 34.0;
     double bottom_margin_ = 36.0;
+    ChartKind chart_kind_ = ChartKind::Smith;
 };
 
 }  // namespace nanovna

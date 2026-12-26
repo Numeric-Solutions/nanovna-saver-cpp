@@ -51,6 +51,22 @@ struct SmithView {
     double pan_im = 0.0;
 };
 
+enum class SmithGridMode {
+    Impedance,
+    Admittance,
+    Both,
+};
+
+[[nodiscard]] constexpr bool smithGridShowsImpedance(SmithGridMode mode) noexcept
+{
+    return mode == SmithGridMode::Impedance || mode == SmithGridMode::Both;
+}
+
+[[nodiscard]] constexpr bool smithGridShowsAdmittance(SmithGridMode mode) noexcept
+{
+    return mode == SmithGridMode::Admittance || mode == SmithGridMode::Both;
+}
+
 [[nodiscard]] SmithCircle resistanceCircle(double r);
 [[nodiscard]] SmithCircle reactanceCircle(double x);
 [[nodiscard]] SmithCircle conductanceCircle(double g);
