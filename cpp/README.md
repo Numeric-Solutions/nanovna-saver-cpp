@@ -130,7 +130,7 @@ cmake --build cpp/build --config Release
 ctest --test-dir cpp/build --output-on-failure -C Release
 ```
 
-GitHub Actions runs the same Qt 6.12.1 Windows job on every pull request.
+GitHub Actions keeps the Qt 6.12.1 Windows job configured, but automatic runs are paused while iterating on Linux. Trigger **C++ CI** with `workflow_dispatch` to run it manually.
 
 ## Golden reference vectors
 
