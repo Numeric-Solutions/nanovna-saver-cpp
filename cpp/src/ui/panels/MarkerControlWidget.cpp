@@ -26,8 +26,10 @@
 #include <QCheckBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLayoutItem>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 
 namespace nanovna {
@@ -37,12 +39,14 @@ MarkerControlWidget::MarkerControlWidget(VnaController *controller, QWidget *par
     , controller_(controller)
 {
     auto *layout = new QVBoxLayout(this);
-    rows_ = new QVBoxLayout();
-    layout->addLayout(rows_);
+    rows_layout_ = new QVBoxLayout();
+    layout->addLayout(rows_layout_);
 
     auto *buttons = new QHBoxLayout();
     auto *add = new QPushButton(QStringLiteral("Add"), this);
     auto *remove = new QPushButton(QStringLiteral("Remove"), this);
+    add->setObjectName(QStringLiteral("markerAdd"));
+    remove->setObjectName(QStringLiteral("markerRemove"));
     buttons->addWidget(add);
     buttons->addWidget(remove);
     layout->addLayout(buttons);
@@ -51,12 +55,16 @@ MarkerControlWidget::MarkerControlWidget(VnaController *controller, QWidget *par
     auto *min_s11 = new QPushButton(QStringLiteral("Min S11"), this);
     auto *max_s21 = new QPushButton(QStringLiteral("Max S21"), this);
     auto *min_swr = new QPushButton(QStringLiteral("Min SWR"), this);
+    min_s11->setObjectName(QStringLiteral("markerMinS11"));
+    max_s21->setObjectName(QStringLiteral("markerMaxS21"));
+    min_swr->setObjectName(QStringLiteral("markerMinSwr"));
     peaks->addWidget(min_s11);
     peaks->addWidget(max_s21);
     peaks->addWidget(min_swr);
     layout->addLayout(peaks);
 
     delta_label_ = new QLabel(QStringLiteral("Δ = M2 − M1"), this);
+    delta_label_->setObjectName(QStringLiteral("markerDelta"));
     delta_label_->setWordWrap(true);
     layout->addWidget(delta_label_);
 
@@ -67,18 +75,14 @@ MarkerControlWidget::MarkerControlWidget(VnaController *controller, QWidget *par
         const auto &markers = controller_->markers().markers();
         const std::int64_t freq = markers.empty() ? 10000000 : markers.back().freq_hz;
         controller_->markers().addMarker(freq);
-        emit controller_->markersChanged();
-        rebuildRows();
-        refresh();
+        notifyMarkersChanged();
     });
     connect(remove, &QPushButton::clicked, this, [this]() {
         if (controller_ == nullptr || controller_->markers().markers().empty()) {
             return;
         }
         controller_->markers().removeMarker(controller_->markers().markers().back().id);
-        emit controller_->markersChanged();
-        rebuildRows();
-        refresh();
+        notifyMarkersChanged();
     });
     connect(min_s11, &QPushButton::clicked, this, [this]() { snap(0); });
     connect(max_s21, &QPushButton::clicked, this, [this]() { snap(1); });
@@ -86,20 +90,64 @@ MarkerControlWidget::MarkerControlWidget(VnaController *controller, QWidget *par
     if (controller_ != nullptr) {
         connect(controller_, &VnaController::liveDataChanged, this, &MarkerControlWidget::refresh);
         connect(controller_, &VnaController::markersChanged, this, [this]() {
-            rebuildRows();
+            syncRows();
             refresh();
         });
     }
-    rebuildRows();
+    syncRows();
     refresh();
+}
+
+bool MarkerControlWidget::rowsMatchModel() const
+{
+    if (controller_ == nullptr) {
+        return rows_.empty();
+    }
+    const auto &markers = controller_->markers().markers();
+    if (rows_.size() != markers.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < markers.size(); ++i) {
+        if (rows_[i].id != markers[i].id || rows_[i].enable == nullptr || rows_[i].frequency == nullptr
+            || rows_[i].readout == nullptr) {
+            return false;
+        }
+    }
+    return true;
+}
+
+MarkerControlWidget::MarkerRow *MarkerControlWidget::rowForId(int id)
+{
+    for (MarkerRow &row : rows_) {
+        if (row.id == id) {
+            return &row;
+        }
+    }
+    return nullptr;
+}
+
+void MarkerControlWidget::syncRows()
+{
+    if (updating_) {
+        return;
+    }
+    updating_ = true;
+    if (!rowsMatchModel()) {
+        rebuildRows();
+    } else {
+        updateRowsInPlace();
+    }
+    updating_ = false;
 }
 
 void MarkerControlWidget::rebuildRows()
 {
-    readout_labels_.clear();
-    while (QLayoutItem *item = rows_->takeAt(0)) {
-        if (item->widget() != nullptr) {
-            delete item->widget();
+    rows_.clear();
+    while (QLayoutItem *item = rows_layout_->takeAt(0)) {
+        if (QWidget *widget = item->widget()) {
+            widget->hide();
+            widget->setParent(nullptr);
+            widget->deleteLater();
         }
         delete item;
     }
@@ -107,32 +155,78 @@ void MarkerControlWidget::rebuildRows()
         return;
     }
     for (const ChartMarker &marker : controller_->markers().markers()) {
-        auto *row = new QWidget(this);
-        auto *row_layout = new QHBoxLayout(row);
+        MarkerRow row;
+        row.id = marker.id;
+        row.container = new QWidget(this);
+        auto *row_layout = new QHBoxLayout(row.container);
         row_layout->setContentsMargins(0, 0, 0, 0);
-        auto *enable = new QCheckBox(marker.name, row);
-        enable->setChecked(marker.visible);
-        auto *freq = new QLineEdit(formatFrequencyInputs(static_cast<double>(marker.freq_hz)), row);
-        auto *readout = new QLabel(row);
-        readout->setWordWrap(true);
-        row_layout->addWidget(enable);
-        row_layout->addWidget(freq);
-        rows_->addWidget(row);
-        rows_->addWidget(readout);
-        readout_labels_.push_back(readout);
+        row.enable = new QCheckBox(marker.name, row.container);
+        row.enable->setObjectName(QStringLiteral("markerEnable_%1").arg(marker.name));
+        row.enable->setChecked(marker.visible);
+        row.frequency =
+            new QLineEdit(formatFrequencyInputs(static_cast<double>(marker.freq_hz)), row.container);
+        row.frequency->setObjectName(QStringLiteral("markerFreq_%1").arg(marker.name));
+        row.readout = new QLabel(this);
+        row.readout->setObjectName(QStringLiteral("markerReadout_%1").arg(marker.name));
+        row.readout->setWordWrap(true);
+        row_layout->addWidget(row.enable);
+        row_layout->addWidget(row.frequency);
+        rows_layout_->addWidget(row.container);
+        rows_layout_->addWidget(row.readout);
         const int id = marker.id;
-        connect(enable, &QCheckBox::toggled, this, [this, id](bool visible) {
-            controller_->markers().setVisible(id, visible);
-            emit controller_->markersChanged();
-        });
-        connect(freq, &QLineEdit::editingFinished, this, [this, id, freq]() {
-            const std::int64_t value = parseFrequency(freq->text());
-            if (value > 0) {
-                controller_->markers().setFrequency(id, value);
-                emit controller_->markersChanged();
-                refresh();
-            }
-        });
+        connect(row.enable, &QCheckBox::toggled, this,
+                [this, id](bool visible) { applyVisible(id, visible); });
+        connect(row.frequency, &QLineEdit::editingFinished, this, [this, id]() { applyFrequency(id); });
+        rows_.push_back(row);
+    }
+}
+
+void MarkerControlWidget::updateRowsInPlace()
+{
+    if (controller_ == nullptr) {
+        return;
+    }
+    const auto &markers = controller_->markers().markers();
+    for (std::size_t i = 0; i < markers.size() && i < rows_.size(); ++i) {
+        const ChartMarker &marker = markers[i];
+        MarkerRow &row = rows_[i];
+        if (row.enable != nullptr) {
+            const QSignalBlocker blocker(row.enable);
+            row.enable->setChecked(marker.visible);
+            row.enable->setText(marker.name);
+        }
+        if (row.frequency != nullptr) {
+            const QSignalBlocker blocker(row.frequency);
+            row.frequency->setText(formatFrequencyInputs(static_cast<double>(marker.freq_hz)));
+        }
+    }
+}
+
+void MarkerControlWidget::applyVisible(int id, bool visible)
+{
+    if (controller_ == nullptr || updating_) {
+        return;
+    }
+    controller_->markers().setVisible(id, visible);
+    notifyMarkersChanged();
+}
+
+void MarkerControlWidget::applyFrequency(int id)
+{
+    if (controller_ == nullptr || updating_) {
+        return;
+    }
+    MarkerRow *row = rowForId(id);
+    if (row == nullptr || row->frequency == nullptr) {
+        return;
+    }
+    const std::int64_t value = parseFrequency(row->frequency->text());
+    if (value > 0) {
+        controller_->markers().setFrequency(id, value);
+        notifyMarkersChanged();
+    } else if (const auto marker = controller_->markers().marker(id)) {
+        const QSignalBlocker blocker(row->frequency);
+        row->frequency->setText(formatFrequencyInputs(static_cast<double>(marker->freq_hz)));
     }
 }
 
@@ -152,9 +246,15 @@ void MarkerControlWidget::snap(int kind)
         return;
     }
     controller_->markers().setFrequency(controller_->markers().markers().front().id, *freq);
+    notifyMarkersChanged();
+}
+
+void MarkerControlWidget::notifyMarkersChanged()
+{
+    if (controller_ == nullptr) {
+        return;
+    }
     emit controller_->markersChanged();
-    rebuildRows();
-    refresh();
 }
 
 void MarkerControlWidget::refresh()
@@ -165,8 +265,8 @@ void MarkerControlWidget::refresh()
     const auto &s11 = controller_->liveS11();
     const auto &s21 = controller_->liveS21();
     const auto &markers_now = controller_->markers().markers();
-    for (std::size_t i = 0; i < markers_now.size() && i < readout_labels_.size(); ++i) {
-        QLabel *label = readout_labels_[i];
+    for (std::size_t i = 0; i < markers_now.size() && i < rows_.size(); ++i) {
+        QLabel *label = rows_[i].readout;
         if (label == nullptr) {
             continue;
         }
@@ -179,9 +279,15 @@ void MarkerControlWidget::refresh()
     }
     const auto &markers = controller_->markers().markers();
     if (markers.size() >= 2) {
-        const MarkerDelta d11 = MarkerModel::delta(s11, markers[0].freq_hz, markers[1].freq_hz);
-        const MarkerDelta d21 = MarkerModel::delta(s21, markers[0].freq_hz, markers[1].freq_hz);
-        delta_label_->setText(formatMarkerDelta(d11, d21));
+        const bool first_visible = markers[0].visible;
+        const bool second_visible = markers[1].visible;
+        if (!first_visible || !second_visible) {
+            delta_label_->setText(QStringLiteral("Δ needs M1 and M2 enabled"));
+        } else {
+            const MarkerDelta d11 = MarkerModel::delta(s11, markers[0].freq_hz, markers[1].freq_hz);
+            const MarkerDelta d21 = MarkerModel::delta(s21, markers[0].freq_hz, markers[1].freq_hz);
+            delta_label_->setText(formatMarkerDelta(d11, d21));
+        }
     } else {
         delta_label_->setText(QStringLiteral("Δ needs M1 and M2"));
     }
