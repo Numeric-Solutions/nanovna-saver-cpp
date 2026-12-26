@@ -92,6 +92,8 @@ jobs:
           arch: win64_msvc2022_64
           modules: "qtserialport qtcanvaspainter qtshadertools"
           cache: true
+          # aqtinstall 3.3.0 cannot read the Qt 6.11+ Windows repo layout.
+          aqtsource: "git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4"
 
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
