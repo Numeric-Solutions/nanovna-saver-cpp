@@ -45,6 +45,7 @@ private slots:
     void analysisReportsProduceText();
     void sweepSettingsRoundTrip();
     void recentFilesRoundTrip();
+    void corruptSweepSettingsFallBackToDefaults();
 };
 
 void TestUiModels::startStopCenterSpanSync()
@@ -174,6 +175,32 @@ void TestUiModels::sweepSettingsRoundTrip()
     QCOMPARE(loaded.mode, sweep.mode);
     QCOMPARE(loaded.avg_count, sweep.avg_count);
     QCOMPARE(loaded.trunc_count, sweep.trunc_count);
+}
+
+void TestUiModels::corruptSweepSettingsFallBackToDefaults()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("corrupt.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("sweep/start_hz"), QStringLiteral("nope"));
+    settings.setValue(QStringLiteral("sweep/stop_hz"), 1);
+    settings.setValue(QStringLiteral("sweep/segments"), 0);
+    settings.setValue(QStringLiteral("sweep/points"), 3);
+    settings.setValue(QStringLiteral("sweep/avgCount"), 0);
+    const nanovna::PersistedSweepSettings loaded = nanovna::loadSweepSettings(settings);
+    const nanovna::PersistedSweepSettings defaults;
+    QCOMPARE(loaded.start_hz, defaults.start_hz);
+    QCOMPARE(loaded.stop_hz, defaults.stop_hz);
+    QCOMPARE(loaded.segments, defaults.segments);
+    QCOMPARE(loaded.points, defaults.points);
+    QCOMPARE(loaded.avg_count, defaults.avg_count);
+
+    QSettings inverted(dir.filePath(QStringLiteral("inverted.ini")), QSettings::IniFormat);
+    inverted.setValue(QStringLiteral("sweep/start_hz"), 30000000);
+    inverted.setValue(QStringLiteral("sweep/stop_hz"), 1000000);
+    const nanovna::PersistedSweepSettings inverted_loaded = nanovna::loadSweepSettings(inverted);
+    QCOMPARE(inverted_loaded.start_hz, defaults.start_hz);
+    QCOMPARE(inverted_loaded.stop_hz, defaults.stop_hz);
 }
 
 void TestUiModels::recentFilesRoundTrip()

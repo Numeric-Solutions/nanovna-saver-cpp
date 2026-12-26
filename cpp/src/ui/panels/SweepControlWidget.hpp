@@ -45,6 +45,7 @@ public:
     void refresh();
     [[nodiscard]] SweepRange currentRange() const;
     void startSweep();
+    void startSingleSweep();
     void stopSweep();
     void toggleFreezePause();
     void applyPersisted(const PersistedSweepSettings &settings);

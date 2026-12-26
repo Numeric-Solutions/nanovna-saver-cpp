@@ -46,10 +46,15 @@ private slots:
     void itxOnePort();
     void itxTwoPort();
     void itxEmptySweepDoesNotTruncate();
+    void itxInfNanFormatting();
+    void itxUniformAndUnevenScaling();
+    void csvShortestRoundTrip();
     void h5xpSupportFlag();
     void h5xpOnePort();
     void h5xpTwoPort();
     void h5xpEmptySweepDoesNotTruncate();
+    void h5xpUniformAndUnevenScaling();
+    void h5xpOverwritePreservesExistingOnFailure();
 };
 
 namespace {
@@ -102,9 +107,7 @@ void TestExport::csvOnePort()
     QVERIFY(text.startsWith(QStringLiteral(
         "Frequency_Hz,S11_Re,S11_Im,S11_dB,S11_Phase_deg,S11_VSWR,S11_R_Ohm,S11_X_Ohm\n")));
     QVERIFY(!text.contains(QStringLiteral("S21_Re")));
-    QVERIFY(text.contains(QStringLiteral("1000000,")));
-    QVERIFY(text.contains(QLatin1Char('.')));
-    QVERIFY(!text.contains(QStringLiteral("0,2")));
+    QVERIFY(text.contains(QStringLiteral("1000000,0.2,-0.1")));
     const QStringList lines = text.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     QCOMPARE(lines.size(), 4);
 }
@@ -176,6 +179,42 @@ void TestExport::itxTwoPort()
     QVERIFY(text.contains(QStringLiteral("WAVES/D S21_dB")));
     QVERIFY(text.contains(QStringLiteral("WAVES/D S21_Phase_deg")));
     QVERIFY(text.contains(QStringLiteral("WAVES/C/D S21")));
+}
+
+void TestExport::itxInfNanFormatting()
+{
+    nanovna::SweepExportData sweep;
+    sweep.s11 = {{1000000, std::numeric_limits<double>::quiet_NaN(),
+                  std::numeric_limits<double>::infinity()},
+                 {2000000, -std::numeric_limits<double>::infinity(), 0.0}};
+    const QString text = nanovna::igorItxExportText(sweep);
+    QVERIFY(text.contains(QStringLiteral("NaN")));
+    QVERIFY(text.contains(QStringLiteral("INF")));
+    QVERIFY(text.contains(QStringLiteral("-INF")));
+    QVERIFY(!text.contains(QStringLiteral("Infinity")));
+    QVERIFY(text.endsWith(QStringLiteral("\n\n")));
+}
+
+void TestExport::itxUniformAndUnevenScaling()
+{
+    const QString uniform = nanovna::igorItxExportText(onePortSweep());
+    QVERIFY(uniform.contains(QStringLiteral("X SetScale/P x ")));
+    QVERIFY(uniform.contains(QStringLiteral(",\"Hz\", Freq_Hz")));
+
+    nanovna::SweepExportData uneven = onePortSweep();
+    uneven.s11[2].freq_hz = 4500000;
+    const QString text = nanovna::igorItxExportText(uneven);
+    QVERIFY(text.contains(QStringLiteral("X SetScale d 0,0,\"Hz\", Freq_Hz")));
+    QVERIFY(!text.contains(QStringLiteral("X SetScale/P x")));
+}
+
+void TestExport::csvShortestRoundTrip()
+{
+    nanovna::SweepExportData sweep;
+    sweep.s11 = {{1000000, 0.1, 0.2}};
+    const QString text = nanovna::csvExportText(sweep);
+    QVERIFY(text.contains(QStringLiteral("0.1")));
+    QVERIFY(!text.contains(QStringLiteral("0.10000000000000001")));
 }
 
 void TestExport::itxEmptySweepDoesNotTruncate()
@@ -279,9 +318,10 @@ void TestExport::h5xpOnePort()
     QString error;
     QVERIFY2(nanovna::exportIgorH5xp(path, onePortSweep(), &error), qPrintable(error));
 
-    const hid_t file = H5Fopen(QFile::encodeName(path).constData(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    const hid_t file = H5Fopen(path.toUtf8().constData(), H5F_ACC_RDONLY, H5P_DEFAULT);
     QVERIFY(file >= 0);
-    const hid_t root = H5Gopen2(file, "root", H5P_DEFAULT);
+    QVERIFY(H5Lexists(file, "root", H5P_DEFAULT) <= 0);
+    const hid_t root = H5Gopen2(file, "Packed Data", H5P_DEFAULT);
     QVERIFY(root >= 0);
 
     const hid_t freq = H5Dopen2(root, "Freq_Hz", H5P_DEFAULT);
@@ -320,9 +360,9 @@ void TestExport::h5xpTwoPort()
     const QString path = dir.filePath(QStringLiteral("two.h5xp"));
     QString error;
     QVERIFY2(nanovna::exportIgorH5xp(path, twoPortSweep(), &error), qPrintable(error));
-    const hid_t file = H5Fopen(QFile::encodeName(path).constData(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    const hid_t file = H5Fopen(path.toUtf8().constData(), H5F_ACC_RDONLY, H5P_DEFAULT);
     QVERIFY(file >= 0);
-    const hid_t root = H5Gopen2(file, "root", H5P_DEFAULT);
+    const hid_t root = H5Gopen2(file, "Packed Data", H5P_DEFAULT);
     QVERIFY(root >= 0);
     QVERIFY(H5Lexists(root, "S21", H5P_DEFAULT) > 0);
     QVERIFY(H5Lexists(root, "S21_dB", H5P_DEFAULT) > 0);
@@ -334,6 +374,83 @@ void TestExport::h5xpTwoPort()
     H5Dclose(s21);
     H5Gclose(root);
     H5Fclose(file);
+#endif
+}
+
+#ifdef NANOVNA_ENABLE_IGOR_H5XP
+std::vector<double> readScalingAttr(hid_t object)
+{
+    const hid_t attr = H5Aopen(object, "IGORWaveScaling", H5P_DEFAULT);
+    if (attr < 0) {
+        return {};
+    }
+    std::vector<double> values(4, 0.0);
+    H5Aread(attr, H5T_NATIVE_DOUBLE, values.data());
+    H5Aclose(attr);
+    return values;
+}
+#endif
+
+void TestExport::h5xpUniformAndUnevenScaling()
+{
+#ifndef NANOVNA_ENABLE_IGOR_H5XP
+    QSKIP("HDF5 .h5xp export is disabled");
+#else
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QString error;
+    const QString uniform_path = dir.filePath(QStringLiteral("uniform.h5xp"));
+    QVERIFY2(nanovna::exportIgorH5xp(uniform_path, onePortSweep(), &error), qPrintable(error));
+    hid_t file = H5Fopen(uniform_path.toUtf8().constData(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    QVERIFY(file >= 0);
+    hid_t packed = H5Gopen2(file, "Packed Data", H5P_DEFAULT);
+    QVERIFY(packed >= 0);
+    hid_t freq = H5Dopen2(packed, "Freq_Hz", H5P_DEFAULT);
+    QVERIFY(freq >= 0);
+    const std::vector<double> scaling = readScalingAttr(freq);
+    QCOMPARE(static_cast<int>(scaling.size()), 4);
+    QCOMPARE(scaling[2], 1000000.0);
+    QCOMPARE(scaling[3], 1000000.0);
+    H5Dclose(freq);
+    H5Gclose(packed);
+    H5Fclose(file);
+
+    nanovna::SweepExportData uneven = onePortSweep();
+    uneven.s11[2].freq_hz = 4500000;
+    const QString uneven_path = dir.filePath(QStringLiteral("uneven.h5xp"));
+    QVERIFY2(nanovna::exportIgorH5xp(uneven_path, uneven, &error), qPrintable(error));
+    file = H5Fopen(uneven_path.toUtf8().constData(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    QVERIFY(file >= 0);
+    packed = H5Gopen2(file, "Packed Data", H5P_DEFAULT);
+    QVERIFY(packed >= 0);
+    freq = H5Dopen2(packed, "Freq_Hz", H5P_DEFAULT);
+    QVERIFY(freq >= 0);
+    QVERIFY(H5Aexists(freq, "IGORWaveScaling") <= 0);
+    H5Dclose(freq);
+    H5Gclose(packed);
+    H5Fclose(file);
+#endif
+}
+
+void TestExport::h5xpOverwritePreservesExistingOnFailure()
+{
+#ifndef NANOVNA_ENABLE_IGOR_H5XP
+    QSKIP("HDF5 .h5xp export is disabled");
+#else
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("keep.h5xp"));
+    QString error;
+    QVERIFY2(nanovna::exportIgorH5xp(path, onePortSweep(), &error), qPrintable(error));
+    QFile original_file(path);
+    QVERIFY(original_file.open(QIODevice::ReadOnly));
+    const QByteArray original = original_file.readAll();
+    original_file.close();
+    QVERIFY(!original.isEmpty());
+    QVERIFY(!nanovna::exportIgorH5xp(path, {}, &error));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), original);
 #endif
 }
 

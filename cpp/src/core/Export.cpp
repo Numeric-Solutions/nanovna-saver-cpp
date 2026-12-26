@@ -29,7 +29,9 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <cstdint>
+#include <filesystem>
 #include <limits>
 #include <numbers>
 #include <stdexcept>
@@ -45,6 +47,7 @@ namespace nanovna {
 namespace {
 
 constexpr double kRadToDeg = 180.0 / std::numbers::pi;
+constexpr std::int64_t kUniformStepToleranceHz = 1;
 
 void setError(QString *error, const QString &message)
 {
@@ -85,6 +88,16 @@ QString formatInt64(std::int64_t value)
     return QString::fromLatin1(buf, static_cast<int>(result.ptr - buf));
 }
 
+QString formatShortest(double value)
+{
+    char buf[64];
+    const auto result = std::to_chars(buf, buf + sizeof(buf), value);
+    if (result.ec != std::errc{}) {
+        throw std::runtime_error("failed to format floating-point value");
+    }
+    return QString::fromLatin1(buf, static_cast<int>(result.ptr - buf));
+}
+
 bool writeTextAtomically(const QString &path, const QString &text, QString *error)
 {
     QSaveFile file(path);
@@ -121,6 +134,26 @@ QString defaultNote(const SweepExportData &sweep)
     return note;
 }
 
+QString escapeItxNote(const QString &note)
+{
+    QString escaped;
+    escaped.reserve(note.size());
+    for (const QChar ch : note) {
+        if (ch == QLatin1Char('\\')) {
+            escaped += QStringLiteral("\\\\");
+        } else if (ch == QLatin1Char('"')) {
+            escaped += QStringLiteral("\\\"");
+        } else if (ch == QLatin1Char('\n')) {
+            escaped += QStringLiteral("\\n");
+        } else if (ch == QLatin1Char('\r')) {
+            escaped += QStringLiteral("\\r");
+        } else {
+            escaped += ch;
+        }
+    }
+    return escaped;
+}
+
 struct DerivedPoint {
     double db = 0.0;
     double phase_deg = 0.0;
@@ -139,6 +172,39 @@ DerivedPoint deriveS11(const Datapoint &dp)
     out.r_ohm = z.real();
     out.x_ohm = z.imag();
     return out;
+}
+
+struct UniformXScale {
+    bool uniform = false;
+    double start_hz = 0.0;
+    double delta_hz = 1.0;
+};
+
+UniformXScale detectUniformXScale(const SweepExportData &sweep)
+{
+    UniformXScale scale;
+    if (sweep.s11.empty()) {
+        return scale;
+    }
+    scale.start_hz = static_cast<double>(sweep.s11.front().freq_hz);
+    if (sweep.s11.size() < 2) {
+        scale.uniform = true;
+        scale.delta_hz = 1.0;
+        return scale;
+    }
+    const std::int64_t delta = sweep.s11[1].freq_hz - sweep.s11[0].freq_hz;
+    for (std::size_t i = 1; i < sweep.s11.size(); ++i) {
+        const std::int64_t step = sweep.s11[i].freq_hz - sweep.s11[i - 1].freq_hz;
+        const std::int64_t expected =
+            sweep.s11.front().freq_hz + delta * static_cast<std::int64_t>(i);
+        if (std::llabs(step - delta) > kUniformStepToleranceHz
+            || std::llabs(sweep.s11[i].freq_hz - expected) > kUniformStepToleranceHz) {
+            return scale;
+        }
+    }
+    scale.uniform = true;
+    scale.delta_hz = static_cast<double>(delta);
+    return scale;
 }
 
 void appendCsvRow(QString &out, const Datapoint &s11, const Datapoint *s21)
@@ -172,6 +238,17 @@ void appendCsvRow(QString &out, const Datapoint &s11, const Datapoint *s21)
     out += QLatin1Char('\n');
 }
 
+QString formatItxNumber(double value)
+{
+    if (std::isnan(value)) {
+        return QStringLiteral("NaN");
+    }
+    if (std::isinf(value)) {
+        return value < 0.0 ? QStringLiteral("-INF") : QStringLiteral("INF");
+    }
+    return formatShortest(value);
+}
+
 void appendItxWave(QString &out, const QString &name, const std::vector<double> &values)
 {
     out += QStringLiteral("WAVES/D ");
@@ -180,7 +257,7 @@ void appendItxWave(QString &out, const QString &name, const std::vector<double> 
     out += QStringLiteral("BEGIN\n");
     for (const double value : values) {
         out += QLatin1Char('\t');
-        out += formatExportNumber(value);
+        out += formatItxNumber(value);
         out += QLatin1Char('\n');
     }
     out += QStringLiteral("END\n");
@@ -194,9 +271,9 @@ void appendItxComplexWave(QString &out, const QString &name, const std::vector<D
     out += QStringLiteral("BEGIN\n");
     for (const Datapoint &dp : values) {
         out += QLatin1Char('\t');
-        out += formatExportNumber(dp.re);
+        out += formatItxNumber(dp.re);
         out += QLatin1Char('\t');
-        out += formatExportNumber(dp.im);
+        out += formatItxNumber(dp.im);
         out += QLatin1Char('\n');
     }
     out += QStringLiteral("END\n");
@@ -211,28 +288,15 @@ void appendItxScale(QString &out, const QString &name, const QString &units)
     out += QLatin1Char('\n');
 }
 
-void appendItxXScale(QString &out, const QString &name, const SweepExportData &sweep)
+void appendItxXScale(QString &out, const QString &name, const UniformXScale &scale)
 {
-    const double start = sweep.s11.empty() ? 0.0 : static_cast<double>(sweep.s11.front().freq_hz);
-    double delta = 1.0;
-    if (sweep.s11.size() >= 2) {
-        delta = static_cast<double>(sweep.s11[1].freq_hz - sweep.s11[0].freq_hz);
-        for (std::size_t i = 2; i < sweep.s11.size(); ++i) {
-            const double step = static_cast<double>(sweep.s11[i].freq_hz - sweep.s11[i - 1].freq_hz);
-            if (step != delta) {
-                delta = 1.0;
-                break;
-            }
-        }
+    if (!scale.uniform) {
+        return;
     }
     out += QStringLiteral("X SetScale/P x ");
-    out += formatExportNumber(delta == 1.0 && sweep.s11.size() >= 2
-                                  && static_cast<double>(sweep.s11[1].freq_hz - sweep.s11[0].freq_hz)
-                                      != 1.0
-                              ? 0.0
-                              : start);
+    out += formatItxNumber(scale.start_hz);
     out += QLatin1Char(',');
-    out += formatExportNumber(delta);
+    out += formatItxNumber(scale.delta_hz);
     out += QStringLiteral(",\"Hz\", ");
     out += name;
     out += QLatin1Char('\n');
@@ -273,6 +337,11 @@ public:
 
     [[nodiscard]] hid_t get() const noexcept { return id_; }
     [[nodiscard]] bool valid() const noexcept { return id_ >= 0; }
+    void release() noexcept
+    {
+        id_ = -1;
+        closer_ = nullptr;
+    }
 
 private:
     void close()
@@ -295,9 +364,14 @@ void requireH5(bool ok, const char *what)
     }
 }
 
+QByteArray hdf5Utf8Path(const QString &path)
+{
+    return path.toUtf8();
+}
+
 H5Handle makeFile(const QString &path)
 {
-    const QByteArray utf8 = QFile::encodeName(path);
+    const QByteArray utf8 = hdf5Utf8Path(path);
     const hid_t id = H5Fcreate(utf8.constData(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
     requireH5(id >= 0, "failed to create HDF5 file");
     return H5Handle(id, H5Fclose);
@@ -337,7 +411,7 @@ void writeFixedStringAttr(hid_t object, const char *name, const QString &text)
     H5Handle type(H5Tcopy(H5T_C_S1), H5Tclose);
     requireH5(type.valid(), "failed to copy string type");
     requireH5(H5Tset_size(type.get(), length) >= 0, "failed to set string size");
-    requireH5(H5Tset_strpad(type.get(), H5T_STR_NULLTERM) >= 0, "failed to set string padding");
+    requireH5(H5Tset_strpad(type.get(), H5T_STR_NULLPAD) >= 0, "failed to set string padding");
     requireH5(H5Tset_cset(type.get(), H5T_CSET_UTF8) >= 0, "failed to set UTF-8 charset");
     H5Handle space(H5Screate(H5S_SCALAR), H5Sclose);
     requireH5(space.valid(), "failed to create note dataspace");
@@ -345,7 +419,9 @@ void writeFixedStringAttr(hid_t object, const char *name, const QString &text)
     requireH5(attr.valid(), "failed to create note attribute");
     std::vector<char> buffer(length, '\0');
     const auto copy_n = static_cast<std::size_t>(utf8.size());
-    std::copy_n(utf8.constData(), copy_n, buffer.data());
+    if (copy_n > 0) {
+        std::copy_n(utf8.constData(), copy_n, buffer.data());
+    }
     requireH5(H5Awrite(attr.get(), type.get(), buffer.data()) >= 0, "failed to write note attribute");
 }
 
@@ -382,7 +458,7 @@ void writeScalingAttr(hid_t object, double start_hz, double delta_hz)
 
 void writeWaveDataset(hid_t group, const char *name, const std::vector<double> &values,
                       std::int32_t wave_type, bool complex_wave, const QString &data_units,
-                      const QString &note, double start_hz, double delta_hz)
+                      const QString &note, const UniformXScale &scale)
 {
     const hsize_t dims[1] = {static_cast<hsize_t>(values.size())};
     H5Handle space(H5Screate_simple(1, dims, nullptr), H5Sclose);
@@ -398,47 +474,45 @@ void writeWaveDataset(hid_t group, const char *name, const std::vector<double> &
     if (complex_wave) {
         writeInt32Attr(dataset.get(), "IGORComplexWave", 1);
     }
-    writeUnitsAttr(dataset.get(), data_units, QStringLiteral("Hz"));
+    writeUnitsAttr(dataset.get(), data_units, scale.uniform ? QStringLiteral("Hz") : QString{});
     writeFixedStringAttr(dataset.get(), "IGORWaveNote", note);
-    writeScalingAttr(dataset.get(), start_hz, delta_hz);
+    if (scale.uniform) {
+        writeScalingAttr(dataset.get(), scale.start_hz, scale.delta_hz);
+    }
 }
 
-double uniformDeltaHz(const SweepExportData &sweep)
+std::filesystem::path nativePath(const QString &path)
 {
-    if (sweep.s11.size() < 2) {
-        return 1.0;
-    }
-    const double delta = static_cast<double>(sweep.s11[1].freq_hz - sweep.s11[0].freq_hz);
-    for (std::size_t i = 2; i < sweep.s11.size(); ++i) {
-        if (static_cast<double>(sweep.s11[i].freq_hz - sweep.s11[i - 1].freq_hz) != delta) {
-            return 1.0;
-        }
-    }
-    return delta;
+#ifdef Q_OS_WIN
+    return std::filesystem::path(path.toStdWString());
+#else
+    const QByteArray encoded = QFile::encodeName(path);
+    return std::filesystem::path(encoded.constData());
+#endif
 }
 
 bool replaceFileAtomically(const QString &temp_path, const QString &dest_path, QString *error)
 {
-    const QString backup_path = dest_path + QStringLiteral(".nanovna-bak");
-    const bool had_dest = QFileInfo::exists(dest_path);
-    if (had_dest) {
-        QFile::remove(backup_path);
-        if (!QFile::rename(dest_path, backup_path)) {
-            setError(error, QStringLiteral("Failed to preserve existing %1").arg(dest_path));
-            QFile::remove(temp_path);
-            return false;
-        }
-    }
-    if (!QFile::rename(temp_path, dest_path)) {
-        if (had_dest) {
-            QFile::rename(backup_path, dest_path);
-        }
+    std::error_code ec;
+    std::filesystem::rename(nativePath(temp_path), nativePath(dest_path), ec);
+    if (ec) {
         QFile::remove(temp_path);
         setError(error, QStringLiteral("Failed to replace %1").arg(dest_path));
         return false;
     }
-    if (had_dest) {
-        QFile::remove(backup_path);
+    return true;
+}
+
+bool flushAndCloseH5File(hid_t file_id, QString *error)
+{
+    if (H5Fflush(file_id, H5F_SCOPE_GLOBAL) < 0) {
+        H5Fclose(file_id);
+        setError(error, QStringLiteral("Failed to flush HDF5 export"));
+        return false;
+    }
+    if (H5Fclose(file_id) < 0) {
+        setError(error, QStringLiteral("Failed to close HDF5 export"));
+        return false;
     }
     return true;
 }
@@ -464,14 +538,7 @@ QString formatExportNumber(double value)
     if (std::isinf(value)) {
         return value < 0.0 ? QStringLiteral("-Infinity") : QStringLiteral("Infinity");
     }
-    char buf[64];
-    const auto result =
-        std::to_chars(buf, buf + sizeof(buf), value, std::chars_format::general,
-                      std::numeric_limits<double>::max_digits10);
-    if (result.ec != std::errc{}) {
-        throw std::runtime_error("failed to format floating-point value");
-    }
-    return QString::fromLatin1(buf, static_cast<int>(result.ptr - buf));
+    return formatShortest(value);
 }
 
 QString csvExportText(const SweepExportData &sweep)
@@ -515,6 +582,7 @@ QString igorItxExportText(const SweepExportData &sweep)
         s11_x.push_back(derived.x_ohm);
     }
 
+    const UniformXScale scale = detectUniformXScale(sweep);
     QString out = QStringLiteral("IGOR\n");
     appendItxWave(out, QStringLiteral("Freq_Hz"), freq);
     appendItxWave(out, QStringLiteral("S11_dB"), s11_db);
@@ -539,29 +607,29 @@ QString igorItxExportText(const SweepExportData &sweep)
     }
 
     appendItxScale(out, QStringLiteral("Freq_Hz"), QStringLiteral("Hz"));
-    appendItxXScale(out, QStringLiteral("Freq_Hz"), sweep);
+    appendItxXScale(out, QStringLiteral("Freq_Hz"), scale);
     appendItxScale(out, QStringLiteral("S11_dB"), QStringLiteral("dB"));
-    appendItxXScale(out, QStringLiteral("S11_dB"), sweep);
+    appendItxXScale(out, QStringLiteral("S11_dB"), scale);
     appendItxScale(out, QStringLiteral("S11_Phase_deg"), QStringLiteral("deg"));
-    appendItxXScale(out, QStringLiteral("S11_Phase_deg"), sweep);
+    appendItxXScale(out, QStringLiteral("S11_Phase_deg"), scale);
     appendItxScale(out, QStringLiteral("S11_VSWR"), QStringLiteral(""));
-    appendItxXScale(out, QStringLiteral("S11_VSWR"), sweep);
+    appendItxXScale(out, QStringLiteral("S11_VSWR"), scale);
     appendItxScale(out, QStringLiteral("S11_R"), QStringLiteral("Ohm"));
-    appendItxXScale(out, QStringLiteral("S11_R"), sweep);
+    appendItxXScale(out, QStringLiteral("S11_R"), scale);
     appendItxScale(out, QStringLiteral("S11_X"), QStringLiteral("Ohm"));
-    appendItxXScale(out, QStringLiteral("S11_X"), sweep);
+    appendItxXScale(out, QStringLiteral("S11_X"), scale);
     appendItxScale(out, QStringLiteral("S11"), QStringLiteral(""));
-    appendItxXScale(out, QStringLiteral("S11"), sweep);
+    appendItxXScale(out, QStringLiteral("S11"), scale);
     if (hasS21(sweep)) {
         appendItxScale(out, QStringLiteral("S21_dB"), QStringLiteral("dB"));
-        appendItxXScale(out, QStringLiteral("S21_dB"), sweep);
+        appendItxXScale(out, QStringLiteral("S21_dB"), scale);
         appendItxScale(out, QStringLiteral("S21_Phase_deg"), QStringLiteral("deg"));
-        appendItxXScale(out, QStringLiteral("S21_Phase_deg"), sweep);
+        appendItxXScale(out, QStringLiteral("S21_Phase_deg"), scale);
         appendItxScale(out, QStringLiteral("S21"), QStringLiteral(""));
-        appendItxXScale(out, QStringLiteral("S21"), sweep);
+        appendItxXScale(out, QStringLiteral("S21"), scale);
     }
 
-    const QString note = defaultNote(sweep);
+    const QString note = escapeItxNote(defaultNote(sweep));
     const QStringList names = hasS21(sweep)
         ? QStringList{QStringLiteral("Freq_Hz"), QStringLiteral("S11_dB"),
                       QStringLiteral("S11_Phase_deg"), QStringLiteral("S11_VSWR"),
@@ -575,9 +643,10 @@ QString igorItxExportText(const SweepExportData &sweep)
         out += QStringLiteral("X Note ");
         out += name;
         out += QStringLiteral(", \"");
-        out += QString(note).replace(QLatin1Char('"'), QLatin1Char('\''));
+        out += note;
         out += QStringLiteral("\"\n");
     }
+    out += QLatin1Char('\n');
     return out;
 }
 
@@ -610,6 +679,7 @@ bool exportIgorH5xp(const QString &path, const SweepExportData &sweep, QString *
     return false;
 #else
     QString temp_path;
+    hid_t file_id = -1;
     try {
         validateSweep(sweep);
         const QFileInfo info(path);
@@ -621,9 +691,7 @@ bool exportIgorH5xp(const QString &path, const SweepExportData &sweep, QString *
         QFile::remove(temp_path);
 
         const QString note = defaultNote(sweep);
-        const double start_hz =
-            sweep.s11.empty() ? 0.0 : static_cast<double>(sweep.s11.front().freq_hz);
-        const double delta_hz = uniformDeltaHz(sweep);
+        const UniformXScale scale = detectUniformXScale(sweep);
 
         std::vector<double> freq;
         std::vector<double> s11_db;
@@ -648,22 +716,21 @@ bool exportIgorH5xp(const QString &path, const SweepExportData &sweep, QString *
 
         {
             H5Handle file = makeFile(temp_path);
+            file_id = file.get();
             writeDoubleAttr(file.get(), "IGORRequiredVersion", 9.00);
-            H5Handle root = makeGroup(file.get(), "root");
-            writeWaveDataset(root.get(), "Freq_Hz", freq, 0x04, false, QStringLiteral("Hz"), note,
-                             start_hz, delta_hz);
-            writeWaveDataset(root.get(), "S11_dB", s11_db, 0x04, false, QStringLiteral("dB"), note,
-                             start_hz, delta_hz);
-            writeWaveDataset(root.get(), "S11_Phase_deg", s11_phase, 0x04, false,
-                             QStringLiteral("deg"), note, start_hz, delta_hz);
-            writeWaveDataset(root.get(), "S11_VSWR", s11_vswr, 0x04, false, QString{}, note, start_hz,
-                             delta_hz);
-            writeWaveDataset(root.get(), "S11_R", s11_r, 0x04, false, QStringLiteral("Ohm"), note,
-                             start_hz, delta_hz);
-            writeWaveDataset(root.get(), "S11_X", s11_x, 0x04, false, QStringLiteral("Ohm"), note,
-                             start_hz, delta_hz);
-            writeWaveDataset(root.get(), "S11", s11_complex, 0x05, true, QString{}, note, start_hz,
-                             delta_hz);
+            H5Handle packed = makeGroup(file.get(), "Packed Data");
+            writeWaveDataset(packed.get(), "Freq_Hz", freq, 0x04, false, QStringLiteral("Hz"), note,
+                             scale);
+            writeWaveDataset(packed.get(), "S11_dB", s11_db, 0x04, false, QStringLiteral("dB"), note,
+                             scale);
+            writeWaveDataset(packed.get(), "S11_Phase_deg", s11_phase, 0x04, false,
+                             QStringLiteral("deg"), note, scale);
+            writeWaveDataset(packed.get(), "S11_VSWR", s11_vswr, 0x04, false, QString{}, note, scale);
+            writeWaveDataset(packed.get(), "S11_R", s11_r, 0x04, false, QStringLiteral("Ohm"), note,
+                             scale);
+            writeWaveDataset(packed.get(), "S11_X", s11_x, 0x04, false, QStringLiteral("Ohm"), note,
+                             scale);
+            writeWaveDataset(packed.get(), "S11", s11_complex, 0x05, true, QString{}, note, scale);
             if (hasS21(sweep)) {
                 std::vector<double> s21_db;
                 std::vector<double> s21_phase;
@@ -675,17 +742,25 @@ bool exportIgorH5xp(const QString &path, const SweepExportData &sweep, QString *
                     s21_complex.push_back(dp.re);
                     s21_complex.push_back(dp.im);
                 }
-                writeWaveDataset(root.get(), "S21_dB", s21_db, 0x04, false, QStringLiteral("dB"),
-                                 note, start_hz, delta_hz);
-                writeWaveDataset(root.get(), "S21_Phase_deg", s21_phase, 0x04, false,
-                                 QStringLiteral("deg"), note, start_hz, delta_hz);
-                writeWaveDataset(root.get(), "S21", s21_complex, 0x05, true, QString{}, note,
-                                 start_hz, delta_hz);
+                writeWaveDataset(packed.get(), "S21_dB", s21_db, 0x04, false, QStringLiteral("dB"),
+                                 note, scale);
+                writeWaveDataset(packed.get(), "S21_Phase_deg", s21_phase, 0x04, false,
+                                 QStringLiteral("deg"), note, scale);
+                writeWaveDataset(packed.get(), "S21", s21_complex, 0x05, true, QString{}, note, scale);
             }
+            file.release();
         }
 
+        if (!flushAndCloseH5File(file_id, error)) {
+            QFile::remove(temp_path);
+            return false;
+        }
+        file_id = -1;
         return replaceFileAtomically(temp_path, path, error);
     } catch (const std::exception &ex) {
+        if (file_id >= 0) {
+            H5Fclose(file_id);
+        }
         if (!temp_path.isEmpty()) {
             QFile::remove(temp_path);
         }

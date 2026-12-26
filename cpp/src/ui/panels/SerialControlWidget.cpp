@@ -205,14 +205,33 @@ void SerialControlWidget::refresh()
                  formatFrequency(static_cast<double>(info.max_freq_hz)))
             .arg(info.datapoints)
             .arg(info.bandwidth_hz));
+    int points = points_spin_->value();
+    if (!info.valid_datapoints.empty()) {
+        int best = info.valid_datapoints.front();
+        int best_delta = std::abs(best - points);
+        for (const int candidate : info.valid_datapoints) {
+            const int delta = std::abs(candidate - points);
+            if (delta < best_delta) {
+                best = candidate;
+                best_delta = delta;
+            }
+        }
+        points = best;
+    } else {
+        points = std::clamp(points, points_spin_->minimum(), points_spin_->maximum());
+    }
     points_spin_->blockSignals(true);
     bandwidth_spin_->blockSignals(true);
-    points_spin_->setValue(info.datapoints);
+    points_spin_->setValue(points);
     if (info.bandwidth_hz > 0) {
         bandwidth_spin_->setValue(info.bandwidth_hz);
     }
     points_spin_->blockSignals(false);
     bandwidth_spin_->blockSignals(false);
+    controller_->setDevicePoints(points);
+    controller_->setSweepRange(controller_->sweepSettings().startHz(),
+                               controller_->sweepSettings().endHz(),
+                               controller_->sweepSettings().segments(), points);
 }
 
 }  // namespace nanovna

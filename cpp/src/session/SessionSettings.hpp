@@ -45,6 +45,7 @@ void saveSweepSettings(QSettings &settings, const PersistedSweepSettings &sweep)
 [[nodiscard]] PersistedSweepSettings loadSweepSettings(const QSettings &settings);
 
 void rememberRecentFile(QSettings &settings, const QString &path);
+void forgetRecentFile(QSettings &settings, const QString &path);
 [[nodiscard]] QStringList loadRecentFiles(const QSettings &settings);
 void clearRecentFiles(QSettings &settings);
 

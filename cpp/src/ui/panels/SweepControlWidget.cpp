@@ -32,6 +32,8 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include <cstdlib>
+
 namespace nanovna {
 namespace {
 
@@ -215,8 +217,24 @@ void SweepControlWidget::applyRangeToController()
         return;
     }
     const SweepRange range = last_valid_range_.spanHz() > 0 ? last_valid_range_ : currentRange();
-    const int points = controller_->isConnected() ? controller_->deviceInfo().datapoints
-                                                 : controller_->sweepSettings().points();
+    int points = controller_->sweepSettings().points();
+    if (controller_->isConnected()) {
+        const DeviceInfo &info = controller_->deviceInfo();
+        if (!info.valid_datapoints.empty()) {
+            int best = info.valid_datapoints.front();
+            int best_delta = std::abs(best - points);
+            for (const int candidate : info.valid_datapoints) {
+                const int delta = std::abs(candidate - points);
+                if (delta < best_delta) {
+                    best = candidate;
+                    best_delta = delta;
+                }
+            }
+            points = best;
+        } else if (info.datapoints > 0 && points <= 0) {
+            points = info.datapoints;
+        }
+    }
     controller_->setSweepRange(range.start_hz, range.stop_hz, segments_spin_->value(), points);
     controller_->setSweepMode(static_cast<SweepMode>(mode_combo_->currentData().toInt()),
                               averages_spin_->value(), truncates_spin_->value());
@@ -230,6 +248,20 @@ void SweepControlWidget::startSweep()
     }
     applyRangeToController();
     if (controller_ != nullptr) {
+        controller_->applyPendingDeviceSettings();
+        controller_->startSweep();
+    }
+}
+
+void SweepControlWidget::startSingleSweep()
+{
+    syncFromStartStop();
+    if (!validation_label_->text().isEmpty()) {
+        return;
+    }
+    applyRangeToController();
+    if (controller_ != nullptr) {
+        controller_->setSweepMode(SweepMode::Single, averages_spin_->value(), truncates_spin_->value());
         controller_->applyPendingDeviceSettings();
         controller_->startSweep();
     }

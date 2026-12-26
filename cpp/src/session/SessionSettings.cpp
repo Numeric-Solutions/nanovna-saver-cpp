@@ -21,21 +21,48 @@
 
 #include <QFileInfo>
 #include <QSettings>
-
-#include <algorithm>
+#include <QVariant>
 
 namespace nanovna {
 namespace {
 
-SweepMode modeFromInt(int value)
+SweepMode modeFromInt(int value, bool *ok)
 {
-    if (value == static_cast<int>(SweepMode::Continuous)) {
-        return SweepMode::Continuous;
+    if (value == static_cast<int>(SweepMode::Single) || value == static_cast<int>(SweepMode::Continuous)
+        || value == static_cast<int>(SweepMode::Average)) {
+        *ok = true;
+        return static_cast<SweepMode>(value);
     }
-    if (value == static_cast<int>(SweepMode::Average)) {
-        return SweepMode::Average;
-    }
+    *ok = false;
     return SweepMode::Single;
+}
+
+bool readInt64(const QSettings &settings, const QString &key, std::int64_t *value)
+{
+    if (!settings.contains(key)) {
+        return false;
+    }
+    bool ok = false;
+    const qlonglong parsed = settings.value(key).toLongLong(&ok);
+    if (!ok) {
+        return false;
+    }
+    *value = static_cast<std::int64_t>(parsed);
+    return true;
+}
+
+bool readInt(const QSettings &settings, const QString &key, int *value)
+{
+    if (!settings.contains(key)) {
+        return false;
+    }
+    bool ok = false;
+    const int parsed = settings.value(key).toInt(&ok);
+    if (!ok) {
+        return false;
+    }
+    *value = parsed;
+    return true;
 }
 
 }  // namespace
@@ -54,22 +81,59 @@ void saveSweepSettings(QSettings &settings, const PersistedSweepSettings &sweep)
 PersistedSweepSettings loadSweepSettings(const QSettings &settings)
 {
     PersistedSweepSettings sweep;
-    sweep.start_hz = settings
-                         .value(QStringLiteral("sweep/start_hz"), static_cast<qlonglong>(sweep.start_hz))
-                         .toLongLong();
-    sweep.stop_hz =
-        settings.value(QStringLiteral("sweep/stop_hz"), static_cast<qlonglong>(sweep.stop_hz)).toLongLong();
-    sweep.segments = settings.value(QStringLiteral("sweep/segments"), sweep.segments).toInt();
-    sweep.points = settings.value(QStringLiteral("sweep/points"), sweep.points).toInt();
-    sweep.mode = modeFromInt(settings.value(QStringLiteral("sweep/mode"), 0).toInt());
-    sweep.avg_count = settings.value(QStringLiteral("sweep/avgCount"), sweep.avg_count).toInt();
-    sweep.trunc_count = settings.value(QStringLiteral("sweep/truncCount"), sweep.trunc_count).toInt();
-    sweep.start_hz = std::max(sweep.start_hz, std::int64_t{1});
-    sweep.stop_hz = std::max(sweep.stop_hz, sweep.start_hz);
-    sweep.segments = std::clamp(sweep.segments, 1, 64);
-    sweep.points = std::clamp(sweep.points, 11, 4096);
-    sweep.avg_count = std::clamp(sweep.avg_count, 1, 64);
-    sweep.trunc_count = std::clamp(sweep.trunc_count, 0, 32);
+    std::int64_t start_hz = sweep.start_hz;
+    std::int64_t stop_hz = sweep.stop_hz;
+    int segments = sweep.segments;
+    int points = sweep.points;
+    int mode_value = static_cast<int>(sweep.mode);
+    int avg_count = sweep.avg_count;
+    int trunc_count = sweep.trunc_count;
+
+    const bool have_start = readInt64(settings, QStringLiteral("sweep/start_hz"), &start_hz);
+    const bool have_stop = readInt64(settings, QStringLiteral("sweep/stop_hz"), &stop_hz);
+    const bool have_segments = readInt(settings, QStringLiteral("sweep/segments"), &segments);
+    const bool have_points = readInt(settings, QStringLiteral("sweep/points"), &points);
+    const bool have_mode = readInt(settings, QStringLiteral("sweep/mode"), &mode_value);
+    const bool have_avg = readInt(settings, QStringLiteral("sweep/avgCount"), &avg_count);
+    const bool have_trunc = readInt(settings, QStringLiteral("sweep/truncCount"), &trunc_count);
+
+    bool mode_ok = true;
+    const SweepMode mode = have_mode ? modeFromInt(mode_value, &mode_ok) : sweep.mode;
+    const bool range_ok = (!have_start || start_hz >= 1) && (!have_stop || stop_hz > start_hz)
+        && !(have_start && have_stop && start_hz >= stop_hz);
+    const bool segments_ok = !have_segments || (segments >= 1 && segments <= 64);
+    const bool points_ok = !have_points || (points >= 11 && points <= 4096);
+    const bool avg_ok = !have_avg || (avg_count >= 1 && avg_count <= 64);
+    const bool trunc_ok = !have_trunc || (trunc_count >= 0 && trunc_count <= 32);
+
+    if (!range_ok || !segments_ok || !points_ok || !avg_ok || !trunc_ok || (have_mode && !mode_ok)) {
+        return PersistedSweepSettings{};
+    }
+
+    if (have_start) {
+        sweep.start_hz = start_hz;
+    }
+    if (have_stop) {
+        sweep.stop_hz = stop_hz;
+    }
+    if (sweep.start_hz >= sweep.stop_hz) {
+        return PersistedSweepSettings{};
+    }
+    if (have_segments) {
+        sweep.segments = segments;
+    }
+    if (have_points) {
+        sweep.points = points;
+    }
+    if (have_mode) {
+        sweep.mode = mode;
+    }
+    if (have_avg) {
+        sweep.avg_count = avg_count;
+    }
+    if (have_trunc) {
+        sweep.trunc_count = trunc_count;
+    }
     return sweep;
 }
 
@@ -89,13 +153,27 @@ void rememberRecentFile(QSettings &settings, const QString &path)
     settings.setValue(QStringLiteral("files/recent"), recent);
 }
 
+void forgetRecentFile(QSettings &settings, const QString &path)
+{
+    QStringList recent = settings.value(QStringLiteral("files/recent")).toStringList();
+    recent.removeAll(path);
+    recent.removeAll(QFileInfo(path).absoluteFilePath());
+    settings.setValue(QStringLiteral("files/recent"), recent);
+}
+
 QStringList loadRecentFiles(const QSettings &settings)
 {
     QStringList recent = settings.value(QStringLiteral("files/recent")).toStringList();
-    while (recent.size() > kMaxRecentFiles) {
-        recent.removeLast();
+    QStringList cleaned;
+    for (const QString &path : recent) {
+        if (!path.trimmed().isEmpty()) {
+            cleaned.append(path);
+        }
     }
-    return recent;
+    while (cleaned.size() > kMaxRecentFiles) {
+        cleaned.removeLast();
+    }
+    return cleaned;
 }
 
 void clearRecentFiles(QSettings &settings)

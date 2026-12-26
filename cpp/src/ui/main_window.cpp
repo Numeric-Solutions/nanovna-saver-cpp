@@ -276,7 +276,7 @@ void MainWindow::buildMenus()
     auto *sweep_menu = menuBar()->addMenu(QStringLiteral("&Sweep"));
     auto *single = sweep_menu->addAction(QStringLiteral("Single Sweep"), this, [this]() {
         if (sweep_panel_ != nullptr) {
-            sweep_panel_->startSweep();
+            sweep_panel_->startSingleSweep();
         }
     });
     single->setShortcut(QKeySequence(Qt::Key_F5));
@@ -491,7 +491,12 @@ void MainWindow::rebuildRecentFilesMenu()
         empty->setEnabled(false);
     } else {
         for (const QString &path : recent) {
-            recent_menu_->addAction(QFileInfo(path).fileName(), this, [this, path]() { openSweepPath(path); });
+            if (path.trimmed().isEmpty()) {
+                continue;
+            }
+            QString label = QFileInfo(path).fileName();
+            label.replace(QLatin1Char('&'), QStringLiteral("&&"));
+            recent_menu_->addAction(label, this, [this, path]() { openSweepPath(path); });
         }
     }
     recent_menu_->addSeparator();
@@ -517,6 +522,14 @@ void MainWindow::openSweepFile()
 
 void MainWindow::openSweepPath(const QString &path)
 {
+    if (!QFileInfo::exists(path)) {
+        QSettings settings;
+        forgetRecentFile(settings, path);
+        rebuildRecentFilesMenu();
+        QMessageBox::warning(this, QStringLiteral("Open sweep"),
+                             QStringLiteral("File not found: %1").arg(path));
+        return;
+    }
     QString error;
     if (!controller_->loadTouchstoneAsLive(path, &error)) {
         QMessageBox::warning(this, QStringLiteral("Open sweep"), error);
