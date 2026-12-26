@@ -33,6 +33,7 @@
 class QAction;
 class QCanvasPainter;
 class QContextMenuEvent;
+class QKeyEvent;
 class QMenu;
 class QMouseEvent;
 class QWheelEvent;
@@ -65,9 +66,20 @@ public:
     [[nodiscard]] ChartKind chartKind() const noexcept { return chart_kind_; }
     void fillContextMenu(QMenu *menu);
 
+    void setHoverDisplay(bool show_hover, bool show_crosshairs);
+    void setHoverMenuState(bool persistent_hover, bool persistent_crosshairs);
+    [[nodiscard]] bool hoverReadoutEnabled() const noexcept { return show_hover_readout_; }
+    [[nodiscard]] bool crosshairsEnabled() const noexcept { return show_crosshairs_; }
+    [[nodiscard]] bool cursorInside() const noexcept { return hover_active_; }
+    [[nodiscard]] HoverHit currentHover() const noexcept { return hover_; }
+    void refreshHoverFromCursor();
+
 signals:
     void hoverChanged(const QString &text);
     void plotTypeRequested(ChartKind kind);
+    void hoverReadoutToggled(bool enabled);
+    void crosshairsToggled(bool enabled);
+    void markerNudgeRequested(int percent, int direction, bool all_enabled);
 
 protected:
     void paint(QCanvasPainter *painter) override;
@@ -79,6 +91,7 @@ protected:
     void leaveEvent(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
 
     virtual void rebuildSeries();
     virtual void updateLayout();
@@ -92,6 +105,7 @@ protected:
     void drawBackground(QCanvasPainter *painter) const;
     void drawCrosshair(QCanvasPainter *painter) const;
     void drawReadoutPill(QCanvasPainter *painter) const;
+    void drawSnapHighlight(QCanvasPainter *painter) const;
     void drawMarkersCartesian(QCanvasPainter *painter, const std::vector<ChartPoint> &series) const;
     void drawPolyline(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
                       const QColor &color, double width) const;
@@ -108,6 +122,10 @@ protected:
     HoverHit hover_{};
     QPointF hover_pos_{};
     bool hover_active_ = false;
+    bool show_hover_readout_ = true;
+    bool show_crosshairs_ = true;
+    bool menu_hover_readout_ = true;
+    bool menu_crosshairs_ = true;
     bool panning_ = false;
     bool boxing_ = false;
     QPointF drag_last_{};

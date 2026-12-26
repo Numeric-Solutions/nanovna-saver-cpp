@@ -137,6 +137,32 @@ PersistedSweepSettings loadSweepSettings(const QSettings &settings)
     return sweep;
 }
 
+void saveHoverSettings(QSettings &settings, const PersistedHoverSettings &hover)
+{
+    const bool hover_on = hover.show_hover_readout || hover.show_crosshairs;
+    const bool crosshairs_on = hover.show_crosshairs && hover_on;
+    settings.setValue(QStringLiteral("display/showHoverReadout"), hover_on);
+    settings.setValue(QStringLiteral("display/showCrosshairs"), crosshairs_on);
+}
+
+PersistedHoverSettings loadHoverSettings(const QSettings &settings)
+{
+    PersistedHoverSettings hover;
+    if (settings.contains(QStringLiteral("display/showHoverReadout"))) {
+        hover.show_hover_readout = settings.value(QStringLiteral("display/showHoverReadout")).toBool();
+    }
+    if (settings.contains(QStringLiteral("display/showCrosshairs"))) {
+        hover.show_crosshairs = settings.value(QStringLiteral("display/showCrosshairs")).toBool();
+    }
+    if (hover.show_crosshairs) {
+        hover.show_hover_readout = true;
+    }
+    if (!hover.show_hover_readout) {
+        hover.show_crosshairs = false;
+    }
+    return hover;
+}
+
 void rememberRecentFile(QSettings &settings, const QString &path)
 {
     if (path.isEmpty()) {

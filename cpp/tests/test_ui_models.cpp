@@ -46,6 +46,7 @@ private slots:
     void sweepSettingsRoundTrip();
     void recentFilesRoundTrip();
     void corruptSweepSettingsFallBackToDefaults();
+    void hoverSettingsRoundTrip();
 };
 
 void TestUiModels::startStopCenterSpanSync()
@@ -235,6 +236,33 @@ void TestUiModels::analysisReportsProduceText()
     QVERIFY(peak.contains(QStringLiteral("Peak")));
     const QString vswr = nanovna::runAnalysis(nanovna::AnalysisKind::Vswr, s11, s21, 0);
     QVERIFY(!vswr.isEmpty());
+}
+
+void TestUiModels::hoverSettingsRoundTrip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("hover.ini")), QSettings::IniFormat);
+    nanovna::PersistedHoverSettings hover;
+    hover.show_hover_readout = true;
+    hover.show_crosshairs = false;
+    nanovna::saveHoverSettings(settings, hover);
+    settings.sync();
+    nanovna::PersistedHoverSettings loaded = nanovna::loadHoverSettings(settings);
+    QVERIFY(loaded.show_hover_readout);
+    QVERIFY(!loaded.show_crosshairs);
+
+    hover.show_hover_readout = false;
+    hover.show_crosshairs = true;
+    nanovna::saveHoverSettings(settings, hover);
+    loaded = nanovna::loadHoverSettings(settings);
+    QVERIFY(loaded.show_hover_readout);
+    QVERIFY(loaded.show_crosshairs);
+
+    QSettings defaults(dir.filePath(QStringLiteral("hover-default.ini")), QSettings::IniFormat);
+    loaded = nanovna::loadHoverSettings(defaults);
+    QVERIFY(loaded.show_hover_readout);
+    QVERIFY(loaded.show_crosshairs);
 }
 
 QTEST_MAIN(TestUiModels)

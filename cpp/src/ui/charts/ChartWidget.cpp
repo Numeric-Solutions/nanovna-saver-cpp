@@ -21,11 +21,14 @@
 
 #include "ui/charts/MarkerModel.hpp"
 
+#include "ui/charts/MarkerStep.hpp"
+
 #include <QAction>
 #include <QActionGroup>
 #include <QCanvasPainter>
 #include <QContextMenuEvent>
 #include <QFont>
+#include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QStringList>
@@ -42,7 +45,7 @@ ChartWidget::ChartWidget(QWidget *parent)
     setFillColor(theme_.background);
     setMinimumSize(240, 180);
     setMouseTracking(true);
-    setFocusPolicy(Qt::ClickFocus);
+    setFocusPolicy(Qt::StrongFocus);
     setContextMenuPolicy(Qt::DefaultContextMenu);
 }
 
@@ -93,6 +96,31 @@ void ChartWidget::setChartKind(ChartKind kind)
 void ChartWidget::fillContextMenu(QMenu *menu)
 {
     populateContextMenu(menu);
+}
+
+void ChartWidget::setHoverDisplay(bool show_hover, bool show_crosshairs)
+{
+    const bool hover = show_hover || show_crosshairs;
+    const bool crosshairs = show_crosshairs && hover;
+    if (show_hover_readout_ == hover && show_crosshairs_ == crosshairs) {
+        refreshHoverFromCursor();
+        return;
+    }
+    show_hover_readout_ = hover;
+    show_crosshairs_ = crosshairs;
+    refreshHoverFromCursor();
+}
+
+void ChartWidget::setHoverMenuState(bool persistent_hover, bool persistent_crosshairs)
+{
+    menu_hover_readout_ = persistent_hover || persistent_crosshairs;
+    menu_crosshairs_ = persistent_crosshairs && menu_hover_readout_;
+}
+
+void ChartWidget::refreshHoverFromCursor()
+{
+    refreshHover();
+    requestRepaint();
 }
 
 void ChartWidget::rebuildSeries()
@@ -152,12 +180,13 @@ void ChartWidget::paintChart(QCanvasPainter *painter)
                             std::abs(box_end_.y() - box_start_.y()));
     }
     drawCrosshair(painter);
+    drawSnapHighlight(painter);
     drawReadoutPill(painter);
 }
 
 HoverHit ChartWidget::hitTest(double pixel_x, double pixel_y) const
 {
-    return nearestCartesianPoint(live_series_, live_, viewport_, pixel_x, pixel_y);
+    return snapCartesianTrace(live_series_, live_, viewport_, pixel_x, pixel_y);
 }
 
 void ChartWidget::populateContextMenu(QMenu *menu)
@@ -186,6 +215,19 @@ void ChartWidget::populateContextMenu(QMenu *menu)
             }
         });
     }
+
+    menu->addSeparator();
+    QAction *hover = menu->addAction(QStringLiteral("Show Hover Readout"));
+    hover->setCheckable(true);
+    hover->setChecked(menu_hover_readout_);
+    hover->setToolTip(QStringLiteral("Show the snapped hover readout (H cycles modes, hold C)"));
+    connect(hover, &QAction::toggled, this, [this](bool enabled) { emit hoverReadoutToggled(enabled); });
+    QAction *crosshairs = menu->addAction(QStringLiteral("Show Crosshairs"));
+    crosshairs->setCheckable(true);
+    crosshairs->setChecked(menu_crosshairs_);
+    crosshairs->setToolTip(QStringLiteral("Show thin crosshair hairlines (hold X)"));
+    connect(crosshairs, &QAction::toggled, this,
+            [this](bool enabled) { emit crosshairsToggled(enabled); });
 }
 
 void ChartWidget::applyZoomAround(double pixel_x, double pixel_y, double factor)
@@ -214,14 +256,16 @@ void ChartWidget::drawBackground(QCanvasPainter *painter) const
 
 void ChartWidget::drawCrosshair(QCanvasPainter *painter) const
 {
-    if (!hover_active_ || !hover_.valid) {
+    if (!hover_active_ || !show_crosshairs_) {
         return;
     }
     painter->resetClipping();
     painter->resetTransform();
     const PlotRect plot = viewport_.plotRect();
-    painter->setStrokeStyle(theme_.crosshair);
-    painter->setLineWidth(1.5);
+    QColor hair = theme_.crosshair;
+    hair.setAlpha(std::min(hair.alpha(), 96));
+    painter->setStrokeStyle(hair);
+    painter->setLineWidth(1.0);
     painter->beginPath();
     painter->moveTo(hover_pos_.x(), plot.y);
     painter->lineTo(hover_pos_.x(), plot.y + plot.height);
@@ -230,9 +274,29 @@ void ChartWidget::drawCrosshair(QCanvasPainter *painter) const
     painter->stroke();
 }
 
+void ChartWidget::drawSnapHighlight(QCanvasPainter *painter) const
+{
+    if (!hover_active_ || !show_hover_readout_ || !hover_.valid) {
+        return;
+    }
+    painter->resetClipping();
+    painter->resetTransform();
+    QColor fill = theme_.live_trace;
+    fill.setAlpha(210);
+    painter->setFillStyle(fill);
+    painter->beginPath();
+    painter->circle(hover_.pixel_x, hover_.pixel_y, 3.5);
+    painter->fill();
+    painter->setStrokeStyle(theme_.text);
+    painter->setLineWidth(1.0);
+    painter->beginPath();
+    painter->circle(hover_.pixel_x, hover_.pixel_y, 3.5);
+    painter->stroke();
+}
+
 void ChartWidget::drawReadoutPill(QCanvasPainter *painter) const
 {
-    if (!hover_active_ || hover_.text.isEmpty()) {
+    if (!hover_active_ || !show_hover_readout_ || hover_.text.isEmpty()) {
         return;
     }
     painter->resetClipping();
@@ -245,12 +309,11 @@ void ChartWidget::drawReadoutPill(QCanvasPainter *painter) const
         text_box.setWidth(std::max(48.0, 7.2 * static_cast<double>(hover_.text.size())));
         text_box.setHeight(16.0);
     }
+    const PlotRect plot = viewport_.plotRect();
     const double pad_x = 8.0;
     const double pad_y = 5.0;
-    double x = hover_pos_.x() + 12.0;
-    double y = hover_pos_.y() - text_box.height() - 12.0;
     QString text = hover_.text;
-    const double max_text_w = std::max(32.0, static_cast<double>(width()) - 24.0);
+    const double max_text_w = std::max(32.0, plot.width - 16.0);
     if (text_box.width() > max_text_w) {
         const int mid = std::max(1, static_cast<int>(text.size() / 2));
         const qsizetype split_at = text.lastIndexOf(QLatin1Char(' '), mid);
@@ -262,23 +325,10 @@ void ChartWidget::drawReadoutPill(QCanvasPainter *painter) const
             text_box.setHeight(32.0);
         }
     }
-    const double w = std::min(text_box.width() + pad_x * 2.0, static_cast<double>(width()) - 8.0);
+    const double w = std::min(text_box.width() + pad_x * 2.0, std::max(32.0, plot.width - 8.0));
     const double h = text_box.height() + pad_y * 2.0;
-    if (x + w > static_cast<double>(width()) - 4.0) {
-        x = hover_pos_.x() - w - 12.0;
-    }
-    if (x < 4.0) {
-        x = 4.0;
-    }
-    if (x + w > static_cast<double>(width()) - 4.0) {
-        x = std::max(4.0, static_cast<double>(width()) - w - 4.0);
-    }
-    if (y < 4.0) {
-        y = hover_pos_.y() + 12.0;
-    }
-    if (y + h > static_cast<double>(height()) - 4.0) {
-        y = std::max(4.0, static_cast<double>(height()) - h - 4.0);
-    }
+    const double x = plot.x + 6.0;
+    const double y = plot.y + 6.0;
     painter->setFillStyle(theme_.readout_background);
     painter->beginPath();
     painter->roundRect(x, y, w, h, 6.0);
@@ -369,10 +419,17 @@ void ChartWidget::requestRepaint()
 void ChartWidget::refreshHover()
 {
     if (!hover_active_) {
+        hover_ = {};
+        emit hoverChanged(QString());
+        return;
+    }
+    if (!show_hover_readout_) {
+        hover_ = {};
+        emit hoverChanged(QString());
         return;
     }
     hover_ = hitTest(hover_pos_.x(), hover_pos_.y());
-    emit hoverChanged(hover_.text);
+    emit hoverChanged(hover_.valid ? hover_.text : QString());
 }
 
 void ChartWidget::mouseMoveEvent(QMouseEvent *event)
@@ -396,14 +453,14 @@ void ChartWidget::mouseMoveEvent(QMouseEvent *event)
         return;
     }
     hover_active_ = true;
-    hover_ = hitTest(pos.x(), pos.y());
-    emit hoverChanged(hover_.text);
+    refreshHover();
     requestRepaint();
     event->accept();
 }
 
 void ChartWidget::mousePressEvent(QMouseEvent *event)
 {
+    setFocus(Qt::MouseFocusReason);
     if (event->button() == Qt::LeftButton) {
         if (event->modifiers().testFlag(Qt::ControlModifier)) {
             boxing_ = true;
@@ -461,8 +518,44 @@ void ChartWidget::leaveEvent(QEvent *event)
 {
     hover_active_ = false;
     hover_ = {};
+    emit hoverChanged(QString());
     requestRepaint();
     QCanvasPainterWidget::leaveEvent(event);
+}
+
+void ChartWidget::keyPressEvent(QKeyEvent *event)
+{
+    if (event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::ShiftModifier) {
+        const bool all = event->modifiers().testFlag(Qt::ShiftModifier);
+        int direction = 0;
+        int percent = kMarkerStepFinePercent;
+        switch (event->key()) {
+        case Qt::Key_Left:
+            direction = -1;
+            percent = kMarkerStepFinePercent;
+            break;
+        case Qt::Key_Right:
+            direction = 1;
+            percent = kMarkerStepFinePercent;
+            break;
+        case Qt::Key_Down:
+            direction = -1;
+            percent = kMarkerStepCoarsePercent;
+            break;
+        case Qt::Key_Up:
+            direction = 1;
+            percent = kMarkerStepCoarsePercent;
+            break;
+        default:
+            break;
+        }
+        if (direction != 0) {
+            emit markerNudgeRequested(percent, direction, all);
+            event->accept();
+            return;
+        }
+    }
+    QCanvasPainterWidget::keyPressEvent(event);
 }
 
 void ChartWidget::resizeEvent(QResizeEvent *event)

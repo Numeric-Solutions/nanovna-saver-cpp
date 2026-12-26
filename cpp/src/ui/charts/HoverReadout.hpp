@@ -29,6 +29,8 @@
 
 namespace nanovna {
 
+inline constexpr double kTraceSnapThresholdPx = 28.0;
+
 struct HoverHit {
     bool valid = false;
     int index = -1;
@@ -41,6 +43,8 @@ struct HoverHit {
     double vswr = 0.0;
     double return_loss_db = 0.0;
     double pixel_distance = 0.0;
+    double pixel_x = 0.0;
+    double pixel_y = 0.0;
     QString text;
 };
 
@@ -54,6 +58,20 @@ struct HoverHit {
 [[nodiscard]] HoverHit nearestSmithPoint(const std::vector<Datapoint> &data, const SmithView &view,
                                          double pixel_x, double pixel_y,
                                          double ref_impedance = kDefaultRefImpedance);
+[[nodiscard]] double cartesianTraceDistancePx(const std::vector<ChartPoint> &series,
+                                              const ChartViewport &viewport, double pixel_x,
+                                              double pixel_y);
+[[nodiscard]] double smithTraceDistancePx(const std::vector<Datapoint> &data, const SmithView &view,
+                                          double pixel_x, double pixel_y);
+[[nodiscard]] HoverHit snapCartesianTrace(const std::vector<ChartPoint> &series,
+                                          const std::vector<Datapoint> &data,
+                                          const ChartViewport &viewport, double pixel_x,
+                                          double pixel_y,
+                                          double threshold_px = kTraceSnapThresholdPx);
+[[nodiscard]] HoverHit snapSmithTrace(const std::vector<Datapoint> &data, const SmithView &view,
+                                      double pixel_x, double pixel_y,
+                                      double threshold_px = kTraceSnapThresholdPx,
+                                      double ref_impedance = kDefaultRefImpedance);
 [[nodiscard]] QString formatHoverReadout(const HoverHit &hit, const QString &y_unit = {});
 [[nodiscard]] QString formatSmithReadout(const HoverHit &hit);
 [[nodiscard]] QString formatTdrReadout(const HoverHit &hit, TdrXUnit x_unit, const QString &y_unit);

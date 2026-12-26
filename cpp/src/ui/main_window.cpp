@@ -25,6 +25,8 @@
 #include "ui/FileExtension.hpp"
 #include "ui/charts/ChartTheme.hpp"
 #include "ui/charts/ChartWidget.hpp"
+#include "ui/charts/HoverMode.hpp"
+#include "ui/charts/MarkerStep.hpp"
 #include "ui/charts/GroupDelayChart.hpp"
 #include "ui/charts/LogMagChart.hpp"
 #include "ui/charts/PhaseChart.hpp"
@@ -45,6 +47,7 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
@@ -53,9 +56,12 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
+#include <QSignalBlocker>
 #include <QLayout>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPalette>
@@ -82,11 +88,14 @@ MainWindow::MainWindow(QWidget *parent)
     buildMenus();
     applyTheme();
     rebuildChartGrid();
+    applyHoverMode();
     updateStatus();
+    qApp->installEventFilter(this);
 }
 
 MainWindow::~MainWindow()
 {
+    teardownUiConnections();
     persistSettings();
     if (controller_ != nullptr) {
         controller_->shutdown();
@@ -107,6 +116,7 @@ AnalysisDialog *MainWindow::analysisDialog()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    teardownUiConnections();
     persistSettings();
     if (controller_ != nullptr) {
         controller_->shutdown();
@@ -114,8 +124,29 @@ void MainWindow::closeEvent(QCloseEvent *event)
     QMainWindow::closeEvent(event);
 }
 
+void MainWindow::teardownUiConnections()
+{
+    if (qApp != nullptr) {
+        qApp->removeEventFilter(this);
+    }
+    if (controller_ != nullptr) {
+        disconnect(controller_, nullptr, this, nullptr);
+    }
+    for (Pane &pane : panes_) {
+        if (pane.chart != nullptr) {
+            disconnect(pane.chart, nullptr, this, nullptr);
+            if (hover_label_ != nullptr) {
+                disconnect(pane.chart, nullptr, hover_label_, nullptr);
+            }
+        }
+    }
+}
+
 void MainWindow::keyPressEvent(QKeyEvent *event)
 {
+    if (handleHoverLetter(event, true) || handleMarkerShortcut(event)) {
+        return;
+    }
     if (event->key() == Qt::Key_Space && !event->isAutoRepeat() && !focusAcceptsTextInput()) {
         if (sweep_panel_ != nullptr) {
             sweep_panel_->toggleFreezePause();
@@ -124,6 +155,43 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
         return;
     }
     QMainWindow::keyPressEvent(event);
+}
+
+void MainWindow::keyReleaseEvent(QKeyEvent *event)
+{
+    if (handleHoverLetter(event, false)) {
+        return;
+    }
+    QMainWindow::keyReleaseEvent(event);
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    if (event->type() == QEvent::ActivationChange && !isActiveWindow()) {
+        hover_mode_.resetMomentary();
+        applyHoverMode();
+    }
+    QMainWindow::changeEvent(event);
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
+        auto *key_event = static_cast<QKeyEvent *>(event);
+        const bool pressed = event->type() == QEvent::KeyPress;
+        if (handleHoverLetter(key_event, pressed)) {
+            return true;
+        }
+        if (pressed && handleMarkerShortcut(key_event)) {
+            return true;
+        }
+    }
+    if ((event->type() == QEvent::WindowDeactivate || event->type() == QEvent::FocusOut)
+        && watched == this) {
+        hover_mode_.resetMomentary();
+        applyHoverMode();
+    }
+    return QMainWindow::eventFilter(watched, event);
 }
 
 bool MainWindow::focusAcceptsTextInput() const
@@ -139,6 +207,153 @@ bool MainWindow::focusAcceptsTextInput() const
     }
     return focus->inherits("QLineEdit") || focus->inherits("QAbstractSpinBox")
         || focus->inherits("QComboBox") || focus->inherits("QAbstractButton");
+}
+
+bool MainWindow::focusIsTextEditing() const
+{
+    QWidget *focus = QApplication::focusWidget();
+    if (focus == nullptr) {
+        return false;
+    }
+    if (qobject_cast<QLineEdit *>(focus) != nullptr || qobject_cast<QAbstractSpinBox *>(focus) != nullptr
+        || qobject_cast<QPlainTextEdit *>(focus) != nullptr
+        || qobject_cast<QTextEdit *>(focus) != nullptr) {
+        return true;
+    }
+    return focus->inherits("QLineEdit") || focus->inherits("QAbstractSpinBox")
+        || focus->inherits("QPlainTextEdit") || focus->inherits("QTextEdit");
+}
+
+void MainWindow::applyHoverMode()
+{
+    const bool hover = hover_mode_.hoverEnabled();
+    const bool crosshairs = hover_mode_.crosshairsEnabled();
+    for (Pane &pane : panes_) {
+        if (pane.chart != nullptr) {
+            pane.chart->setHoverDisplay(hover, crosshairs);
+            pane.chart->setHoverMenuState(hover_mode_.persistentHoverEnabled(),
+                                          hover_mode_.persistentCrosshairsEnabled());
+        }
+    }
+    syncHoverActions();
+    if (!hover && hover_label_ != nullptr) {
+        hover_label_->setText(QStringLiteral("Hover readout off"));
+    }
+}
+
+void MainWindow::persistHoverMode()
+{
+    QSettings settings;
+    PersistedHoverSettings hover;
+    hover.show_hover_readout = hover_mode_.persistentHoverEnabled();
+    hover.show_crosshairs = hover_mode_.persistentCrosshairsEnabled();
+    saveHoverSettings(settings, hover);
+}
+
+void MainWindow::syncHoverActions()
+{
+    if (hover_readout_action_ != nullptr) {
+        const QSignalBlocker blocker(hover_readout_action_);
+        hover_readout_action_->setChecked(hover_mode_.persistentHoverEnabled());
+    }
+    if (crosshairs_action_ != nullptr) {
+        const QSignalBlocker blocker(crosshairs_action_);
+        crosshairs_action_->setChecked(hover_mode_.persistentCrosshairsEnabled());
+    }
+}
+
+void MainWindow::setPersistentHoverEnabled(bool enabled)
+{
+    hover_mode_.setHoverEnabled(enabled);
+    applyHoverMode();
+    persistHoverMode();
+}
+
+void MainWindow::setPersistentCrosshairsEnabled(bool enabled)
+{
+    hover_mode_.setCrosshairsEnabled(enabled);
+    applyHoverMode();
+    persistHoverMode();
+}
+
+bool MainWindow::handleHoverLetter(QKeyEvent *event, bool pressed)
+{
+    if (event == nullptr) {
+        return false;
+    }
+    const auto modifiers = event->modifiers() & ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
+    const bool ctrl_or_meta =
+        modifiers.testFlag(Qt::ControlModifier) || modifiers.testFlag(Qt::MetaModifier)
+        || modifiers.testFlag(Qt::AltModifier);
+    char letter = 0;
+    switch (event->key()) {
+    case Qt::Key_C:
+        letter = 'C';
+        break;
+    case Qt::Key_X:
+        letter = 'X';
+        break;
+    case Qt::Key_H:
+        letter = 'H';
+        break;
+    default:
+        return false;
+    }
+    if (!hover_mode_.handleLetterKey(letter, pressed, event->isAutoRepeat(), focusIsTextEditing(),
+                                     ctrl_or_meta)) {
+        return false;
+    }
+    applyHoverMode();
+    if (letter == 'H' && pressed && !event->isAutoRepeat()) {
+        persistHoverMode();
+    }
+    event->accept();
+    return true;
+}
+
+bool MainWindow::handleMarkerShortcut(QKeyEvent *event)
+{
+    if (event == nullptr) {
+        return false;
+    }
+    const auto modifiers = event->modifiers() & ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
+    if (!modifiers.testFlag(Qt::AltModifier) || modifiers.testFlag(Qt::ControlModifier)
+        || modifiers.testFlag(Qt::MetaModifier)) {
+        return false;
+    }
+    const bool all = modifiers.testFlag(Qt::ShiftModifier);
+    int direction = 0;
+    int percent = kMarkerStepFinePercent;
+    switch (event->key()) {
+    case Qt::Key_Left:
+        direction = -1;
+        percent = kMarkerStepFinePercent;
+        break;
+    case Qt::Key_Right:
+        direction = 1;
+        percent = kMarkerStepFinePercent;
+        break;
+    case Qt::Key_Down:
+        direction = -1;
+        percent = kMarkerStepCoarsePercent;
+        break;
+    case Qt::Key_Up:
+        direction = 1;
+        percent = kMarkerStepCoarsePercent;
+        break;
+    default:
+        return false;
+    }
+    nudgeMarkers(percent, direction, all);
+    event->accept();
+    return true;
+}
+
+void MainWindow::nudgeMarkers(int percent, int direction, bool all_enabled)
+{
+    if (marker_panel_ != nullptr) {
+        marker_panel_->nudgeMarkers(percent, direction, all_enabled);
+    }
 }
 
 void MainWindow::buildUi()
@@ -272,6 +487,19 @@ void MainWindow::buildMenus()
         persistSettings();
     });
     view_menu->addSeparator();
+    hover_readout_action_ = view_menu->addAction(QStringLiteral("Show Hover Readout"));
+    hover_readout_action_->setCheckable(true);
+    hover_readout_action_->setChecked(hover_mode_.persistentHoverEnabled());
+    hover_readout_action_->setToolTip(
+        QStringLiteral("Show snapped hover values. Tap H to cycle, hold C for momentary hover."));
+    connect(hover_readout_action_, &QAction::toggled, this, &MainWindow::setPersistentHoverEnabled);
+    crosshairs_action_ = view_menu->addAction(QStringLiteral("Show Crosshairs"));
+    crosshairs_action_->setCheckable(true);
+    crosshairs_action_->setChecked(hover_mode_.persistentCrosshairsEnabled());
+    crosshairs_action_->setToolTip(
+        QStringLiteral("Show thin crosshair hairlines. Hold X for momentary crosshairs."));
+    connect(crosshairs_action_, &QAction::toggled, this, &MainWindow::setPersistentCrosshairsEnabled);
+    view_menu->addSeparator();
     auto *reset_zoom = view_menu->addAction(QStringLiteral("Reset All Zooms"), this, &MainWindow::resetAllZooms);
     reset_zoom->setShortcut(QKeySequence(QStringLiteral("Ctrl+0")));
 
@@ -356,11 +584,27 @@ ChartWidget *MainWindow::makeChart(ChartKind kind, QWidget *parent, int pane_ind
     if (chart != nullptr) {
         chart->setChartKind(kind);
         chart->setTheme(ChartTheme::fromMode(layout_.theme));
-        connect(chart, &ChartWidget::hoverChanged, hover_label_, &QLabel::setText);
+        chart->setHoverDisplay(hover_mode_.hoverEnabled(), hover_mode_.crosshairsEnabled());
+        chart->setHoverMenuState(hover_mode_.persistentHoverEnabled(),
+                                 hover_mode_.persistentCrosshairsEnabled());
+        connect(chart, &ChartWidget::hoverChanged, hover_label_, [this](const QString &text) {
+            if (hover_label_ == nullptr) {
+                return;
+            }
+            if (!hover_mode_.hoverEnabled()) {
+                hover_label_->setText(QStringLiteral("Hover readout off"));
+                return;
+            }
+            hover_label_->setText(text.isEmpty() ? QStringLiteral("Hover a chart for live readout")
+                                                 : text);
+        });
         connect(chart, &ChartWidget::hoverChanged, this, [this](const QString &) { updateStatus(); });
         connect(chart, &ChartWidget::plotTypeRequested, this, [this, pane_index](ChartKind requested) {
             replacePaneChart(pane_index, requested);
         });
+        connect(chart, &ChartWidget::hoverReadoutToggled, this, &MainWindow::setPersistentHoverEnabled);
+        connect(chart, &ChartWidget::crosshairsToggled, this, &MainWindow::setPersistentCrosshairsEnabled);
+        connect(chart, &ChartWidget::markerNudgeRequested, this, &MainWindow::nudgeMarkers);
     }
     return chart;
 }
@@ -437,6 +681,9 @@ void MainWindow::feedChart(ChartWidget *chart, ChartKind kind)
 
 void MainWindow::applySweepToCharts()
 {
+    if (controller_ == nullptr) {
+        return;
+    }
     const int slot_count = gridSlotCount(layout_.grid);
     for (int i = 0; i < slot_count; ++i) {
         feedChart(panes_[static_cast<std::size_t>(i)].chart,
@@ -488,6 +735,10 @@ void MainWindow::persistSettings()
 {
     QSettings settings;
     saveDisplayLayout(settings, layout_);
+    PersistedHoverSettings hover;
+    hover.show_hover_readout = hover_mode_.persistentHoverEnabled();
+    hover.show_crosshairs = hover_mode_.persistentCrosshairsEnabled();
+    saveHoverSettings(settings, hover);
     settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
     if (sweep_panel_ != nullptr) {
         PersistedSweepSettings sweep = sweep_panel_->persistedSettings();
@@ -502,6 +753,8 @@ void MainWindow::restoreSettings()
 {
     QSettings settings;
     layout_ = loadDisplayLayout(settings);
+    const PersistedHoverSettings hover = loadHoverSettings(settings);
+    hover_mode_.setPersistentMode(sanitizeHoverMode(hover.show_hover_readout, hover.show_crosshairs));
     const QByteArray geometry = settings.value(QStringLiteral("window/geometry")).toByteArray();
     if (!geometry.isEmpty()) {
         restoreGeometry(geometry);

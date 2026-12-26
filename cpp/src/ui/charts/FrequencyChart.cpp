@@ -151,13 +151,13 @@ void FrequencyChart::paintChart(QCanvasPainter *painter)
                             std::abs(box_end_.y() - box_start_.y()));
     }
     drawCrosshair(painter);
+    drawSnapHighlight(painter);
     drawReadoutPill(painter);
 }
 
 HoverHit FrequencyChart::hitTest(double pixel_x, double pixel_y) const
 {
-    (void)pixel_y;
-    HoverHit hit = nearestFrequencyPoint(live_series_, live_, viewport_, pixel_x);
+    HoverHit hit = snapCartesianTrace(live_series_, live_, viewport_, pixel_x, pixel_y);
     if (hit.valid) {
         hit.text = formatHoverReadout(hit, y_axis_title_);
     }

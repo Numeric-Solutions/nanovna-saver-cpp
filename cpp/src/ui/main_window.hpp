@@ -21,11 +21,14 @@
 
 #include "session/DisplayLayout.hpp"
 #include "ui/charts/ChartTypes.hpp"
+#include "ui/charts/HoverMode.hpp"
 
 #include <QMainWindow>
 #include <array>
 #include <memory>
 
+class QAction;
+class QEvent;
 class QGridLayout;
 class QKeyEvent;
 class QLabel;
@@ -57,10 +60,16 @@ public:
     [[nodiscard]] ChartWidget *chartPane(int index) const;
     [[nodiscard]] DisplayLayout currentDisplayLayout() const { return layout_; }
     void setChartPaneKind(int index, ChartKind kind);
+    [[nodiscard]] HoverModeController &hoverMode() noexcept { return hover_mode_; }
+    [[nodiscard]] const HoverModeController &hoverMode() const noexcept { return hover_mode_; }
+    MarkerControlWidget *markerPanel() noexcept { return marker_panel_; }
 
 protected:
     void closeEvent(QCloseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
+    void keyReleaseEvent(QKeyEvent *event) override;
+    void changeEvent(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     struct Pane {
@@ -100,6 +109,16 @@ private:
     void showAbout();
     void rememberRecent(const QString &path);
     [[nodiscard]] bool focusAcceptsTextInput() const;
+    [[nodiscard]] bool focusIsTextEditing() const;
+    void applyHoverMode();
+    void persistHoverMode();
+    void syncHoverActions();
+    void setPersistentHoverEnabled(bool enabled);
+    void setPersistentCrosshairsEnabled(bool enabled);
+    bool handleHoverLetter(QKeyEvent *event, bool pressed);
+    bool handleMarkerShortcut(QKeyEvent *event);
+    void nudgeMarkers(int percent, int direction, bool all_enabled);
+    void teardownUiConnections();
 
     VnaController *controller_ = nullptr;
     SerialControlWidget *serial_panel_ = nullptr;
@@ -109,6 +128,8 @@ private:
     AnalysisDialog *analysis_dialog_ = nullptr;
     AboutDialog *about_dialog_ = nullptr;
     QMenu *recent_menu_ = nullptr;
+    QAction *hover_readout_action_ = nullptr;
+    QAction *crosshairs_action_ = nullptr;
     QGridLayout *grid_ = nullptr;
     QWidget *grid_host_ = nullptr;
     QLabel *hover_label_ = nullptr;
@@ -117,6 +138,7 @@ private:
     QLabel *status_sweep_ = nullptr;
     std::array<Pane, 4> panes_{};
     DisplayLayout layout_{};
+    HoverModeController hover_mode_{};
 };
 
 }  // namespace nanovna

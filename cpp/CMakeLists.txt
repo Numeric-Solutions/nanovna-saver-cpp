@@ -144,6 +144,10 @@ add_library(nanovna_chart_math STATIC
     src/ui/charts/MarkerModel.hpp
     src/ui/charts/HoverReadout.cpp
     src/ui/charts/HoverReadout.hpp
+    src/ui/charts/HoverMode.cpp
+    src/ui/charts/HoverMode.hpp
+    src/ui/charts/MarkerStep.cpp
+    src/ui/charts/MarkerStep.hpp
     src/ui/charts/SmithGridMath.cpp
     src/ui/charts/SmithGridMath.hpp
     src/ui/charts/ChartData.cpp

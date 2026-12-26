@@ -110,12 +110,13 @@ void SmithChart::paintChart(QCanvasPainter *painter)
                             std::abs(box_end_.y() - box_start_.y()));
     }
     drawCrosshair(painter);
+    drawSnapHighlight(painter);
     drawReadoutPill(painter);
 }
 
 HoverHit SmithChart::hitTest(double pixel_x, double pixel_y) const
 {
-    return nearestSmithPoint(live_, view_, pixel_x, pixel_y);
+    return snapSmithTrace(live_, view_, pixel_x, pixel_y);
 }
 
 void SmithChart::populateContextMenu(QMenu *menu)
