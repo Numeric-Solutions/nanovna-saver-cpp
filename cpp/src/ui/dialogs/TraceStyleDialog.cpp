@@ -139,7 +139,10 @@ QWidget *TraceStyleDialog::buildTracePage(TraceEditors *editors, const QString &
 
 void TraceStyleDialog::connectLiveApply(TraceEditors &editors)
 {
-    connect(editors.line_color, &ColorSwatchButton::colorChanged, this, [this](const QColor &) {
+    connect(editors.line_color, &ColorSwatchButton::colorChanged, this, [this, &editors](const QColor &color) {
+        if (editors.match_line->isChecked()) {
+            editors.marker_color->setColor(color);
+        }
         applyStyles();
     });
     connect(editors.marker_color, &ColorSwatchButton::colorChanged, this, [this](const QColor &) {
@@ -150,7 +153,10 @@ void TraceStyleDialog::connectLiveApply(TraceEditors &editors)
     connect(editors.line_style, &QComboBox::currentIndexChanged, this, [this](int) { applyStyles(); });
     connect(editors.marker_shape, &QComboBox::currentIndexChanged, this, [this](int) { applyStyles(); });
     connect(editors.connected, &QCheckBox::toggled, this, [this](bool) { applyStyles(); });
-    connect(editors.match_line, &QCheckBox::toggled, this, [this, &editors](bool) {
+    connect(editors.match_line, &QCheckBox::toggled, this, [this, &editors](bool matched) {
+        if (matched) {
+            editors.marker_color->setColor(editors.line_color->color());
+        }
         syncMarkerColorEnabled(editors);
         applyStyles();
     });
@@ -171,7 +177,9 @@ void TraceStyleDialog::loadEditors(TraceEditors &editors, const TraceStyle &styl
     editors.connected->setChecked(style.connected);
     editors.marker_shape->setCurrentIndex(static_cast<int>(style.markerShape));
     editors.marker_size->setValue(style.markerSize);
-    editors.marker_color->setColor(style.markerColor.isValid() ? style.markerColor : style.lineColor);
+    editors.marker_color->setColor(style.markerUsesLineColor
+                                       ? style.lineColor
+                                       : (style.markerColor.isValid() ? style.markerColor : style.lineColor));
     editors.match_line->setChecked(style.markerUsesLineColor);
     syncMarkerColorEnabled(editors);
 }
