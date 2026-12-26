@@ -205,7 +205,8 @@ std::vector<DashSegment> generateClippedDashes(const std::vector<PixelPoint> &pi
 
 bool cartesianTraceNeedsFallbackDot(int finite_points, const TraceStyle &style)
 {
-    return finite_points == 1 && style.connected && style.markerShape == PointMarkerShape::None;
+    return finite_points == 1 && style.connected && style.lineStyle != LineStyle::None
+        && style.markerShape == PointMarkerShape::None;
 }
 
 void retargetTraceStyleColors(TraceStyle &style, const TraceStyle &from_defaults,

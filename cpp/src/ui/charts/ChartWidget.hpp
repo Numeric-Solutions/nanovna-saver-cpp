@@ -121,7 +121,6 @@ protected:
                          const TraceStyle &style) const;
     void drawStyledPixels(QCanvasPainter *painter, const std::vector<PixelPoint> &pixels,
                           const std::vector<char> &valid, const TraceStyle &style) const;
-    void drawPointMarker(QCanvasPainter *painter, const PixelPoint &pixel, const TraceStyle &style) const;
     void requestRepaint();
     void refreshHover();
     void syncHoverFromCursor();

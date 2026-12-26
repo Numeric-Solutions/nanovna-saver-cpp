@@ -337,6 +337,12 @@ void TestPopoutTraceStyle::traceStyleDialogRoundTrip()
     reset->click();
     QApplication::processEvents();
     QCOMPARE(window.currentTraceStyles(), defaults);
+    cancel = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleCancel"));
+    QVERIFY(cancel != nullptr);
+    cancel->click();
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, 4.0);
+    QCOMPARE(window.currentTraceStyles().primary.lineStyle, nanovna::LineStyle::Dashed);
 }
 
 void TestPopoutTraceStyle::gnomePickerHasFortyFiveSwatches()
@@ -376,13 +382,13 @@ void TestPopoutTraceStyle::reopenTraceStyleDialogCancelStillReverts()
     QApplication::processEvents();
     QCOMPARE(window.currentTraceStyles().primary.lineWidth, 4.0);
 
+    width->setValue(1.2);
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, 1.2);
     window.showTraceStyleDialog();
     QApplication::processEvents();
-    width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("primaryLineWidth"));
     auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleCancel"));
-    QVERIFY(width != nullptr);
     QVERIFY(cancel != nullptr);
-    width->setValue(1.2);
     cancel->click();
     QApplication::processEvents();
     QCOMPARE(window.currentTraceStyles().primary.lineWidth, 4.0);
@@ -508,9 +514,18 @@ void TestPopoutTraceStyle::closeRevertsUnconfirmedTracePreview()
 
 void TestPopoutTraceStyle::colorPickerButtonsStayThemed()
 {
-    nanovna::ColorSwatchButton swatch;
-    swatch.setColor(QColor(0xff, 0x78, 0x00));
-    QVERIFY(swatch.styleSheet().contains(QStringLiteral("QPushButton#colorSwatchButton")));
+    nanovna::TraceStyleDialog dialog(nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark),
+                                     nanovna::ChartThemeMode::Dark);
+    auto *line = dialog.findChild<nanovna::ColorSwatchButton *>(QStringLiteral("primaryLineColor"));
+    auto *marker = dialog.findChild<nanovna::ColorSwatchButton *>(QStringLiteral("primaryMarkerColor"));
+    QVERIFY(line != nullptr);
+    QVERIFY(marker != nullptr);
+    QCOMPARE(line->objectName(), QStringLiteral("primaryLineColor"));
+    QVERIFY(line->styleSheet().contains(QStringLiteral("QPushButton {")));
+    QVERIFY(line->styleSheet().contains(QStringLiteral("#99c1f1")));
+    QVERIFY(!line->styleSheet().contains(QStringLiteral("#colorSwatchButton")));
+    QVERIFY(marker->styleSheet().contains(QStringLiteral("#99c1f1")));
+
     nanovna::GnomeColorPickerDialog picker(QColor(0xff, 0xff, 0xff));
     auto *custom = picker.findChild<QPushButton *>(QStringLiteral("gnomeCustomColor"));
     QVERIFY(custom != nullptr);

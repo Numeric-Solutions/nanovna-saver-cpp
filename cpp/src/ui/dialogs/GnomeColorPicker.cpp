@@ -171,9 +171,8 @@ void ColorSwatchButton::openPicker()
 void ColorSwatchButton::refreshAppearance()
 {
     setText(colorToHex(color_));
-    setStyleSheet(
-        QStringLiteral("QPushButton#colorSwatchButton { background-color: %1; color: %2; border: 1px solid #5e5c64; }")
-            .arg(colorToHex(color_), contrastText(color_)));
+    setStyleSheet(QStringLiteral("QPushButton { background-color: %1; color: %2; border: 1px solid #5e5c64; }")
+                      .arg(colorToHex(color_), contrastText(color_)));
 }
 
 }  // namespace nanovna

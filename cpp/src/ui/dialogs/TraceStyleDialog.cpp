@@ -249,8 +249,6 @@ void TraceStyleDialog::resetToDefaults()
 {
     setStyles(defaultTraceStyles(theme_));
     applyStyles();
-    original_ = current_;
-    emit stylesCommitted(current_);
 }
 
 void TraceStyleDialog::revertAndReject()

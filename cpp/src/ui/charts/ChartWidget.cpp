@@ -418,14 +418,6 @@ void ChartWidget::drawStyledTrace(QCanvasPainter *painter, const std::vector<Cha
     drawStyledPixels(painter, pixels, valid, style);
 }
 
-void ChartWidget::drawPointMarker(QCanvasPainter *painter, const PixelPoint &pixel,
-                                  const TraceStyle &style) const
-{
-    std::vector<PixelPoint> pixels{pixel};
-    std::vector<char> valid{1};
-    drawStyledPixels(painter, pixels, valid, style);
-}
-
 void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<PixelPoint> &pixels,
                                    const std::vector<char> &valid, const TraceStyle &style) const
 {
@@ -436,13 +428,10 @@ void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<Pi
     const PlotRect plot = viewport_.plotRect();
     const bool draw_line = sanitized.connected && sanitized.lineStyle != LineStyle::None;
     int finite_points = 0;
-    PixelPoint single_point{};
     for (std::size_t i = 0; i < pixels.size(); ++i) {
-        if (valid[i] == 0) {
-            continue;
+        if (valid[i] != 0) {
+            ++finite_points;
         }
-        ++finite_points;
-        single_point = pixels[i];
     }
     if (draw_line) {
         painter->setStrokeStyle(sanitized.lineColor);
@@ -511,11 +500,7 @@ void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<Pi
         visible.push_back(pixel);
     }
     if (visible.empty()) {
-        if (cartesianTraceNeedsFallbackDot(finite_points, sanitized)) {
-            visible.push_back(single_point);
-        } else {
-            return;
-        }
+        return;
     }
 
     painter->beginPath();

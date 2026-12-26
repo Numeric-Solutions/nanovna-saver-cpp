@@ -219,6 +219,9 @@ void TestTraceStyle::singlePointFallbackDot()
     QVERIFY(!nanovna::cartesianTraceNeedsFallbackDot(2, style));
     style.markerShape = nanovna::PointMarkerShape::Circle;
     QVERIFY(!nanovna::cartesianTraceNeedsFallbackDot(1, style));
+    style.markerShape = nanovna::PointMarkerShape::None;
+    style.lineStyle = nanovna::LineStyle::None;
+    QVERIFY(!nanovna::cartesianTraceNeedsFallbackDot(1, style));
 }
 
 void TestTraceStyle::perColorThemeRetarget()
