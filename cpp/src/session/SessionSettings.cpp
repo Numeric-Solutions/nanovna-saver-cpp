@@ -19,6 +19,8 @@
 
 #include "session/SessionSettings.hpp"
 
+#include "ui/charts/TraceStyle.hpp"
+
 #include <QFileInfo>
 #include <QSettings>
 #include <QVariant>
@@ -161,6 +163,95 @@ PersistedHoverSettings loadHoverSettings(const QSettings &settings)
         hover.show_crosshairs = false;
     }
     return hover;
+}
+
+namespace {
+
+QString tracePrefix(const QString &role)
+{
+    return QStringLiteral("trace/%1/").arg(role);
+}
+
+void saveOneTraceStyle(QSettings &settings, const QString &role, const TraceStyle &style)
+{
+    const QString prefix = tracePrefix(role);
+    settings.setValue(prefix + QStringLiteral("lineColor"), colorToHex(style.lineColor));
+    settings.setValue(prefix + QStringLiteral("lineWidth"), style.lineWidth);
+    settings.setValue(prefix + QStringLiteral("lineStyle"), lineStyleName(style.lineStyle));
+    settings.setValue(prefix + QStringLiteral("connected"), style.connected);
+    settings.setValue(prefix + QStringLiteral("markerShape"), pointMarkerShapeName(style.markerShape));
+    settings.setValue(prefix + QStringLiteral("markerSize"), style.markerSize);
+    settings.setValue(prefix + QStringLiteral("markerColor"), colorToHex(style.markerColor));
+    settings.setValue(prefix + QStringLiteral("markerUsesLineColor"), style.markerUsesLineColor);
+}
+
+TraceStyle loadOneTraceStyle(const QSettings &settings, const QString &role, const TraceStyle &fallback)
+{
+    TraceStyle style = fallback;
+    const QString prefix = tracePrefix(role);
+    if (settings.contains(prefix + QStringLiteral("lineColor"))) {
+        style.lineColor =
+            colorFromHex(settings.value(prefix + QStringLiteral("lineColor")).toString(), fallback.lineColor);
+    }
+    if (settings.contains(prefix + QStringLiteral("lineWidth"))) {
+        bool ok = false;
+        const double width = settings.value(prefix + QStringLiteral("lineWidth")).toDouble(&ok);
+        style.lineWidth = ok ? width : fallback.lineWidth;
+    }
+    if (settings.contains(prefix + QStringLiteral("lineStyle"))) {
+        bool ok = false;
+        style.lineStyle =
+            lineStyleFromName(settings.value(prefix + QStringLiteral("lineStyle")).toString(), &ok);
+        if (!ok) {
+            style.lineStyle = fallback.lineStyle;
+        }
+    }
+    if (settings.contains(prefix + QStringLiteral("connected"))) {
+        style.connected = settings.value(prefix + QStringLiteral("connected")).toBool();
+    }
+    if (settings.contains(prefix + QStringLiteral("markerShape"))) {
+        bool ok = false;
+        style.markerShape = pointMarkerShapeFromName(
+            settings.value(prefix + QStringLiteral("markerShape")).toString(), &ok);
+        if (!ok) {
+            style.markerShape = fallback.markerShape;
+        }
+    }
+    if (settings.contains(prefix + QStringLiteral("markerSize"))) {
+        bool ok = false;
+        const double size = settings.value(prefix + QStringLiteral("markerSize")).toDouble(&ok);
+        style.markerSize = ok ? size : fallback.markerSize;
+    }
+    if (settings.contains(prefix + QStringLiteral("markerColor"))) {
+        style.markerColor = colorFromHex(settings.value(prefix + QStringLiteral("markerColor")).toString(),
+                                         fallback.markerColor);
+    }
+    if (settings.contains(prefix + QStringLiteral("markerUsesLineColor"))) {
+        style.markerUsesLineColor = settings.value(prefix + QStringLiteral("markerUsesLineColor")).toBool();
+    }
+    return sanitizeTraceStyle(style, fallback);
+}
+
+}  // namespace
+
+void saveTraceStyles(QSettings &settings, const TraceStyleSet &styles)
+{
+    saveOneTraceStyle(settings, QStringLiteral("primary"), styles.primary);
+    saveOneTraceStyle(settings, QStringLiteral("reference"), styles.reference);
+}
+
+TraceStyleSet loadTraceStyles(const QSettings &settings, ChartThemeMode mode)
+{
+    const TraceStyleSet defaults = defaultTraceStyles(mode);
+    TraceStyleSet styles;
+    styles.primary = loadOneTraceStyle(settings, QStringLiteral("primary"), defaults.primary);
+    styles.reference = loadOneTraceStyle(settings, QStringLiteral("reference"), defaults.reference);
+    return styles;
+}
+
+void resetTraceStyles(QSettings &settings)
+{
+    settings.remove(QStringLiteral("trace"));
 }
 
 void rememberRecentFile(QSettings &settings, const QString &path)

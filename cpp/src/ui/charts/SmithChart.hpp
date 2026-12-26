@@ -49,7 +49,7 @@ protected:
 private:
     void drawGrid(QCanvasPainter *painter) const;
     void drawGammaTrace(QCanvasPainter *painter, const std::vector<Datapoint> &sweep,
-                        const QColor &color) const;
+                        const TraceStyle &style) const;
     void drawSmithMarkers(QCanvasPainter *painter) const;
     void strokeGammaArc(QCanvasPainter *painter, const SmithArc &arc) const;
     void strokeGammaCircle(QCanvasPainter *painter, const SmithCircle &circle) const;

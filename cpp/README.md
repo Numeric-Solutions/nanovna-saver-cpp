@@ -33,8 +33,9 @@ Libraries:
 - `nanovna_hardware` — headless transport, VNA drivers, `ReplayVNA`, and
   async `SweepWorker` (`nanovna_core`, `Qt6::Core`, `Qt6::SerialPort` only)
 - `nanovna_chart_math` — headless chart viewport, ticks, markers, hover
-  lookup, Smith geometry, and series transforms (`nanovna_core`,
-  `Qt6::Core`, `Qt6::Gui`; no GPU surface)
+  lookup, Smith geometry, series transforms, Igor-style `TraceStyle`, and
+  the embedded GNOME HIG 9×5 palette (`nanovna_core`, `Qt6::Core`,
+  `Qt6::Gui`; no GPU surface)
 - `nanovna_session` — headless `VnaController`, sweep/marker/display
   models, and analysis reports (`Qt6::Core`, `nanovna_core`,
   `nanovna_hardware`, `nanovna_chart_math`; no Widgets, no GPU)

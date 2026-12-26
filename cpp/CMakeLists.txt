@@ -136,6 +136,8 @@ add_library(nanovna_chart_math STATIC
     src/ui/charts/ChartTypes.hpp
     src/ui/charts/ChartTheme.cpp
     src/ui/charts/ChartTheme.hpp
+    src/ui/charts/TraceStyle.cpp
+    src/ui/charts/TraceStyle.hpp
     src/ui/charts/ChartViewport.cpp
     src/ui/charts/ChartViewport.hpp
     src/ui/charts/AxisTicks.cpp
@@ -217,6 +219,12 @@ add_library(nanovna_ui STATIC
     src/ui/dialogs/DisplaySettingsDialog.hpp
     src/ui/dialogs/AboutDialog.cpp
     src/ui/dialogs/AboutDialog.hpp
+    src/ui/dialogs/GnomeColorPicker.cpp
+    src/ui/dialogs/GnomeColorPicker.hpp
+    src/ui/dialogs/TraceStyleDialog.cpp
+    src/ui/dialogs/TraceStyleDialog.hpp
+    src/ui/charts/ChartPopoutWindow.cpp
+    src/ui/charts/ChartPopoutWindow.hpp
     src/ui/charts/ChartWidget.cpp
     src/ui/charts/ChartWidget.hpp
     src/ui/charts/FrequencyChart.cpp

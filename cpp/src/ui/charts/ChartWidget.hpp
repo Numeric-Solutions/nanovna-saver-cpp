@@ -25,6 +25,7 @@
 #include "ui/charts/ChartViewport.hpp"
 #include "ui/charts/HoverReadout.hpp"
 #include "ui/charts/MarkerModel.hpp"
+#include "ui/charts/TraceStyle.hpp"
 
 #include <QCanvasPainterWidget>
 #include <QPointF>
@@ -50,6 +51,11 @@ public:
 
     void setTheme(const ChartTheme &theme);
     [[nodiscard]] const ChartTheme &theme() const noexcept { return theme_; }
+
+    void setTraceStyles(const TraceStyleSet &styles);
+    [[nodiscard]] const TraceStyleSet &traceStyles() const noexcept { return trace_styles_; }
+    void setPoppedOut(bool popped_out);
+    [[nodiscard]] bool poppedOut() const noexcept { return popped_out_; }
 
     void setLiveData(std::vector<Datapoint> sweep);
     void setReferenceData(std::vector<Datapoint> sweep);
@@ -81,6 +87,8 @@ signals:
     void hoverReadoutToggled(bool enabled);
     void crosshairsToggled(bool enabled);
     void markerNudgeRequested(int percent, int direction, bool all_enabled);
+    void popOutToggleRequested();
+    void traceStyleRequested();
 
 protected:
     void paint(QCanvasPainter *painter) override;
@@ -111,11 +119,18 @@ protected:
     void drawMarkersCartesian(QCanvasPainter *painter, const std::vector<ChartPoint> &series) const;
     void drawPolyline(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
                       const QColor &color, double width) const;
+    void drawStyledTrace(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
+                         const TraceStyle &style) const;
+    void drawStyledPixels(QCanvasPainter *painter, const std::vector<PixelPoint> &pixels,
+                          const std::vector<char> &valid, const TraceStyle &style) const;
+    void drawPointMarker(QCanvasPainter *painter, const PixelPoint &pixel, const TraceStyle &style) const;
     void requestRepaint();
     void refreshHover();
     void syncHoverFromCursor();
 
     ChartTheme theme_ = ChartTheme::dark();
+    TraceStyleSet trace_styles_ = defaultTraceStyles(ChartThemeMode::Dark);
+    bool popped_out_ = false;
     ChartViewport viewport_;
     MarkerModel markers_;
     std::vector<Datapoint> live_;
