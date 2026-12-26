@@ -337,10 +337,17 @@ public:
 
     [[nodiscard]] hid_t get() const noexcept { return id_; }
     [[nodiscard]] bool valid() const noexcept { return id_ >= 0; }
-    void release() noexcept
+    [[nodiscard]] bool closeNow()
     {
+        if (id_ < 0 || closer_ == nullptr) {
+            id_ = -1;
+            closer_ = nullptr;
+            return true;
+        }
+        const herr_t status = closer_(id_);
         id_ = -1;
         closer_ = nullptr;
+        return status >= 0;
     }
 
 private:
@@ -388,10 +395,45 @@ void writeInt32Attr(hid_t object, const char *name, std::int32_t value)
 {
     H5Handle space(H5Screate(H5S_SCALAR), H5Sclose);
     requireH5(space.valid(), "failed to create scalar dataspace");
-    H5Handle attr(H5Acreate2(object, name, H5T_NATIVE_INT32, space.get(), H5P_DEFAULT, H5P_DEFAULT),
+    H5Handle attr(H5Acreate2(object, name, H5T_STD_I32LE, space.get(), H5P_DEFAULT, H5P_DEFAULT),
                   H5Aclose);
     requireH5(attr.valid(), "failed to create integer attribute");
     requireH5(H5Awrite(attr.get(), H5T_NATIVE_INT32, &value) >= 0, "failed to write integer attribute");
+}
+
+void writeVlenStringAttr(hid_t object, const char *name, const QString &text)
+{
+    const QByteArray utf8 = text.toUtf8();
+    const char *value = utf8.constData();
+    H5Handle type(H5Tcopy(H5T_C_S1), H5Tclose);
+    requireH5(type.valid(), "failed to copy string type");
+    requireH5(H5Tset_size(type.get(), H5T_VARIABLE) >= 0, "failed to set variable string size");
+    requireH5(H5Tset_cset(type.get(), H5T_CSET_UTF8) >= 0, "failed to set UTF-8 charset");
+    H5Handle space(H5Screate(H5S_SCALAR), H5Sclose);
+    requireH5(space.valid(), "failed to create scalar dataspace");
+    H5Handle attr(H5Acreate2(object, name, type.get(), space.get(), H5P_DEFAULT, H5P_DEFAULT),
+                  H5Aclose);
+    requireH5(attr.valid(), "failed to create string attribute");
+    requireH5(H5Awrite(attr.get(), type.get(), &value) >= 0, "failed to write string attribute");
+}
+
+void writeRootExperimentAttributes(hid_t file)
+{
+    writeVlenStringAttr(file, "IGORPlatform", QStringLiteral("Windows"));
+    writeVlenStringAttr(file, "IGORArchitecture", QStringLiteral("Intel"));
+    writeInt32Attr(file, "IGORAppBits", 64);
+    writeVlenStringAttr(file, "IGORSystemTextEncodingName", QStringLiteral("Windows-1252"));
+    writeInt32Attr(file, "IGORSystemTextEncodingCode", 3);
+    writeVlenStringAttr(file, "IGORFileVersion", QStringLiteral("9.0.5.1"));
+    writeDoubleAttr(file, "IGORVersion", 9.05);
+    writeDoubleAttr(file, "IGORRequiredVersion", 9.0);
+    writeVlenStringAttr(
+        file, "IGORRequiredVersionReason",
+        QStringLiteral(
+            "Versions of Igor Pro before 9.00 do not support loading experiments from HDF5 experiment files."));
+    writeInt32Attr(file, "IGORBuildNumber", 56551);
+    writeInt32Attr(file, "IGORRequiredBuildNumber", 0);
+    writeVlenStringAttr(file, "IGORDefaultFont", QStringLiteral("Tahoma"));
 }
 
 void writeDoubleAttr(hid_t object, const char *name, double value)
@@ -475,10 +517,15 @@ void writeWaveDataset(hid_t group, const char *name, const std::vector<double> &
         writeInt32Attr(dataset.get(), "IGORComplexWave", 1);
     }
     writeUnitsAttr(dataset.get(), data_units, scale.uniform ? QStringLiteral("Hz") : QString{});
-    writeFixedStringAttr(dataset.get(), "IGORWaveNote", note);
+    if (!note.isEmpty()) {
+        writeFixedStringAttr(dataset.get(), "IGORWaveNote", note);
+    }
     if (scale.uniform) {
         writeScalingAttr(dataset.get(), scale.start_hz, scale.delta_hz);
+    } else {
+        writeScalingAttr(dataset.get(), 0.0, 1.0);
     }
+    requireH5(dataset.closeNow(), "failed to close wave dataset");
 }
 
 std::filesystem::path nativePath(const QString &path)
@@ -498,20 +545,6 @@ bool replaceFileAtomically(const QString &temp_path, const QString &dest_path, Q
     if (ec) {
         QFile::remove(temp_path);
         setError(error, QStringLiteral("Failed to replace %1").arg(dest_path));
-        return false;
-    }
-    return true;
-}
-
-bool flushAndCloseH5File(hid_t file_id, QString *error)
-{
-    if (H5Fflush(file_id, H5F_SCOPE_GLOBAL) < 0) {
-        H5Fclose(file_id);
-        setError(error, QStringLiteral("Failed to flush HDF5 export"));
-        return false;
-    }
-    if (H5Fclose(file_id) < 0) {
-        setError(error, QStringLiteral("Failed to close HDF5 export"));
         return false;
     }
     return true;
@@ -679,7 +712,6 @@ bool exportIgorH5xp(const QString &path, const SweepExportData &sweep, QString *
     return false;
 #else
     QString temp_path;
-    hid_t file_id = -1;
     try {
         validateSweep(sweep);
         const QFileInfo info(path);
@@ -716,8 +748,7 @@ bool exportIgorH5xp(const QString &path, const SweepExportData &sweep, QString *
 
         {
             H5Handle file = makeFile(temp_path);
-            file_id = file.get();
-            writeDoubleAttr(file.get(), "IGORRequiredVersion", 9.00);
+            writeRootExperimentAttributes(file.get());
             H5Handle packed = makeGroup(file.get(), "Packed Data");
             writeWaveDataset(packed.get(), "Freq_Hz", freq, 0x04, false, QStringLiteral("Hz"), note,
                              scale);
@@ -748,19 +779,13 @@ bool exportIgorH5xp(const QString &path, const SweepExportData &sweep, QString *
                                  QStringLiteral("deg"), note, scale);
                 writeWaveDataset(packed.get(), "S21", s21_complex, 0x05, true, QString{}, note, scale);
             }
-            file.release();
+            requireH5(packed.closeNow(), "failed to close Packed Data group");
+            requireH5(H5Fflush(file.get(), H5F_SCOPE_GLOBAL) >= 0, "failed to flush HDF5 export");
+            requireH5(file.closeNow(), "failed to close HDF5 export");
         }
 
-        if (!flushAndCloseH5File(file_id, error)) {
-            QFile::remove(temp_path);
-            return false;
-        }
-        file_id = -1;
         return replaceFileAtomically(temp_path, path, error);
     } catch (const std::exception &ex) {
-        if (file_id >= 0) {
-            H5Fclose(file_id);
-        }
         if (!temp_path.isEmpty()) {
             QFile::remove(temp_path);
         }

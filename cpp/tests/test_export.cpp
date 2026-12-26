@@ -50,6 +50,7 @@ private slots:
     void itxUniformAndUnevenScaling();
     void csvShortestRoundTrip();
     void h5xpSupportFlag();
+    void h5xpRootExperimentAttributes();
     void h5xpOnePort();
     void h5xpTwoPort();
     void h5xpEmptySweepDoesNotTruncate();
@@ -254,6 +255,149 @@ std::int32_t readIntAttr(hid_t object, const char *name)
     return value;
 }
 
+double readDoubleAttr(hid_t object, const char *name)
+{
+    const hid_t attr = H5Aopen(object, name, H5P_DEFAULT);
+    if (attr < 0) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    double value = 0.0;
+    H5Aread(attr, H5T_NATIVE_DOUBLE, &value);
+    H5Aclose(attr);
+    return value;
+}
+
+QString readVlenStringAttr(hid_t object, const char *name)
+{
+    const hid_t attr = H5Aopen(object, name, H5P_DEFAULT);
+    if (attr < 0) {
+        return {};
+    }
+    const hid_t type = H5Aget_type(attr);
+    char *value = nullptr;
+    H5Aread(attr, type, &value);
+    const QString text = QString::fromUtf8(value != nullptr ? value : "");
+    if (value != nullptr) {
+        H5free_memory(value);
+    }
+    H5Tclose(type);
+    H5Aclose(attr);
+    return text;
+}
+
+bool verifyScalarAttrSpace(hid_t attr)
+{
+    const hid_t space = H5Aget_space(attr);
+    if (!QTest::qVerify(space >= 0, "space >= 0", "attribute dataspace", __FILE__, __LINE__)) {
+        return false;
+    }
+    if (!QTest::qCompare(H5Sget_simple_extent_type(space), H5S_SCALAR, "extent", "H5S_SCALAR",
+                         __FILE__, __LINE__)) {
+        H5Sclose(space);
+        return false;
+    }
+    return QTest::qVerify(H5Sclose(space) >= 0, "H5Sclose(space) >= 0", "close dataspace", __FILE__,
+                          __LINE__);
+}
+
+bool verifyVlenUtf8StringAttr(hid_t object, const char *name, const QString &expected)
+{
+    if (!QTest::qVerify(H5Aexists(object, name) > 0, "H5Aexists > 0", name, __FILE__, __LINE__)) {
+        return false;
+    }
+    const hid_t attr = H5Aopen(object, name, H5P_DEFAULT);
+    if (!QTest::qVerify(attr >= 0, "attr >= 0", name, __FILE__, __LINE__)) {
+        return false;
+    }
+    const hid_t type = H5Aget_type(attr);
+    if (!QTest::qVerify(type >= 0, "type >= 0", name, __FILE__, __LINE__)) {
+        H5Aclose(attr);
+        return false;
+    }
+    const bool ok = QTest::qCompare(H5Tget_class(type), H5T_STRING, "class", "H5T_STRING", __FILE__,
+                                    __LINE__)
+        && QTest::qVerify(H5Tis_variable_str(type) > 0, "variable UTF-8 string", name, __FILE__,
+                          __LINE__)
+        && QTest::qCompare(H5Tget_cset(type), H5T_CSET_UTF8, "cset", "H5T_CSET_UTF8", __FILE__,
+                           __LINE__)
+        && verifyScalarAttrSpace(attr)
+        && QTest::qCompare(readVlenStringAttr(object, name), expected, "value", "expected", __FILE__,
+                           __LINE__);
+    H5Tclose(type);
+    H5Aclose(attr);
+    return ok;
+}
+
+bool verifyInt32Attr(hid_t object, const char *name, std::int32_t expected)
+{
+    if (!QTest::qVerify(H5Aexists(object, name) > 0, "H5Aexists > 0", name, __FILE__, __LINE__)) {
+        return false;
+    }
+    const hid_t attr = H5Aopen(object, name, H5P_DEFAULT);
+    if (!QTest::qVerify(attr >= 0, "attr >= 0", name, __FILE__, __LINE__)) {
+        return false;
+    }
+    const hid_t type = H5Aget_type(attr);
+    if (!QTest::qVerify(type >= 0, "type >= 0", name, __FILE__, __LINE__)) {
+        H5Aclose(attr);
+        return false;
+    }
+    const bool ok = QTest::qCompare(H5Tget_class(type), H5T_INTEGER, "class", "H5T_INTEGER",
+                                    __FILE__, __LINE__)
+        && QTest::qCompare(static_cast<int>(H5Tget_size(type)), 4, "size", "4", __FILE__, __LINE__)
+        && verifyScalarAttrSpace(attr)
+        && QTest::qCompare(readIntAttr(object, name), expected, "value", "expected", __FILE__,
+                           __LINE__);
+    H5Tclose(type);
+    H5Aclose(attr);
+    return ok;
+}
+
+bool verifyFloat64Attr(hid_t object, const char *name, double expected)
+{
+    if (!QTest::qVerify(H5Aexists(object, name) > 0, "H5Aexists > 0", name, __FILE__, __LINE__)) {
+        return false;
+    }
+    const hid_t attr = H5Aopen(object, name, H5P_DEFAULT);
+    if (!QTest::qVerify(attr >= 0, "attr >= 0", name, __FILE__, __LINE__)) {
+        return false;
+    }
+    const hid_t type = H5Aget_type(attr);
+    if (!QTest::qVerify(type >= 0, "type >= 0", name, __FILE__, __LINE__)) {
+        H5Aclose(attr);
+        return false;
+    }
+    const bool ok = QTest::qCompare(H5Tget_class(type), H5T_FLOAT, "class", "H5T_FLOAT", __FILE__,
+                                    __LINE__)
+        && QTest::qCompare(static_cast<int>(H5Tget_size(type)), 8, "size", "8", __FILE__, __LINE__)
+        && verifyScalarAttrSpace(attr)
+        && QTest::qCompare(readDoubleAttr(object, name), expected, "value", "expected", __FILE__,
+                           __LINE__);
+    H5Tclose(type);
+    H5Aclose(attr);
+    return ok;
+}
+
+bool verifyRootExperimentAttributes(hid_t file)
+{
+    return verifyVlenUtf8StringAttr(file, "IGORPlatform", QStringLiteral("Windows"))
+        && verifyVlenUtf8StringAttr(file, "IGORArchitecture", QStringLiteral("Intel"))
+        && verifyInt32Attr(file, "IGORAppBits", 64)
+        && verifyVlenUtf8StringAttr(file, "IGORSystemTextEncodingName",
+                                    QStringLiteral("Windows-1252"))
+        && verifyInt32Attr(file, "IGORSystemTextEncodingCode", 3)
+        && verifyVlenUtf8StringAttr(file, "IGORFileVersion", QStringLiteral("9.0.5.1"))
+        && verifyFloat64Attr(file, "IGORVersion", 9.05)
+        && verifyFloat64Attr(file, "IGORRequiredVersion", 9.0)
+        && verifyVlenUtf8StringAttr(
+            file, "IGORRequiredVersionReason",
+            QStringLiteral(
+                "Versions of Igor Pro before 9.00 do not support loading experiments from HDF5 experiment files."))
+        && verifyInt32Attr(file, "IGORBuildNumber", 56551)
+        && verifyInt32Attr(file, "IGORRequiredBuildNumber", 0)
+        && verifyVlenUtf8StringAttr(file, "IGORDefaultFont", QStringLiteral("Tahoma"));
+}
+
 QString readNoteAttr(hid_t object)
 {
     const hid_t attr = H5Aopen(object, "IGORWaveNote", H5P_DEFAULT);
@@ -289,6 +433,127 @@ QStringList readUnitsAttr(hid_t object)
     return units;
 }
 
+std::vector<double> readScalingAttr(hid_t object)
+{
+    const hid_t attr = H5Aopen(object, "IGORWaveScaling", H5P_DEFAULT);
+    if (attr < 0) {
+        return {};
+    }
+    const hid_t space = H5Aget_space(attr);
+    hsize_t dims[2] = {0, 0};
+    H5Sget_simple_extent_dims(space, dims, nullptr);
+    std::vector<double> values(static_cast<std::size_t>(dims[0] * dims[1]), 0.0);
+    H5Aread(attr, H5T_NATIVE_DOUBLE, values.data());
+    H5Sclose(space);
+    H5Aclose(attr);
+    return values;
+}
+
+bool verifyWaveUnitsAttr(hid_t object, const QString &data_units, const QString &x_units)
+{
+    if (!QTest::qVerify(H5Aexists(object, "IGORWaveUnits") > 0, "IGORWaveUnits exists", "",
+                        __FILE__, __LINE__)) {
+        return false;
+    }
+    const hid_t attr = H5Aopen(object, "IGORWaveUnits", H5P_DEFAULT);
+    if (!QTest::qVerify(attr >= 0, "attr >= 0", "IGORWaveUnits", __FILE__, __LINE__)) {
+        return false;
+    }
+    const hid_t type = H5Aget_type(attr);
+    const hid_t space = H5Aget_space(attr);
+    hsize_t dims[1] = {0};
+    if (space >= 0) {
+        H5Sget_simple_extent_dims(space, dims, nullptr);
+    }
+    const QStringList units = readUnitsAttr(object);
+    const bool ok = QTest::qVerify(type >= 0, "type >= 0", "IGORWaveUnits", __FILE__, __LINE__)
+        && QTest::qCompare(H5Tget_class(type), H5T_STRING, "class", "H5T_STRING", __FILE__,
+                           __LINE__)
+        && QTest::qVerify(H5Tis_variable_str(type) > 0, "variable UTF-8 strings", "IGORWaveUnits",
+                          __FILE__, __LINE__)
+        && QTest::qCompare(H5Tget_cset(type), H5T_CSET_UTF8, "cset", "H5T_CSET_UTF8", __FILE__,
+                           __LINE__)
+        && QTest::qVerify(space >= 0, "space >= 0", "IGORWaveUnits", __FILE__, __LINE__)
+        && QTest::qCompare(H5Sget_simple_extent_ndims(space), 1, "ndims", "1", __FILE__, __LINE__)
+        && QTest::qCompare(static_cast<int>(dims[0]), 2, "count", "2", __FILE__, __LINE__)
+        && QTest::qCompare(units.size(), 2, "units.size", "2", __FILE__, __LINE__)
+        && QTest::qCompare(units.value(0), data_units, "data units", "expected", __FILE__,
+                           __LINE__)
+        && QTest::qCompare(units.value(1), x_units, "x units", "expected", __FILE__, __LINE__);
+    if (space >= 0) {
+        H5Sclose(space);
+    }
+    if (type >= 0) {
+        H5Tclose(type);
+    }
+    H5Aclose(attr);
+    return ok;
+}
+
+bool verifyWaveScalingAttr(hid_t object, double x_delta, double x_offset)
+{
+    if (!QTest::qVerify(H5Aexists(object, "IGORWaveScaling") > 0, "IGORWaveScaling exists", "",
+                        __FILE__, __LINE__)) {
+        return false;
+    }
+    const hid_t attr = H5Aopen(object, "IGORWaveScaling", H5P_DEFAULT);
+    if (!QTest::qVerify(attr >= 0, "attr >= 0", "IGORWaveScaling", __FILE__, __LINE__)) {
+        return false;
+    }
+    const hid_t type = H5Aget_type(attr);
+    const hid_t space = H5Aget_space(attr);
+    hsize_t dims[2] = {0, 0};
+    if (space >= 0) {
+        H5Sget_simple_extent_dims(space, dims, nullptr);
+    }
+    const std::vector<double> scaling = readScalingAttr(object);
+    const bool ok = QTest::qVerify(type >= 0, "type >= 0", "IGORWaveScaling", __FILE__, __LINE__)
+        && QTest::qCompare(H5Tget_class(type), H5T_FLOAT, "class", "H5T_FLOAT", __FILE__, __LINE__)
+        && QTest::qCompare(static_cast<int>(H5Tget_size(type)), 8, "size", "8", __FILE__, __LINE__)
+        && QTest::qVerify(space >= 0, "space >= 0", "IGORWaveScaling", __FILE__, __LINE__)
+        && QTest::qCompare(H5Sget_simple_extent_ndims(space), 2, "ndims", "2", __FILE__, __LINE__)
+        && QTest::qCompare(static_cast<int>(dims[0]), 2, "rows", "2", __FILE__, __LINE__)
+        && QTest::qCompare(static_cast<int>(dims[1]), 2, "cols", "2", __FILE__, __LINE__)
+        && QTest::qCompare(static_cast<int>(scaling.size()), 4, "scaling.size", "4", __FILE__,
+                           __LINE__)
+        && QTest::qCompare(scaling[0], 0.0, "data delta", "0", __FILE__, __LINE__)
+        && QTest::qCompare(scaling[1], 0.0, "data offset", "0", __FILE__, __LINE__)
+        && QTest::qCompare(scaling[2], x_delta, "x delta", "expected", __FILE__, __LINE__)
+        && QTest::qCompare(scaling[3], x_offset, "x offset", "expected", __FILE__, __LINE__);
+    if (space >= 0) {
+        H5Sclose(space);
+    }
+    if (type >= 0) {
+        H5Tclose(type);
+    }
+    H5Aclose(attr);
+    return ok;
+}
+
+bool verifyFloat64Dataset(hid_t dataset, int expected_points)
+{
+    const hid_t type = H5Dget_type(dataset);
+    const hid_t space = H5Dget_space(dataset);
+    hsize_t dims[1] = {0};
+    if (space >= 0) {
+        H5Sget_simple_extent_dims(space, dims, nullptr);
+    }
+    const bool ok = QTest::qVerify(type >= 0, "type >= 0", "dataset type", __FILE__, __LINE__)
+        && QTest::qCompare(H5Tget_class(type), H5T_FLOAT, "class", "H5T_FLOAT", __FILE__, __LINE__)
+        && QTest::qCompare(static_cast<int>(H5Tget_size(type)), 8, "size", "8", __FILE__, __LINE__)
+        && QTest::qVerify(space >= 0, "space >= 0", "dataset space", __FILE__, __LINE__)
+        && QTest::qCompare(H5Sget_simple_extent_ndims(space), 1, "ndims", "1", __FILE__, __LINE__)
+        && QTest::qCompare(static_cast<int>(dims[0]), expected_points, "points", "expected",
+                           __FILE__, __LINE__);
+    if (space >= 0) {
+        H5Sclose(space);
+    }
+    if (type >= 0) {
+        H5Tclose(type);
+    }
+    return ok;
+}
+
 std::vector<double> readDataset(hid_t group, const char *name)
 {
     const hid_t dataset = H5Dopen2(group, name, H5P_DEFAULT);
@@ -307,6 +572,25 @@ std::vector<double> readDataset(hid_t group, const char *name)
 }  // namespace
 #endif
 
+void TestExport::h5xpRootExperimentAttributes()
+{
+#ifndef NANOVNA_ENABLE_IGOR_H5XP
+    QSKIP("HDF5 .h5xp export is disabled");
+#else
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("root.h5xp"));
+    QString error;
+    QVERIFY2(nanovna::exportIgorH5xp(path, onePortSweep(), &error), qPrintable(error));
+
+    const hid_t file = H5Fopen(path.toUtf8().constData(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    QVERIFY(file >= 0);
+    QVERIFY(verifyRootExperimentAttributes(file));
+    QVERIFY(H5Lexists(file, "Packed Data", H5P_DEFAULT) > 0);
+    QVERIFY(H5Fclose(file) >= 0);
+#endif
+}
+
 void TestExport::h5xpOnePort()
 {
 #ifndef NANOVNA_ENABLE_IGOR_H5XP
@@ -320,21 +604,28 @@ void TestExport::h5xpOnePort()
 
     const hid_t file = H5Fopen(path.toUtf8().constData(), H5F_ACC_RDONLY, H5P_DEFAULT);
     QVERIFY(file >= 0);
+    QVERIFY(verifyRootExperimentAttributes(file));
     QVERIFY(H5Lexists(file, "root", H5P_DEFAULT) <= 0);
     const hid_t root = H5Gopen2(file, "Packed Data", H5P_DEFAULT);
     QVERIFY(root >= 0);
 
     const hid_t freq = H5Dopen2(root, "Freq_Hz", H5P_DEFAULT);
     QVERIFY(freq >= 0);
-    QCOMPARE(readIntAttr(freq, "IGORWaveType"), 0x04);
-    QCOMPARE(readUnitsAttr(freq).front(), QStringLiteral("Hz"));
+    QVERIFY(verifyFloat64Dataset(freq, 3));
+    QVERIFY(verifyInt32Attr(freq, "IGORWaveType", 0x04));
+    QVERIFY(H5Aexists(freq, "IGORComplexWave") <= 0);
+    QVERIFY(verifyWaveUnitsAttr(freq, QStringLiteral("Hz"), QStringLiteral("Hz")));
     QCOMPARE(readNoteAttr(freq), QStringLiteral("unit-test 1-port"));
+    QVERIFY(verifyWaveScalingAttr(freq, 1000000.0, 1000000.0));
     H5Dclose(freq);
 
     const hid_t s11 = H5Dopen2(root, "S11", H5P_DEFAULT);
     QVERIFY(s11 >= 0);
-    QCOMPARE(readIntAttr(s11, "IGORWaveType"), 0x05);
-    QCOMPARE(readIntAttr(s11, "IGORComplexWave"), 1);
+    QVERIFY(verifyFloat64Dataset(s11, 6));
+    QVERIFY(verifyInt32Attr(s11, "IGORWaveType", 0x05));
+    QVERIFY(verifyInt32Attr(s11, "IGORComplexWave", 1));
+    QVERIFY(verifyWaveUnitsAttr(s11, QString{}, QStringLiteral("Hz")));
+    QVERIFY(verifyWaveScalingAttr(s11, 1000000.0, 1000000.0));
     H5Dclose(s11);
 
     const std::vector<double> complex_values = readDataset(root, "S11");
@@ -362,6 +653,7 @@ void TestExport::h5xpTwoPort()
     QVERIFY2(nanovna::exportIgorH5xp(path, twoPortSweep(), &error), qPrintable(error));
     const hid_t file = H5Fopen(path.toUtf8().constData(), H5F_ACC_RDONLY, H5P_DEFAULT);
     QVERIFY(file >= 0);
+    QVERIFY(verifyRootExperimentAttributes(file));
     const hid_t root = H5Gopen2(file, "Packed Data", H5P_DEFAULT);
     QVERIFY(root >= 0);
     QVERIFY(H5Lexists(root, "S21", H5P_DEFAULT) > 0);
@@ -369,27 +661,21 @@ void TestExport::h5xpTwoPort()
     QVERIFY(H5Lexists(root, "S21_Phase_deg", H5P_DEFAULT) > 0);
     const hid_t s21 = H5Dopen2(root, "S21", H5P_DEFAULT);
     QVERIFY(s21 >= 0);
-    QCOMPARE(readIntAttr(s21, "IGORComplexWave"), 1);
-    QCOMPARE(readIntAttr(s21, "IGORWaveType"), 0x05);
+    QVERIFY(verifyFloat64Dataset(s21, 6));
+    QVERIFY(verifyInt32Attr(s21, "IGORComplexWave", 1));
+    QVERIFY(verifyInt32Attr(s21, "IGORWaveType", 0x05));
+    QVERIFY(verifyWaveUnitsAttr(s21, QString{}, QStringLiteral("Hz")));
+    QVERIFY(verifyWaveScalingAttr(s21, 1000000.0, 1000000.0));
+    QCOMPARE(readNoteAttr(s21), QStringLiteral("unit-test 2-port"));
     H5Dclose(s21);
+    const std::vector<double> complex_values = readDataset(root, "S21");
+    QCOMPARE(static_cast<int>(complex_values.size()), 6);
+    QCOMPARE(complex_values[0], 0.5);
+    QCOMPARE(complex_values[1], 0.1);
     H5Gclose(root);
     H5Fclose(file);
 #endif
 }
-
-#ifdef NANOVNA_ENABLE_IGOR_H5XP
-std::vector<double> readScalingAttr(hid_t object)
-{
-    const hid_t attr = H5Aopen(object, "IGORWaveScaling", H5P_DEFAULT);
-    if (attr < 0) {
-        return {};
-    }
-    std::vector<double> values(4, 0.0);
-    H5Aread(attr, H5T_NATIVE_DOUBLE, values.data());
-    H5Aclose(attr);
-    return values;
-}
-#endif
 
 void TestExport::h5xpUniformAndUnevenScaling()
 {
@@ -403,14 +689,13 @@ void TestExport::h5xpUniformAndUnevenScaling()
     QVERIFY2(nanovna::exportIgorH5xp(uniform_path, onePortSweep(), &error), qPrintable(error));
     hid_t file = H5Fopen(uniform_path.toUtf8().constData(), H5F_ACC_RDONLY, H5P_DEFAULT);
     QVERIFY(file >= 0);
+    QVERIFY(verifyRootExperimentAttributes(file));
     hid_t packed = H5Gopen2(file, "Packed Data", H5P_DEFAULT);
     QVERIFY(packed >= 0);
     hid_t freq = H5Dopen2(packed, "Freq_Hz", H5P_DEFAULT);
     QVERIFY(freq >= 0);
-    const std::vector<double> scaling = readScalingAttr(freq);
-    QCOMPARE(static_cast<int>(scaling.size()), 4);
-    QCOMPARE(scaling[2], 1000000.0);
-    QCOMPARE(scaling[3], 1000000.0);
+    QVERIFY(verifyWaveScalingAttr(freq, 1000000.0, 1000000.0));
+    QVERIFY(verifyWaveUnitsAttr(freq, QStringLiteral("Hz"), QStringLiteral("Hz")));
     H5Dclose(freq);
     H5Gclose(packed);
     H5Fclose(file);
@@ -421,11 +706,13 @@ void TestExport::h5xpUniformAndUnevenScaling()
     QVERIFY2(nanovna::exportIgorH5xp(uneven_path, uneven, &error), qPrintable(error));
     file = H5Fopen(uneven_path.toUtf8().constData(), H5F_ACC_RDONLY, H5P_DEFAULT);
     QVERIFY(file >= 0);
+    QVERIFY(verifyRootExperimentAttributes(file));
     packed = H5Gopen2(file, "Packed Data", H5P_DEFAULT);
     QVERIFY(packed >= 0);
     freq = H5Dopen2(packed, "Freq_Hz", H5P_DEFAULT);
     QVERIFY(freq >= 0);
-    QVERIFY(H5Aexists(freq, "IGORWaveScaling") <= 0);
+    QVERIFY(verifyWaveScalingAttr(freq, 1.0, 0.0));
+    QVERIFY(verifyWaveUnitsAttr(freq, QStringLiteral("Hz"), QString{}));
     H5Dclose(freq);
     H5Gclose(packed);
     H5Fclose(file);
