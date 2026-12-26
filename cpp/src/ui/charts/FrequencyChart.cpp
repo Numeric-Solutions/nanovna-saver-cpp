@@ -132,10 +132,10 @@ void FrequencyChart::autoRangeFromSeries()
 void FrequencyChart::updateLayout()
 {
     const double font = axis_style_.axisFontSizePt;
-    left_margin_ = std::max(82.0, 28.0 + font * 5.4);
+    left_margin_ = std::max(82.0, 46.0 + font * 6.8);
     right_margin_ = 16.0;
     top_margin_ = std::max(42.0, 22.0 + font * 2.0);
-    bottom_margin_ = std::max(42.0, 18.0 + font * 2.6);
+    bottom_margin_ = std::max(42.0, 20.0 + font * 3.0);
     ChartWidget::updateLayout();
 }
 
@@ -143,7 +143,7 @@ void FrequencyChart::paintChart(QCanvasPainter *painter)
 {
     drawBackground(painter);
     painter->setFillStyle(theme_.text);
-    painter->setFont(axisLabelFont(axis_style_.axisFontSizePt));
+    painter->setFont(axisLabelFont(10.0));
     painter->setTextAlign(QCanvasPainter::TextAlign::Left);
     painter->setTextBaseline(QCanvasPainter::TextBaseline::Top);
     painter->fillText(chartTitle(), 8.0, 6.0);
@@ -319,7 +319,9 @@ void FrequencyChart::mouseDoubleClickEvent(QMouseEvent *event)
     if (event->button() == Qt::LeftButton) {
         const AxisRegion region = axisRegionAt(event->position().x(), event->position().y());
         if (region != AxisRegion::None) {
-            restoreAxisDragStart();
+            if (axis_dragging_) {
+                restoreAxisDragStart();
+            }
             axis_dragging_ = false;
             suppress_axis_drag_ = true;
             drag_axis_region_ = AxisRegion::None;

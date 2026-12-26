@@ -53,6 +53,7 @@ private slots:
     void closeMainWindowRevertsUnconfirmedPreview();
     void poppedOutChartOpensAxisDialog();
     void jmpDragSwitchesAxisToManual();
+    void cancelAfterAxisPanKeepsManualRange();
 };
 
 namespace {
@@ -399,6 +400,49 @@ void TestAxisDialog::jmpDragSwitchesAxisToManual()
     QVERIFY(!chart->viewport().autoRangeX());
     chart->resetZoom();
     QVERIFY(chart->viewport().autoRangeX());
+}
+
+void TestAxisDialog::cancelAfterAxisPanKeepsManualRange()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = firstCartesian(window);
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+
+    nanovna::ChartAxisRange panned = chart->cartesianAxisRange();
+    panned.autoRangeX = false;
+    panned.xMin = 0.25;
+    panned.xMax = 1.25;
+    chart->applyCartesianAxisRange(panned);
+    QApplication::processEvents();
+    QVERIFY(!chart->viewport().autoRangeX());
+    QCOMPARE(chart->viewport().xMin(), 0.25);
+    QCOMPARE(chart->viewport().xMax(), 1.25);
+
+    const nanovna::PlotRect plot = chart->plotRect();
+    const QPoint pos(static_cast<int>(plot.x + plot.width * 0.5),
+                     static_cast<int>(plot.y + plot.height + 8.0));
+    QTest::mouseDClick(chart, Qt::LeftButton, Qt::NoModifier, pos);
+    QApplication::processEvents();
+    QVERIFY(!chart->viewport().autoRangeX());
+    QCOMPARE(chart->viewport().xMin(), 0.25);
+
+    nanovna::AxisSettingsDialog *dialog = window.axisSettingsDialog();
+    QVERIFY(dialog != nullptr);
+    QVERIFY(dialog->isVisible());
+    auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsCancel"));
+    QVERIFY(cancel != nullptr);
+    cancel->click();
+    QApplication::processEvents();
+
+    QVERIFY(!chart->viewport().autoRangeX());
+    QCOMPARE(chart->viewport().xMin(), 0.25);
+    QCOMPARE(chart->viewport().xMax(), 1.25);
 }
 
 QTEST_MAIN(TestAxisDialog)
