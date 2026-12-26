@@ -19,6 +19,10 @@
 
 #include "ui/FileExtension.hpp"
 
+#include <QFileInfo>
+#include <QMessageBox>
+#include <QWidget>
+
 namespace nanovna {
 
 QString ensureFileExtension(QString path, QString ext)
@@ -38,6 +42,25 @@ QString ensureFileExtension(QString path, QString ext)
     }
     path += dotted;
     return path;
+}
+
+QString resolveSaveFilePath(QWidget *parent, QString dialog_path, QString ext,
+                            const QString &dialog_title)
+{
+    if (dialog_path.isEmpty()) {
+        return {};
+    }
+    const QString final_path = ensureFileExtension(dialog_path, std::move(ext));
+    if (final_path != dialog_path && QFileInfo::exists(final_path)) {
+        const auto answer = QMessageBox::question(
+            parent, dialog_title,
+            QStringLiteral("%1 already exists. Overwrite?").arg(final_path),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (answer != QMessageBox::Yes) {
+            return {};
+        }
+    }
+    return final_path;
 }
 
 }  // namespace nanovna

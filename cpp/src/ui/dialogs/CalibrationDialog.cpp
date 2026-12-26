@@ -356,12 +356,14 @@ void CalibrationDialog::resetCalibration()
 void CalibrationDialog::saveCal()
 {
     applyParameters();
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save calibration"), {},
-                                                QStringLiteral("Calibration (*.cal)"));
+    const QString path = resolveSaveFilePath(
+        this,
+        QFileDialog::getSaveFileName(this, QStringLiteral("Save calibration"), {},
+                                     QStringLiteral("Calibration (*.cal)")),
+        QStringLiteral(".cal"), QStringLiteral("Save calibration"));
     if (path.isEmpty()) {
         return;
     }
-    path = ensureFileExtension(path, QStringLiteral(".cal"));
     QString error;
     if (!controller_->saveCalibration(path, &error)) {
         showError(error);

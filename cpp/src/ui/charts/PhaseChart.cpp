@@ -56,7 +56,12 @@ void PhaseChart::toggleUnits()
 
 QString PhaseChart::chartTitle() const
 {
-    return unwrap_ ? QStringLiteral("Phase (unwrapped)") : QStringLiteral("Phase");
+    const QString port =
+        chartKind() == ChartKind::PhaseS21 ? QStringLiteral("S21") : QStringLiteral("S11");
+    if (unwrap_) {
+        return port + QStringLiteral(" Phase (unwrapped)");
+    }
+    return port + QStringLiteral(" Phase");
 }
 
 void PhaseChart::rebuildSeries()

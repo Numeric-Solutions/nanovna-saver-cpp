@@ -610,11 +610,12 @@ void MainWindow::saveSweepFile(int ports)
 {
     const QString filter = ports >= 2 ? QStringLiteral("Touchstone (*.s2p)")
                                       : QStringLiteral("Touchstone (*.s1p)");
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save sweep"), {}, filter);
+    const QString path = resolveSaveFilePath(
+        this, QFileDialog::getSaveFileName(this, QStringLiteral("Save sweep"), {}, filter),
+        ports >= 2 ? QStringLiteral(".s2p") : QStringLiteral(".s1p"), QStringLiteral("Save sweep"));
     if (path.isEmpty()) {
         return;
     }
-    path = ensureFileExtension(path, ports >= 2 ? QStringLiteral(".s2p") : QStringLiteral(".s1p"));
     QString error;
     if (!controller_->saveTouchstone(path, ports, &error)) {
         QMessageBox::warning(this, QStringLiteral("Save sweep"), error);
@@ -634,12 +635,13 @@ void MainWindow::saveScreenshot()
 
 void MainWindow::exportCsvFile()
 {
-    QString path =
-        QFileDialog::getSaveFileName(this, QStringLiteral("Export CSV"), {}, QStringLiteral("CSV (*.csv)"));
+    const QString path = resolveSaveFilePath(
+        this,
+        QFileDialog::getSaveFileName(this, QStringLiteral("Export CSV"), {}, QStringLiteral("CSV (*.csv)")),
+        QStringLiteral(".csv"), QStringLiteral("Export CSV"));
     if (path.isEmpty()) {
         return;
     }
-    path = ensureFileExtension(path, QStringLiteral(".csv"));
     SweepExportData sweep;
     sweep.s11 = controller_->liveS11();
     sweep.s21 = controller_->liveS21();
@@ -651,12 +653,14 @@ void MainWindow::exportCsvFile()
 
 void MainWindow::exportIgorItxFile()
 {
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Igor Pro Text"), {},
-                                                QStringLiteral("Igor Pro Text (*.itx)"));
+    const QString path = resolveSaveFilePath(
+        this,
+        QFileDialog::getSaveFileName(this, QStringLiteral("Export Igor Pro Text"), {},
+                                     QStringLiteral("Igor Pro Text (*.itx)")),
+        QStringLiteral(".itx"), QStringLiteral("Export Igor Pro Text"));
     if (path.isEmpty()) {
         return;
     }
-    path = ensureFileExtension(path, QStringLiteral(".itx"));
     SweepExportData sweep;
     sweep.s11 = controller_->liveS11();
     sweep.s21 = controller_->liveS21();
@@ -673,12 +677,14 @@ void MainWindow::exportIgorH5xpFile()
                                  QStringLiteral("HDF5 .h5xp export was not compiled in."));
         return;
     }
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Igor Pro HDF5"), {},
-                                                QStringLiteral("Igor Pro HDF5 (*.h5xp)"));
+    const QString path = resolveSaveFilePath(
+        this,
+        QFileDialog::getSaveFileName(this, QStringLiteral("Export Igor Pro HDF5"), {},
+                                     QStringLiteral("Igor Pro HDF5 (*.h5xp)")),
+        QStringLiteral(".h5xp"), QStringLiteral("Export Igor Pro HDF5"));
     if (path.isEmpty()) {
         return;
     }
-    path = ensureFileExtension(path, QStringLiteral(".h5xp"));
     SweepExportData sweep;
     sweep.s11 = controller_->liveS11();
     sweep.s21 = controller_->liveS21();
@@ -690,12 +696,14 @@ void MainWindow::exportIgorH5xpFile()
 
 void MainWindow::exportChartGridPng()
 {
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Chart Grid PNG"), {},
-                                                QStringLiteral("PNG (*.png)"));
+    const QString path = resolveSaveFilePath(
+        this,
+        QFileDialog::getSaveFileName(this, QStringLiteral("Export Chart Grid PNG"), {},
+                                     QStringLiteral("PNG (*.png)")),
+        QStringLiteral(".png"), QStringLiteral("Export Chart Grid PNG"));
     if (path.isEmpty()) {
         return;
     }
-    path = ensureFileExtension(path, QStringLiteral(".png"));
     const QPixmap pixmap = grid_host_ != nullptr ? grid_host_->grab() : grab();
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || !pixmap.save(&file, "PNG") || !file.commit()) {

@@ -55,7 +55,12 @@ void LogMagChart::toggleUnits()
 
 QString LogMagChart::chartTitle() const
 {
-    return unit_ == LogMagUnit::Decibel ? QStringLiteral("LogMag") : QStringLiteral("Magnitude");
+    const QString port =
+        chartKind() == ChartKind::LogMagS21 ? QStringLiteral("S21") : QStringLiteral("S11");
+    if (unit_ == LogMagUnit::Decibel) {
+        return port + QStringLiteral(" LogMag");
+    }
+    return port + QStringLiteral(" Magnitude");
 }
 
 double LogMagChart::minimumYSpan() const

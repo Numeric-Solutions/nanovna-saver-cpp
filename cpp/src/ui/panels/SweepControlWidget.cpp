@@ -93,7 +93,8 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
     averages_spin_->setValue(3);
     truncates_spin_ = new QSpinBox(this);
     truncates_spin_->setObjectName(QStringLiteral("sweepTruncates"));
-    truncates_spin_->setToolTip(QStringLiteral("Discard this many oldest sweeps while averaging"));
+    truncates_spin_->setToolTip(
+        QStringLiteral("Discard this many values furthest from the average at each frequency"));
     truncates_spin_->setRange(0, 32);
     form->addRow(QStringLiteral("Averages"), averages_spin_);
     form->addRow(QStringLiteral("Truncates"), truncates_spin_);
@@ -116,7 +117,8 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
 
     freeze_button_ = new QPushButton(QStringLiteral("Freeze / Pause"), this);
     freeze_button_->setObjectName(QStringLiteral("sweepFreeze"));
-    freeze_button_->setToolTip(QStringLiteral("Freeze or resume live display updates (Space)"));
+    freeze_button_->setToolTip(QStringLiteral(
+        "Pause sweep and display updates, or resume them (Space; works when a chart or non-input widget has focus)"));
     freeze_button_->setCheckable(true);
     freeze_button_->setMinimumHeight(36);
     freeze_button_->setStyleSheet(

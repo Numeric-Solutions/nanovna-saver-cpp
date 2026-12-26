@@ -473,9 +473,10 @@ void ChartWidget::resizeEvent(QResizeEvent *event)
 
 void ChartWidget::contextMenuEvent(QContextMenuEvent *event)
 {
-    QMenu menu(this);
-    populateContextMenu(&menu);
-    menu.exec(event->globalPos());
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    populateContextMenu(menu);
+    menu->popup(event->globalPos());
     event->accept();
 }
 

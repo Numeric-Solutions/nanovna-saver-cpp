@@ -35,14 +35,19 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QContextMenuEvent>
+#include <QFile>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTimer>
 #include <QToolBar>
 #include <QtTest>
 
@@ -53,9 +58,11 @@ class TestUiPolish : public QObject
 private slots:
     void initTestCase();
     void ensureFileExtensionCases();
+    void resolveSaveFilePathOverwritePrompt();
     void smithGridModeStateAndMenu();
     void plotTypeSwitchPreservesDataAndSettings();
     void plotTypeContextMenuSwitchesPane();
+    void contextMenuEventPlotTypeSwitchDoesNotCrash();
     void tooltipsOnKeyControls();
 };
 
@@ -139,6 +146,45 @@ void TestUiPolish::ensureFileExtensionCases()
              QStringLiteral("grid.PNG"));
 }
 
+void TestUiPolish::resolveSaveFilePathOverwritePrompt()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString existing = dir.filePath(QStringLiteral("keep.csv"));
+    QFile file(existing);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("keep");
+    file.close();
+
+    QCOMPARE(nanovna::resolveSaveFilePath(nullptr, QString(), QStringLiteral(".csv"),
+                                          QStringLiteral("Export CSV")),
+             QString());
+    QCOMPARE(nanovna::resolveSaveFilePath(nullptr, dir.filePath(QStringLiteral("fresh")),
+                                          QStringLiteral(".csv"), QStringLiteral("Export CSV")),
+             dir.filePath(QStringLiteral("fresh.csv")));
+    QCOMPARE(nanovna::resolveSaveFilePath(nullptr, existing, QStringLiteral(".csv"),
+                                          QStringLiteral("Export CSV")),
+             existing);
+
+    QTimer::singleShot(0, []() {
+        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+            box->button(QMessageBox::No)->click();
+        }
+    });
+    QCOMPARE(nanovna::resolveSaveFilePath(nullptr, dir.filePath(QStringLiteral("keep")),
+                                          QStringLiteral(".csv"), QStringLiteral("Export CSV")),
+             QString());
+
+    QTimer::singleShot(0, []() {
+        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+            box->button(QMessageBox::Yes)->click();
+        }
+    });
+    QCOMPARE(nanovna::resolveSaveFilePath(nullptr, dir.filePath(QStringLiteral("keep")),
+                                          QStringLiteral(".csv"), QStringLiteral("Export CSV")),
+             existing);
+}
+
 void TestUiPolish::smithGridModeStateAndMenu()
 {
     nanovna::SmithChart chart;
@@ -208,7 +254,7 @@ void TestUiPolish::plotTypeSwitchPreservesDataAndSettings()
     QVERIFY(pane1 != nullptr);
     QVERIFY(pane1 != pane1_before);
     QCOMPARE(pane1->chartKind(), nanovna::ChartKind::PhaseS11);
-    QCOMPARE(pane1->chartTitle(), QStringLiteral("Phase"));
+    QCOMPARE(pane1->chartTitle(), QStringLiteral("S11 Phase"));
     QCOMPARE(pane1->liveData().size(), sampleS11().size());
     QCOMPARE(pane1->referenceData().size(), sampleS11().size());
     QVERIFY(pane1->markers().marker(1).has_value());
@@ -223,6 +269,7 @@ void TestUiPolish::plotTypeSwitchPreservesDataAndSettings()
     nanovna::ChartWidget *s21 = window.chartPane(1);
     QVERIFY(s21 != nullptr);
     QCOMPARE(s21->chartKind(), nanovna::ChartKind::LogMagS21);
+    QCOMPARE(s21->chartTitle(), QStringLiteral("S21 LogMag"));
     QCOMPARE(s21->liveData().size(), sampleS21().size());
     QCOMPARE(s21->liveData().front().re, sampleS21().front().re);
 }
@@ -271,6 +318,46 @@ void TestUiPolish::plotTypeContextMenuSwitchesPane()
     QCOMPARE(nanovna::loadDisplayLayout(settings).chart_kinds[2], nanovna::ChartKind::Tdr);
 }
 
+void TestUiPolish::contextMenuEventPlotTypeSwitchDoesNotCrash()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    QCOMPARE(chart->chartKind(), nanovna::ChartKind::LogMagS11);
+    QCOMPARE(chart->chartTitle(), QStringLiteral("S11 LogMag"));
+
+    const QPoint local = chart->rect().center();
+    QContextMenuEvent event(QContextMenuEvent::Mouse, local, chart->mapToGlobal(local));
+    QApplication::sendEvent(chart, &event);
+    QApplication::processEvents();
+
+    QMenu *menu = nullptr;
+    for (QMenu *candidate : chart->findChildren<QMenu *>()) {
+        if (candidate->isVisible() || !candidate->actions().isEmpty()) {
+            menu = candidate;
+            break;
+        }
+    }
+    QVERIFY(menu != nullptr);
+    QVERIFY(menu->testAttribute(Qt::WA_DeleteOnClose));
+    QMenu *plot_type = submenuNamed(menu, QStringLiteral("Plot Type"));
+    QVERIFY(plot_type != nullptr);
+    QAction *group_delay = actionNamed(plot_type, QStringLiteral("S21 Group Delay"));
+    QVERIFY(group_delay != nullptr);
+    group_delay->trigger();
+    QApplication::processEvents();
+    QTRY_COMPARE(window.chartPane(1) != nullptr ? window.chartPane(1)->chartKind()
+                                                : nanovna::ChartKind::Smith,
+                 nanovna::ChartKind::GroupDelayS21);
+    QCOMPARE(window.chartPane(1)->chartTitle(), QStringLiteral("S21 Group Delay"));
+}
+
 void TestUiPolish::tooltipsOnKeyControls()
 {
     nanovna::MainWindow window;
@@ -286,6 +373,10 @@ void TestUiPolish::tooltipsOnKeyControls()
     QPushButton *freeze = window.findChild<QPushButton *>(QStringLiteral("sweepFreeze"));
     requireTooltip(freeze, "sweepFreeze");
     QVERIFY(freeze->toolTip().contains(QStringLiteral("Space")));
+    QVERIFY(freeze->toolTip().contains(QStringLiteral("sweep")));
+    QSpinBox *truncates = window.findChild<QSpinBox *>(QStringLiteral("sweepTruncates"));
+    requireTooltip(truncates, "sweepTruncates");
+    QVERIFY(truncates->toolTip().contains(QStringLiteral("furthest from the average")));
     requireTooltip(window.findChild<QPushButton *>(QStringLiteral("markerAdd")), "markerAdd");
     requireTooltip(window.findChild<QCheckBox *>(QStringLiteral("markerEnable_M1")), "markerEnable_M1");
     requireTooltip(window.findChild<QLineEdit *>(QStringLiteral("markerFreq_M1")), "markerFreq_M1");

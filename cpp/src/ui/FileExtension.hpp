@@ -21,11 +21,19 @@
 
 #include <QString>
 
+class QWidget;
+
 namespace nanovna {
 
 // Append `ext` when `path` does not already end with that suffix.
 // The check is case-insensitive, so "foo.CSV" stays "foo.CSV" for ".csv".
 // An empty path is returned unchanged. `ext` may include or omit the leading dot.
 [[nodiscard]] QString ensureFileExtension(QString path, QString ext);
+
+// Apply ensureFileExtension() to a save-dialog path. If appending the suffix
+// produces a different path that already exists, ask before overwriting.
+// Returns an empty string when the dialog path is empty or the user declines.
+[[nodiscard]] QString resolveSaveFilePath(QWidget *parent, QString dialog_path, QString ext,
+                                          const QString &dialog_title);
 
 }  // namespace nanovna
