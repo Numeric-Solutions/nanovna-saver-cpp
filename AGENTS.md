@@ -10,15 +10,16 @@ Authors (2020ff). New C++ work in this fork is likewise GPL-3.0-or-later.
 
 ## Ground rules
 
-- Keep `src/NanoVNASaver/` **untouched** during Phases 0–4 so the Python GUI
-  can be run as a live reference and so golden vectors can be regenerated.
+- Keep `src/NanoVNASaver/` **untouched** so the Python GUI can be run as a
+  live reference and so golden vectors can be regenerated.
 - Put all new C++ code under `cpp/` (`cpp/CMakeLists.txt`, `cpp/src/`,
   `cpp/tests/`, `cpp/tests/golden/`, `cpp/tools/`).
 - Preserve `GPL-3.0-or-later` licensing and attribution to upstream
   NanoVNA-Saver on every new source file.
 - Verify C++ math against Python golden vectors in `cpp/tests/golden/`
   before treating a Phase 1+ algorithm as complete.
-- Linux is the primary development target. Windows packaging is Phase 5.
+- Linux is the primary development target. Phase 5 adds a first-class
+  Windows Qt 6.12 / MSVC CI build.
 
 ## Tech stack and conventions
 
@@ -31,6 +32,7 @@ Authors (2020ff). New C++ work in this fork is likewise GPL-3.0-or-later.
 | FFT | PocketFFT (header-only, vendored under `cpp/third_party/pocketfft/`, BSD-3-Clause) for TDR, matching NumPy IFFT behaviour |
 | License | GPL-3.0-or-later |
 | Layout | `nanovna_core` + `nanovna_hardware` (headless) + `nanovna_chart_math` + `nanovna_session` (headless) + `nanovna_ui` + `nanovna-saver-cpp` |
+| HDF5 | Optional C library for Igor Pro 9+ `.h5xp` export (`NANOVNA_ENABLE_IGOR_H5XP`) |
 
 ### Priority bench VNAs
 
@@ -97,9 +99,10 @@ Straight port first: match the Python reference, then polish.
 
 ### Phase 5 — Windows build and export polish
 
-- First-class Windows build
-- Exports including Igor `.h5xp`
-- Oscilloscope-style UX polish
+- First-class Windows Qt 6.12 / MSVC CI and portability
+- Headless CSV, Igor Pro `.itx`, and optional HDF5 `.h5xp` exporters
+- Chart-grid PNG export, recent files, sweep-settings persistence
+- Oscilloscope-style UX polish: shortcuts, Connecting… state, About dialog
 
 ## Golden vectors
 

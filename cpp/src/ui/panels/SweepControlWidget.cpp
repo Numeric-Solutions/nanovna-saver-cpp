@@ -32,6 +32,8 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include <cstdlib>
+
 namespace nanovna {
 namespace {
 
@@ -108,11 +110,11 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
     connect(center_edit_, &QLineEdit::editingFinished, this, &SweepControlWidget::syncFromCenterSpan);
     connect(span_edit_, &QLineEdit::editingFinished, this, &SweepControlWidget::syncFromCenterSpan);
     connect(sweep_button_, &QPushButton::clicked, this, &SweepControlWidget::startSweep);
-    connect(stop_button_, &QPushButton::clicked, this, [this]() {
-        if (controller_ != nullptr) {
-            controller_->stopSweep();
-        }
-    });
+    connect(stop_button_, &QPushButton::clicked, this, &SweepControlWidget::stopSweep);
+    connect(segments_spin_, &QSpinBox::valueChanged, this, [this](int) { applyRangeToController(); });
+    connect(mode_combo_, &QComboBox::currentIndexChanged, this, [this](int) { applyRangeToController(); });
+    connect(averages_spin_, &QSpinBox::valueChanged, this, [this](int) { applyRangeToController(); });
+    connect(truncates_spin_, &QSpinBox::valueChanged, this, [this](int) { applyRangeToController(); });
     connect(freeze_button_, &QPushButton::toggled, this, [this](bool checked) {
         if (controller_ == nullptr) {
             return;
@@ -215,7 +217,24 @@ void SweepControlWidget::applyRangeToController()
         return;
     }
     const SweepRange range = last_valid_range_.spanHz() > 0 ? last_valid_range_ : currentRange();
-    const int points = controller_->isConnected() ? controller_->deviceInfo().datapoints : 101;
+    int points = controller_->sweepSettings().points();
+    if (controller_->isConnected()) {
+        const DeviceInfo &info = controller_->deviceInfo();
+        if (!info.valid_datapoints.empty()) {
+            int best = info.valid_datapoints.front();
+            int best_delta = std::abs(best - points);
+            for (const int candidate : info.valid_datapoints) {
+                const int delta = std::abs(candidate - points);
+                if (delta < best_delta) {
+                    best = candidate;
+                    best_delta = delta;
+                }
+            }
+            points = best;
+        } else if (info.datapoints > 0 && points <= 0) {
+            points = info.datapoints;
+        }
+    }
     controller_->setSweepRange(range.start_hz, range.stop_hz, segments_spin_->value(), points);
     controller_->setSweepMode(static_cast<SweepMode>(mode_combo_->currentData().toInt()),
                               averages_spin_->value(), truncates_spin_->value());
@@ -232,6 +251,64 @@ void SweepControlWidget::startSweep()
         controller_->applyPendingDeviceSettings();
         controller_->startSweep();
     }
+}
+
+void SweepControlWidget::startSingleSweep()
+{
+    syncFromStartStop();
+    if (!validation_label_->text().isEmpty()) {
+        return;
+    }
+    applyRangeToController();
+    if (controller_ != nullptr) {
+        controller_->setSweepMode(SweepMode::Single, averages_spin_->value(), truncates_spin_->value());
+        controller_->applyPendingDeviceSettings();
+        controller_->startSweep();
+    }
+}
+
+void SweepControlWidget::stopSweep()
+{
+    if (controller_ != nullptr) {
+        controller_->stopSweep();
+    }
+}
+
+void SweepControlWidget::toggleFreezePause()
+{
+    freeze_button_->toggle();
+}
+
+void SweepControlWidget::applyPersisted(const PersistedSweepSettings &settings)
+{
+    syncing_ = true;
+    setFreqEdit(start_edit_, settings.start_hz);
+    setFreqEdit(stop_edit_, settings.stop_hz);
+    segments_spin_->setValue(settings.segments);
+    const int mode_index = mode_combo_->findData(static_cast<int>(settings.mode));
+    if (mode_index >= 0) {
+        mode_combo_->setCurrentIndex(mode_index);
+    }
+    averages_spin_->setValue(settings.avg_count);
+    truncates_spin_->setValue(settings.trunc_count);
+    syncing_ = false;
+    syncFromStartStop();
+}
+
+PersistedSweepSettings SweepControlWidget::persistedSettings() const
+{
+    PersistedSweepSettings settings;
+    const SweepRange range = last_valid_range_.spanHz() > 0 ? last_valid_range_ : currentRange();
+    settings.start_hz = range.start_hz;
+    settings.stop_hz = range.stop_hz;
+    settings.segments = segments_spin_->value();
+    settings.mode = static_cast<SweepMode>(mode_combo_->currentData().toInt());
+    settings.avg_count = averages_spin_->value();
+    settings.trunc_count = truncates_spin_->value();
+    if (controller_ != nullptr) {
+        settings.points = controller_->sweepSettings().points();
+    }
+    return settings;
 }
 
 void SweepControlWidget::updateButtons()

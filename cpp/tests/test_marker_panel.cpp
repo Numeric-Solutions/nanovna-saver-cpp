@@ -19,9 +19,12 @@
 
 #include "session/VnaController.hpp"
 #include "ui/panels/MarkerControlWidget.hpp"
+#include "ui/panels/SerialControlWidget.hpp"
+#include "ui/panels/SweepControlWidget.hpp"
 
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalSpy>
 #include <QtTest>
 
 class TestMarkerPanel : public QObject
@@ -30,6 +33,8 @@ class TestMarkerPanel : public QObject
 
 private slots:
     void readoutRefreshesAfterAddAndPeakSearch();
+    void savedPointsSurviveConnect();
+    void f5SingleSweepIgnoresContinuousMode();
 };
 
 void TestMarkerPanel::readoutRefreshesAfterAddAndPeakSearch()
@@ -80,6 +85,42 @@ void TestMarkerPanel::readoutRefreshesAfterAddAndPeakSearch()
         }
     }
     QVERIFY(saw_readout);
+}
+
+void TestMarkerPanel::savedPointsSurviveConnect()
+{
+    nanovna::VnaController controller;
+    controller.setSweepRange(1000000, 2000000, 1, 201);
+    nanovna::SerialControlWidget serial(&controller);
+    serial.setPoints(201);
+    QCOMPARE(serial.points(), 201);
+    controller.connectReplay();
+    QSignalSpy spy(&controller, &nanovna::VnaController::connectionChanged);
+    QVERIFY(spy.wait(5000));
+    QVERIFY(controller.isConnected());
+    serial.refresh();
+    QCOMPARE(serial.points(), 201);
+    QCOMPARE(controller.sweepSettings().points(), 201);
+}
+
+void TestMarkerPanel::f5SingleSweepIgnoresContinuousMode()
+{
+    nanovna::VnaController controller;
+    controller.connectReplay();
+    QSignalSpy connected(&controller, &nanovna::VnaController::connectionChanged);
+    QVERIFY(connected.wait(5000));
+    nanovna::SweepControlWidget sweep(&controller);
+    nanovna::PersistedSweepSettings settings;
+    settings.start_hz = 1000000;
+    settings.stop_hz = 2000000;
+    settings.mode = nanovna::SweepMode::Continuous;
+    sweep.applyPersisted(settings);
+    QCOMPARE(controller.sweepSettings().properties().mode, nanovna::SweepMode::Continuous);
+    QSignalSpy finished(&controller, &nanovna::VnaController::sweepFinished);
+    sweep.startSingleSweep();
+    QVERIFY(finished.wait(8000));
+    QCOMPARE(controller.sweepSettings().properties().mode, nanovna::SweepMode::Single);
+    QVERIFY(!controller.isSweeping());
 }
 
 QTEST_MAIN(TestMarkerPanel)

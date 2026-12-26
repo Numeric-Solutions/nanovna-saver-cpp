@@ -1,0 +1,52 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#pragma once
+
+#include "hardware/SweepSettings.h"
+
+#include <QString>
+#include <QStringList>
+#include <cstdint>
+
+class QSettings;
+
+namespace nanovna {
+
+inline constexpr int kMaxRecentFiles = 8;
+
+struct PersistedSweepSettings {
+    std::int64_t start_hz = 3600000;
+    std::int64_t stop_hz = 30000000;
+    int segments = 1;
+    int points = 101;
+    SweepMode mode = SweepMode::Single;
+    int avg_count = 3;
+    int trunc_count = 0;
+};
+
+void saveSweepSettings(QSettings &settings, const PersistedSweepSettings &sweep);
+[[nodiscard]] PersistedSweepSettings loadSweepSettings(const QSettings &settings);
+
+void rememberRecentFile(QSettings &settings, const QString &path);
+void forgetRecentFile(QSettings &settings, const QString &path);
+[[nodiscard]] QStringList loadRecentFiles(const QSettings &settings);
+void clearRecentFiles(QSettings &settings);
+
+}  // namespace nanovna

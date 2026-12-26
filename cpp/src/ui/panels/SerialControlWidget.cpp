@@ -92,6 +92,7 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     if (controller_ != nullptr) {
         connect(controller_, &VnaController::portsChanged, this, &SerialControlWidget::rebuildPorts);
         connect(controller_, &VnaController::connectionChanged, this, [this](bool) { refresh(); });
+        connect(controller_, &VnaController::connectingChanged, this, [this](bool) { refresh(); });
         connect(controller_, &VnaController::deviceInfoChanged, this, &SerialControlWidget::refresh);
     }
     rebuildPorts();
@@ -119,7 +120,7 @@ void SerialControlWidget::rebuildPorts()
 
 void SerialControlWidget::toggleConnect()
 {
-    if (controller_ == nullptr) {
+    if (controller_ == nullptr || controller_->isConnecting()) {
         return;
     }
     if (controller_->isConnected()) {
@@ -132,6 +133,7 @@ void SerialControlWidget::toggleConnect()
     } else {
         controller_->connectSerial(id);
     }
+    refresh();
 }
 
 void SerialControlWidget::loadReplayFile()
@@ -155,9 +157,32 @@ void SerialControlWidget::loadReplayFile()
     }
 }
 
+void SerialControlWidget::setPoints(int points)
+{
+    points_spin_->setValue(points);
+}
+
+int SerialControlWidget::points() const
+{
+    return points_spin_->value();
+}
+
 void SerialControlWidget::refresh()
 {
+    const bool connecting = controller_ != nullptr && controller_->isConnecting();
     const bool connected = controller_ != nullptr && controller_->isConnected();
+    if (connecting) {
+        connect_button_->setText(QStringLiteral("Connecting…"));
+        connect_button_->setEnabled(false);
+        port_combo_->setEnabled(false);
+        rescan_button_->setEnabled(false);
+        points_spin_->setEnabled(false);
+        bandwidth_spin_->setEnabled(false);
+        load_replay_button_->setEnabled(false);
+        status_label_->setText(QStringLiteral("Connecting…"));
+        return;
+    }
+    connect_button_->setEnabled(true);
     connect_button_->setText(connected ? QStringLiteral("Disconnect") : QStringLiteral("Connect"));
     port_combo_->setEnabled(!connected);
     rescan_button_->setEnabled(!connected);
@@ -180,14 +205,33 @@ void SerialControlWidget::refresh()
                  formatFrequency(static_cast<double>(info.max_freq_hz)))
             .arg(info.datapoints)
             .arg(info.bandwidth_hz));
+    int points = points_spin_->value();
+    if (!info.valid_datapoints.empty()) {
+        int best = info.valid_datapoints.front();
+        int best_delta = std::abs(best - points);
+        for (const int candidate : info.valid_datapoints) {
+            const int delta = std::abs(candidate - points);
+            if (delta < best_delta) {
+                best = candidate;
+                best_delta = delta;
+            }
+        }
+        points = best;
+    } else {
+        points = std::clamp(points, points_spin_->minimum(), points_spin_->maximum());
+    }
     points_spin_->blockSignals(true);
     bandwidth_spin_->blockSignals(true);
-    points_spin_->setValue(info.datapoints);
+    points_spin_->setValue(points);
     if (info.bandwidth_hz > 0) {
         bandwidth_spin_->setValue(info.bandwidth_hz);
     }
     points_spin_->blockSignals(false);
     bandwidth_spin_->blockSignals(false);
+    controller_->setDevicePoints(points);
+    controller_->setSweepRange(controller_->sweepSettings().startHz(),
+                               controller_->sweepSettings().endHz(),
+                               controller_->sweepSettings().segments(), points);
 }
 
 }  // namespace nanovna
