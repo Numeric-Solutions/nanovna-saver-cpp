@@ -180,6 +180,8 @@ void AxisSettingsDialog::setCharts(const QVector<AxisDialogChart> &charts)
 void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
 {
     applying_ = true;
+    current_x_external_ = false;
+    current_y_external_ = false;
     const QVector<AxisDialogChart> previous = charts_;
     charts_ = charts;
     const int previous_pane = current_pane_;
@@ -198,10 +200,12 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
                 break;
             }
         }
+        bool x_external = false;
+        bool y_external = false;
         if (old != nullptr && old->title != charts_[i].title) {
             retakePaneSnapshot(charts_[i].pane_index, live);
         } else if (old != nullptr) {
-            noteExternalRangeChange(charts_[i].pane_index, live);
+            noteExternalRangeChange(charts_[i].pane_index, live, &x_external, &y_external);
         } else {
             last_live_ranges_.insert(charts_[i].pane_index, live);
         }
@@ -219,12 +223,24 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
             }
         }
         charts_[i].range = merged;
+        if (charts_[i].pane_index == previous_pane || (previous_pane < 0 && i == 0)) {
+            current_x_external_ = x_external;
+            current_y_external_ = y_external;
+        }
     }
     if (!charts_.isEmpty()) {
         chart_combo_->setCurrentIndex(selected);
         current_pane_ = charts_[selected].pane_index;
         current_range_ = charts_[selected].range;
-        loadRangeEditors(current_range_, !preview_applying_);
+        if (charts_[selected].pane_index != previous_pane) {
+            current_x_external_ = false;
+            current_y_external_ = false;
+        }
+        if (preview_applying_) {
+            loadRangeEditors(current_range_, false);
+        } else {
+            loadRangeEditorsForExternalAxes(current_range_, current_x_external_, current_y_external_);
+        }
     } else {
         current_pane_ = -1;
     }
@@ -299,24 +315,51 @@ void AxisSettingsDialog::retakePaneSnapshot(int pane_index, const ChartAxisRange
     }
 }
 
-void AxisSettingsDialog::noteExternalRangeChange(int pane_index, const ChartAxisRange &range)
+bool AxisSettingsDialog::axisExternalUserChange(bool stored_auto, double stored_min, double stored_max,
+                                               bool incoming_auto, double incoming_min, double incoming_max)
 {
+    if (stored_auto != incoming_auto) {
+        return true;
+    }
+    return !stored_auto && !incoming_auto
+        && (stored_min != incoming_min || stored_max != incoming_max);
+}
+
+void AxisSettingsDialog::noteExternalRangeChange(int pane_index, const ChartAxisRange &range, bool *x_external,
+                                                 bool *y_external)
+{
+    bool x_changed = false;
+    bool y_changed = false;
     if (preview_applying_) {
         last_live_ranges_.insert(pane_index, range);
+        if (x_external != nullptr) {
+            *x_external = false;
+        }
+        if (y_external != nullptr) {
+            *y_external = false;
+        }
         return;
     }
     if (last_live_ranges_.contains(pane_index)) {
         const ChartAxisRange previous = last_live_ranges_.value(pane_index);
-        if (previous.autoRangeX != range.autoRangeX || previous.xMin != range.xMin
-            || previous.xMax != range.xMax) {
+        x_changed = axisExternalUserChange(previous.autoRangeX, previous.xMin, previous.xMax, range.autoRangeX,
+                                           range.xMin, range.xMax);
+        y_changed = axisExternalUserChange(previous.autoRangeY, previous.yMin, previous.yMax, range.autoRangeY,
+                                           range.yMin, range.yMax);
+        if (x_changed) {
             x_edited_.remove(pane_index);
         }
-        if (previous.autoRangeY != range.autoRangeY || previous.yMin != range.yMin
-            || previous.yMax != range.yMax) {
+        if (y_changed) {
             y_edited_.remove(pane_index);
         }
     }
     last_live_ranges_.insert(pane_index, range);
+    if (x_external != nullptr) {
+        *x_external = x_changed;
+    }
+    if (y_external != nullptr) {
+        *y_external = y_changed;
+    }
 }
 
 bool AxisSettingsDialog::rangeEdited(int pane_index) const
@@ -460,6 +503,27 @@ void AxisSettingsDialog::loadRangeEditors(const ChartAxisRange &range, bool forc
         y_min_->setText(formatAxisNumber(range.yMin));
     }
     if (force_text || !y_max_->hasFocus()) {
+        y_max_->setText(formatAxisNumber(range.yMax));
+    }
+    syncRangeEnabled();
+}
+
+void AxisSettingsDialog::loadRangeEditorsForExternalAxes(const ChartAxisRange &range, bool force_x, bool force_y)
+{
+    const QSignalBlocker b1(auto_x_);
+    const QSignalBlocker b2(auto_y_);
+    auto_x_->setChecked(range.autoRangeX);
+    auto_y_->setChecked(range.autoRangeY);
+    if (force_x && !x_min_->hasFocus()) {
+        x_min_->setText(formatAxisNumber(range.xMin));
+    }
+    if (force_x && !x_max_->hasFocus()) {
+        x_max_->setText(formatAxisNumber(range.xMax));
+    }
+    if (force_y && !y_min_->hasFocus()) {
+        y_min_->setText(formatAxisNumber(range.yMin));
+    }
+    if (force_y && !y_max_->hasFocus()) {
         y_max_->setText(formatAxisNumber(range.yMax));
     }
     syncRangeEnabled();

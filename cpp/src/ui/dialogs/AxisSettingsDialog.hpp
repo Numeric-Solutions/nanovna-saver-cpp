@@ -55,7 +55,8 @@ public:
     void beginEdit();
     void clearRangeEdited(int pane_index);
     void retakePaneSnapshot(int pane_index, const ChartAxisRange &range);
-    void noteExternalRangeChange(int pane_index, const ChartAxisRange &range);
+    void noteExternalRangeChange(int pane_index, const ChartAxisRange &range, bool *x_external = nullptr,
+                                 bool *y_external = nullptr);
     void setApplyingPreview(bool applying) noexcept { preview_applying_ = applying; }
 
     [[nodiscard]] AxisStyleSettings style() const;
@@ -83,6 +84,10 @@ protected:
 private:
     void loadStyleEditors(const AxisStyleSettings &style);
     void loadRangeEditors(const ChartAxisRange &range, bool force_text);
+    void loadRangeEditorsForExternalAxes(const ChartAxisRange &range, bool force_x, bool force_y);
+    [[nodiscard]] static bool axisExternalUserChange(bool stored_auto, double stored_min, double stored_max,
+                                                     bool incoming_auto, double incoming_min,
+                                                     double incoming_max);
     void syncRangeEnabled();
     void emitPreview();
     void onChartChanged(int index);
@@ -107,6 +112,8 @@ private:
     int current_pane_ = -1;
     bool applying_ = false;
     bool preview_applying_ = false;
+    bool current_x_external_ = false;
+    bool current_y_external_ = false;
 
     QComboBox *chart_combo_ = nullptr;
     QTabWidget *tabs_ = nullptr;
