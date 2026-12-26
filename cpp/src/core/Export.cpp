@@ -417,6 +417,16 @@ void writeVlenStringAttr(hid_t object, const char *name, const QString &text)
     requireH5(H5Awrite(attr.get(), type.get(), &value) >= 0, "failed to write string attribute");
 }
 
+void writeDoubleAttr(hid_t object, const char *name, double value)
+{
+    H5Handle space(H5Screate(H5S_SCALAR), H5Sclose);
+    requireH5(space.valid(), "failed to create scalar dataspace");
+    H5Handle attr(H5Acreate2(object, name, H5T_IEEE_F64LE, space.get(), H5P_DEFAULT, H5P_DEFAULT),
+                  H5Aclose);
+    requireH5(attr.valid(), "failed to create double attribute");
+    requireH5(H5Awrite(attr.get(), H5T_NATIVE_DOUBLE, &value) >= 0, "failed to write double attribute");
+}
+
 void writeRootExperimentAttributes(hid_t file)
 {
     writeVlenStringAttr(file, "IGORPlatform", QStringLiteral("Windows"));
@@ -434,16 +444,6 @@ void writeRootExperimentAttributes(hid_t file)
     writeInt32Attr(file, "IGORBuildNumber", 56551);
     writeInt32Attr(file, "IGORRequiredBuildNumber", 0);
     writeVlenStringAttr(file, "IGORDefaultFont", QStringLiteral("Tahoma"));
-}
-
-void writeDoubleAttr(hid_t object, const char *name, double value)
-{
-    H5Handle space(H5Screate(H5S_SCALAR), H5Sclose);
-    requireH5(space.valid(), "failed to create scalar dataspace");
-    H5Handle attr(H5Acreate2(object, name, H5T_IEEE_F64LE, space.get(), H5P_DEFAULT, H5P_DEFAULT),
-                  H5Aclose);
-    requireH5(attr.valid(), "failed to create double attribute");
-    requireH5(H5Awrite(attr.get(), H5T_NATIVE_DOUBLE, &value) >= 0, "failed to write double attribute");
 }
 
 void writeFixedStringAttr(hid_t object, const char *name, const QString &text)
