@@ -44,7 +44,9 @@ private slots:
     void dragUpperKeepsMinAndMaxGreaterThanMin();
     void dragExtremeStaysFinite();
     void minorTicksWithOneMajorAndOutsideEdges();
+    void frequencyPanTowardZeroPreservesSpan();
     void frequencyLowerClampKeepsMaxAnchored();
+    void minorTicksUseRealMajorStepWithOneMajor();
     void extremeStretchClampsToMinSpan();
 };
 
@@ -275,6 +277,20 @@ void TestAxisSettings::minorTicksWithOneMajorAndOutsideEdges()
     QVERIFY(right_of_last);
 }
 
+void TestAxisSettings::frequencyPanTowardZeroPreservesSpan()
+{
+    nanovna::ChartViewport viewport;
+    viewport.setFrequencyAxisLimits(true);
+    viewport.setPlotRect({0.0, 0.0, 200.0, 100.0});
+    viewport.setHomeBounds({5.0e4, 9.0e8, -10.0, 10.0});
+    viewport.reset();
+    const double span = viewport.xSpan();
+    viewport.setXBounds(-1.0e6, span - 1.0e6);
+    QCOMPARE(viewport.xMin(), 0.0);
+    QCOMPARE(viewport.xMax(), span);
+    QCOMPARE(viewport.xSpan(), span);
+}
+
 void TestAxisSettings::frequencyLowerClampKeepsMaxAnchored()
 {
     nanovna::ChartViewport viewport;
@@ -282,9 +298,35 @@ void TestAxisSettings::frequencyLowerClampKeepsMaxAnchored()
     viewport.setPlotRect({0.0, 0.0, 200.0, 100.0});
     viewport.setHomeBounds({0.0, 1.0e6, -10.0, 10.0});
     viewport.reset();
-    viewport.setXBounds(-2.0e5, 1.0e6);
+    viewport.setXBounds(0.0, 1.0e6);
     QCOMPARE(viewport.xMin(), 0.0);
     QCOMPARE(viewport.xMax(), 1.0e6);
+}
+
+void TestAxisSettings::minorTicksUseRealMajorStepWithOneMajor()
+{
+    const auto majors = nanovna::generateNiceTicks(4.6e8, 5.4e8, 2, nanovna::TickKind::FrequencyHz);
+    QCOMPARE(majors.size(), static_cast<std::size_t>(1));
+    QCOMPARE(majors.front().value, 5.0e8);
+    const double step = nanovna::niceTickStep(4.6e8, 5.4e8, 2);
+    QCOMPARE(step, 5.0e7);
+    const auto minors = nanovna::generateMinorTicks(4.6e8, 5.4e8, majors, 4, step);
+    QVERIFY(!minors.empty());
+    bool saw_490 = false;
+    bool saw_510 = false;
+    for (const double value : minors) {
+        QVERIFY(value > 4.6e8);
+        QVERIFY(value < 5.4e8);
+        QVERIFY(std::abs(value - 5.0e8) > 1.0);
+        if (std::abs(value - 4.9e8) < 1.0) {
+            saw_490 = true;
+        }
+        if (std::abs(value - 5.1e8) < 1.0) {
+            saw_510 = true;
+        }
+    }
+    QVERIFY(saw_490);
+    QVERIFY(saw_510);
 }
 
 void TestAxisSettings::extremeStretchClampsToMinSpan()

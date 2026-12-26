@@ -163,6 +163,7 @@ private:
     void commitAxisStyle(const AxisStyleSettings &style);
     void revertUnconfirmedAxisPreview();
     void refreshAxisSettingsDialogCharts();
+    void retakeAxisPaneSnapshot(int pane_index);
 
     VnaController *controller_ = nullptr;
     SerialControlWidget *serial_panel_ = nullptr;

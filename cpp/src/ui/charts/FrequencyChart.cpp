@@ -102,6 +102,7 @@ void FrequencyChart::resetRangeForUnitChange()
     viewport_.resetForUnitChange();
     refreshHover();
     emit viewportChanged();
+    emit axisContextChanged();
 }
 
 void FrequencyChart::autoRangeFromSeries()
@@ -237,10 +238,11 @@ void FrequencyChart::applyAxisDrag(double pixel_x, double pixel_y)
                               plot.width);
         double xmin = next.min;
         double xmax = next.max;
-        if (xmin < 0.0) {
+        if (zone == AxisDragZone::Lower && xmin < 0.0) {
             xmin = 0.0;
+            xmax = axis_drag_start_range_.xMax;
             if (!(xmax > xmin)) {
-                xmax = axis_drag_start_range_.xMax;
+                xmax = xmin + 1.0;
             }
         }
         viewport_.setXBounds(xmin, xmax);
@@ -405,9 +407,11 @@ void FrequencyChart::drawGrid(QCanvasPainter *painter) const
     const auto xticks = generateNiceTicks(bounds.x_min, bounds.x_max, x_ticks, x_tick_kind_);
     const auto yticks = generateNiceTicks(bounds.y_min, bounds.y_max, y_ticks, TickKind::Linear);
     const auto xminor =
-        generateMinorTicks(bounds.x_min, bounds.x_max, xticks, axis_style_.minorTicksPerMajor);
+        generateMinorTicks(bounds.x_min, bounds.x_max, xticks, axis_style_.minorTicksPerMajor,
+                           niceTickStep(bounds.x_min, bounds.x_max, x_ticks));
     const auto yminor =
-        generateMinorTicks(bounds.y_min, bounds.y_max, yticks, axis_style_.minorTicksPerMajor);
+        generateMinorTicks(bounds.y_min, bounds.y_max, yticks, axis_style_.minorTicksPerMajor,
+                           niceTickStep(bounds.y_min, bounds.y_max, y_ticks));
 
     painter->setFont(axisLabelFont(axis_style_.axisFontSizePt));
     painter->setStrokeStyle(theme_.grid);

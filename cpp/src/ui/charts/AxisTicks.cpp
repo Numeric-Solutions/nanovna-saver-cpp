@@ -138,6 +138,22 @@ QString formatFrequencyTick(double freq_hz, double step_hz)
     return text + suffix;
 }
 
+double niceTickStep(double min_value, double max_value, int target_count)
+{
+    if (!std::isfinite(min_value) || !std::isfinite(max_value)) {
+        return 1.0;
+    }
+    if (max_value < min_value) {
+        std::swap(min_value, max_value);
+    }
+    const double span = max_value - min_value;
+    if (span < kMinPositiveSpan) {
+        return 1.0;
+    }
+    const int count = std::max(target_count, 2);
+    return nice125Step(span / static_cast<double>(count));
+}
+
 std::vector<AxisTick> generateNiceTicks(double min_value, double max_value, int target_count,
                                         TickKind kind)
 {
@@ -159,8 +175,7 @@ std::vector<AxisTick> generateNiceTicks(double min_value, double max_value, int 
     }
 
     const int count = std::max(target_count, 2);
-    const double raw_step = span / static_cast<double>(count);
-    const double step = nice125Step(raw_step);
+    const double step = niceTickStep(min_value, max_value, target_count);
     const double first = std::ceil((min_value / step) - 1e-12) * step;
     const int max_ticks = count * 4 + 4;
     for (int i = 0; i < max_ticks; ++i) {
@@ -194,7 +209,7 @@ std::vector<AxisTick> generateNiceTicks(double min_value, double max_value, int 
 
 std::vector<double> generateMinorTicks(double min_value, double max_value,
                                        const std::vector<AxisTick> &major_ticks,
-                                       int minor_ticks_per_major)
+                                       int minor_ticks_per_major, double major_step)
 {
     std::vector<double> minors;
     if (!std::isfinite(min_value) || !std::isfinite(max_value)) {
@@ -224,19 +239,22 @@ std::vector<double> generateMinorTicks(double min_value, double max_value,
     majors.erase(std::unique(majors.begin(), majors.end(),
                              [span](double a, double b) { return std::abs(a - b) <= span * 1e-12; }),
                  majors.end());
-    double major_step = 0.0;
-    if (majors.size() >= 2) {
-        major_step = majors[1] - majors[0];
-        for (std::size_t i = 2; i < majors.size(); ++i) {
-            const double interval = majors[i] - majors[i - 1];
-            if (interval > kMinPositiveSpan && interval < major_step) {
-                major_step = interval;
+    if (!(major_step > kMinPositiveSpan) || !std::isfinite(major_step)) {
+        if (majors.size() >= 2) {
+            major_step = majors[1] - majors[0];
+            for (std::size_t i = 2; i < majors.size(); ++i) {
+                const double interval = majors[i] - majors[i - 1];
+                if (interval > kMinPositiveSpan && interval < major_step) {
+                    major_step = interval;
+                }
+            }
+        } else {
+            major_step = niceTickStep(min_value, max_value, 5);
+            if (majors.empty()) {
+                majors.push_back(min_value);
             }
         }
-    } else if (majors.size() == 1) {
-        major_step = nice125Step(span / 5.0);
-    } else {
-        major_step = nice125Step(span / 5.0);
+    } else if (majors.empty()) {
         majors.push_back(min_value);
     }
     if (!(major_step > kMinPositiveSpan) || !std::isfinite(major_step)) {

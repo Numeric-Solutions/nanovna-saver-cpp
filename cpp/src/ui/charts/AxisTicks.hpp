@@ -37,8 +37,10 @@ struct AxisTick {
 [[nodiscard]] std::vector<AxisTick> generateNiceTicks(double min_value, double max_value,
                                                       int target_count,
                                                       TickKind kind = TickKind::Linear);
+[[nodiscard]] double niceTickStep(double min_value, double max_value, int target_count);
 [[nodiscard]] std::vector<double> generateMinorTicks(double min_value, double max_value,
                                                      const std::vector<AxisTick> &major_ticks,
-                                                     int minor_ticks_per_major);
+                                                     int minor_ticks_per_major,
+                                                     double major_step = 0.0);
 
 }  // namespace nanovna

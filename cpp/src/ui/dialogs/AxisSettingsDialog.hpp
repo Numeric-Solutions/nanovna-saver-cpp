@@ -22,7 +22,7 @@
 #include "ui/charts/AxisStyle.hpp"
 
 #include <QDialog>
-#include <QSet>
+#include <QHash>
 #include <QString>
 #include <QVector>
 
@@ -54,6 +54,9 @@ public:
     void focusChartAndAxis(int pane_index, int axis);
     void beginEdit();
     void clearRangeEdited(int pane_index);
+    void retakePaneSnapshot(int pane_index, const ChartAxisRange &range);
+    void noteExternalRangeChange(int pane_index, const ChartAxisRange &range);
+    void setApplyingPreview(bool applying) noexcept { preview_applying_ = applying; }
 
     [[nodiscard]] AxisStyleSettings style() const;
     [[nodiscard]] AxisStyleSettings originalStyle() const noexcept { return original_style_; }
@@ -61,7 +64,7 @@ public:
     [[nodiscard]] ChartAxisRange currentRange() const;
     [[nodiscard]] int currentTab() const;
     [[nodiscard]] bool rangeEdited(int pane_index) const;
-    [[nodiscard]] QSet<int> editedPanes() const { return range_edited_; }
+    [[nodiscard]] bool axisEdited(int pane_index, bool x_axis) const;
     [[nodiscard]] static bool parseAxisNumber(const QString &text, double *value);
 
 signals:
@@ -90,16 +93,20 @@ private:
     [[nodiscard]] bool parseRangeEditors(ChartAxisRange *range, bool require_complete) const;
     [[nodiscard]] static QString formatAxisNumber(double value);
     [[nodiscard]] static bool isIncompleteNumber(const QString &text);
-    void markRangeEdited();
+    void markRangeEdited(bool x_axis, bool y_axis);
+    void clearEditedFlags();
 
     AxisStyleSettings original_style_{};
     AxisStyleSettings current_style_{};
     QVector<AxisDialogChart> charts_;
     QVector<ChartAxisRange> original_ranges_;
-    QSet<int> range_edited_;
+    QHash<int, bool> x_edited_;
+    QHash<int, bool> y_edited_;
+    QHash<int, ChartAxisRange> last_live_ranges_;
     ChartAxisRange current_range_{};
     int current_pane_ = -1;
     bool applying_ = false;
+    bool preview_applying_ = false;
 
     QComboBox *chart_combo_ = nullptr;
     QTabWidget *tabs_ = nullptr;

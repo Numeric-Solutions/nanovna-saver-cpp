@@ -100,6 +100,7 @@ signals:
     void traceStyleRequested();
     void axisSettingsRequested(int axis);
     void viewportChanged();
+    void axisContextChanged();
 
 protected:
     void paint(QCanvasPainter *painter) override;

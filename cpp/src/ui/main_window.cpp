@@ -689,6 +689,12 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
             refreshAxisSettingsDialogCharts();
         }
     });
+    connect(chart, &ChartWidget::axisContextChanged, this, [this, pane_index]() {
+        retakeAxisPaneSnapshot(pane_index);
+        if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+            refreshAxisSettingsDialogCharts();
+        }
+    });
 }
 
 void MainWindow::rebuildChartGrid()
@@ -762,8 +768,8 @@ void MainWindow::replacePaneChart(int index, ChartKind kind)
         feedChart(pane.chart, kind);
         pane.chart->refreshHoverFromCursor();
     }
+    retakeAxisPaneSnapshot(index);
     if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
-        axis_settings_dialog_->clearRangeEdited(index);
         refreshAxisSettingsDialogCharts();
     }
     persistSettings();
@@ -1369,6 +1375,9 @@ void MainWindow::persistAxisStyle()
 void MainWindow::previewAxisSettings(const AxisStyleSettings &style, int pane_index,
                                      const ChartAxisRange &range, bool apply_range)
 {
+    if (axis_settings_dialog_ != nullptr) {
+        axis_settings_dialog_->setApplyingPreview(true);
+    }
     axis_style_ = sanitizeAxisStyleSettings(style);
     applyAxisStyleToCharts(false);
     if (apply_range && pane_index >= 0 && pane_index < 4) {
@@ -1376,6 +1385,9 @@ void MainWindow::previewAxisSettings(const AxisStyleSettings &style, int pane_in
         if (chart != nullptr && chart->hasCartesianAxes()) {
             chart->applyCartesianAxisRange(range);
         }
+    }
+    if (axis_settings_dialog_ != nullptr) {
+        axis_settings_dialog_->setApplyingPreview(false);
     }
 }
 
@@ -1412,6 +1424,20 @@ void MainWindow::revertUnconfirmedAxisPreview()
         }
     }
     axis_edit_open_ = false;
+}
+
+void MainWindow::retakeAxisPaneSnapshot(int pane_index)
+{
+    if (pane_index < 0 || pane_index >= 4) {
+        return;
+    }
+    ChartWidget *chart = panes_[static_cast<std::size_t>(pane_index)].chart;
+    const ChartAxisRange range =
+        chart != nullptr && chart->hasCartesianAxes() ? chart->cartesianAxisRange() : ChartAxisRange{};
+    axis_range_snapshot_[static_cast<std::size_t>(pane_index)] = range;
+    if (axis_settings_dialog_ != nullptr) {
+        axis_settings_dialog_->retakePaneSnapshot(pane_index, range);
+    }
 }
 
 void MainWindow::refreshAxisSettingsDialogCharts()

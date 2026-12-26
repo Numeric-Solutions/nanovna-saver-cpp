@@ -149,6 +149,7 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
         for (const AxisDialogChart &chart : charts_) {
             original_ranges_.push_back(chart.range);
         }
+        clearEditedFlags();
         emit settingsCommitted(current_style_);
     });
     connect(ok, &QPushButton::clicked, this, [this]() {
@@ -179,7 +180,7 @@ void AxisSettingsDialog::setCharts(const QVector<AxisDialogChart> &charts)
 void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
 {
     applying_ = true;
-    QVector<AxisDialogChart> previous = charts_;
+    const QVector<AxisDialogChart> previous = charts_;
     charts_ = charts;
     const int previous_pane = current_pane_;
     chart_combo_->clear();
@@ -189,19 +190,41 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
         if (charts_[i].pane_index == previous_pane) {
             selected = i;
         }
-        for (const AxisDialogChart &old : previous) {
-            if (old.pane_index == charts_[i].pane_index && old.title != charts_[i].title) {
-                range_edited_.remove(charts_[i].pane_index);
+        const ChartAxisRange live = charts_[i].range;
+        const AxisDialogChart *old = nullptr;
+        for (const AxisDialogChart &candidate : previous) {
+            if (candidate.pane_index == charts_[i].pane_index) {
+                old = &candidate;
+                break;
             }
         }
+        if (old != nullptr && old->title != charts_[i].title) {
+            retakePaneSnapshot(charts_[i].pane_index, live);
+        } else if (old != nullptr) {
+            noteExternalRangeChange(charts_[i].pane_index, live);
+        } else {
+            last_live_ranges_.insert(charts_[i].pane_index, live);
+        }
+        ChartAxisRange merged = live;
+        if (old != nullptr) {
+            if (axisEdited(charts_[i].pane_index, true)) {
+                merged.autoRangeX = old->range.autoRangeX;
+                merged.xMin = old->range.xMin;
+                merged.xMax = old->range.xMax;
+            }
+            if (axisEdited(charts_[i].pane_index, false)) {
+                merged.autoRangeY = old->range.autoRangeY;
+                merged.yMin = old->range.yMin;
+                merged.yMax = old->range.yMax;
+            }
+        }
+        charts_[i].range = merged;
     }
     if (!charts_.isEmpty()) {
         chart_combo_->setCurrentIndex(selected);
         current_pane_ = charts_[selected].pane_index;
-        if (!range_edited_.contains(current_pane_)) {
-            current_range_ = charts_[selected].range;
-            loadRangeEditors(current_range_, false);
-        }
+        current_range_ = charts_[selected].range;
+        loadRangeEditors(current_range_, !preview_applying_);
     } else {
         current_pane_ = -1;
     }
@@ -237,23 +260,85 @@ void AxisSettingsDialog::beginEdit()
     for (const AxisDialogChart &chart : charts_) {
         original_ranges_.push_back(chart.range);
     }
-    range_edited_.clear();
+    x_edited_.clear();
+    y_edited_.clear();
+    last_live_ranges_.clear();
+    for (const AxisDialogChart &chart : charts_) {
+        last_live_ranges_.insert(chart.pane_index, chart.range);
+    }
 }
 
 void AxisSettingsDialog::clearRangeEdited(int pane_index)
 {
-    range_edited_.remove(pane_index);
+    x_edited_.remove(pane_index);
+    y_edited_.remove(pane_index);
+}
+
+void AxisSettingsDialog::clearEditedFlags()
+{
+    x_edited_.clear();
+    y_edited_.clear();
+}
+
+void AxisSettingsDialog::retakePaneSnapshot(int pane_index, const ChartAxisRange &range)
+{
+    clearRangeEdited(pane_index);
+    last_live_ranges_.insert(pane_index, range);
+    for (int i = 0; i < charts_.size(); ++i) {
+        if (charts_[i].pane_index == pane_index) {
+            charts_[i].range = range;
+            if (i < original_ranges_.size()) {
+                original_ranges_[i] = range;
+            }
+            break;
+        }
+    }
+    if (current_pane_ == pane_index) {
+        current_range_ = range;
+        loadRangeEditors(current_range_, true);
+    }
+}
+
+void AxisSettingsDialog::noteExternalRangeChange(int pane_index, const ChartAxisRange &range)
+{
+    if (preview_applying_) {
+        last_live_ranges_.insert(pane_index, range);
+        return;
+    }
+    if (last_live_ranges_.contains(pane_index)) {
+        const ChartAxisRange previous = last_live_ranges_.value(pane_index);
+        if (previous.autoRangeX != range.autoRangeX || previous.xMin != range.xMin
+            || previous.xMax != range.xMax) {
+            x_edited_.remove(pane_index);
+        }
+        if (previous.autoRangeY != range.autoRangeY || previous.yMin != range.yMin
+            || previous.yMax != range.yMax) {
+            y_edited_.remove(pane_index);
+        }
+    }
+    last_live_ranges_.insert(pane_index, range);
 }
 
 bool AxisSettingsDialog::rangeEdited(int pane_index) const
 {
-    return range_edited_.contains(pane_index);
+    return axisEdited(pane_index, true) || axisEdited(pane_index, false);
 }
 
-void AxisSettingsDialog::markRangeEdited()
+bool AxisSettingsDialog::axisEdited(int pane_index, bool x_axis) const
 {
-    if (current_pane_ >= 0) {
-        range_edited_.insert(current_pane_);
+    return x_axis ? x_edited_.value(pane_index, false) : y_edited_.value(pane_index, false);
+}
+
+void AxisSettingsDialog::markRangeEdited(bool x_axis, bool y_axis)
+{
+    if (current_pane_ < 0) {
+        return;
+    }
+    if (x_axis) {
+        x_edited_.insert(current_pane_, true);
+    }
+    if (y_axis) {
+        y_edited_.insert(current_pane_, true);
     }
 }
 
@@ -299,7 +384,9 @@ void AxisSettingsDialog::applySettings()
             }
         }
     }
+    preview_applying_ = true;
     emit previewChanged(current_style_, current_pane_, current_range_, parsed && rangeEdited(current_pane_));
+    preview_applying_ = false;
 }
 
 void AxisSettingsDialog::resetToDefaults()
@@ -316,7 +403,7 @@ void AxisSettingsDialog::resetToDefaults()
     fitted.autoRangeY = true;
     current_range_ = fitted;
     loadRangeEditors(current_range_, true);
-    markRangeEdited();
+    markRangeEdited(true, true);
     applySettings();
 }
 
@@ -324,11 +411,13 @@ void AxisSettingsDialog::revertAndReject()
 {
     setStyle(original_style_);
     for (int i = 0; i < charts_.size() && i < original_ranges_.size(); ++i) {
-        if (!range_edited_.contains(charts_[i].pane_index)) {
+        if (!rangeEdited(charts_[i].pane_index)) {
             continue;
         }
         charts_[i].range = original_ranges_[i];
+        preview_applying_ = true;
         emit previewChanged(original_style_, charts_[i].pane_index, original_ranges_[i], true);
+        preview_applying_ = false;
     }
     emit previewChanged(original_style_, -1, current_range_, false);
 }
@@ -388,7 +477,9 @@ void AxisSettingsDialog::syncRangeEnabled()
 
 void AxisSettingsDialog::emitPreview()
 {
+    preview_applying_ = true;
     emit previewChanged(current_style_, current_pane_, current_range_, rangeEdited(current_pane_));
+    preview_applying_ = false;
 }
 
 void AxisSettingsDialog::onChartChanged(int index)
@@ -418,7 +509,7 @@ void AxisSettingsDialog::onAutoXToggled(bool checked)
         loadRangeEditors(current_range_, true);
     }
     syncRangeEnabled();
-    markRangeEdited();
+    markRangeEdited(true, false);
     applySettings();
 }
 
@@ -439,7 +530,7 @@ void AxisSettingsDialog::onAutoYToggled(bool checked)
         loadRangeEditors(current_range_, true);
     }
     syncRangeEnabled();
-    markRangeEdited();
+    markRangeEdited(false, true);
     applySettings();
 }
 
@@ -453,7 +544,8 @@ void AxisSettingsDialog::onRangeTextEdited()
         return;
     }
     current_range_ = range;
-    markRangeEdited();
+    const QObject *source = sender();
+    markRangeEdited(source == x_min_ || source == x_max_, source == y_min_ || source == y_max_);
     applySettings();
 }
 
@@ -547,9 +639,9 @@ bool AxisSettingsDialog::parseAxisNumber(const QString &text, double *value)
         raw.chop(2);
         raw = raw.trimmed();
         unit_scale = 1.0e-3;
-    } else if (text.trimmed().endsWith(QStringLiteral(" m"), Qt::CaseInsensitive)
+    } else if (text.trimmed().endsWith(QStringLiteral(" m"), Qt::CaseSensitive)
                || text.trimmed().endsWith(QStringLiteral("\tm"))) {
-        if (raw.endsWith(QLatin1Char('m')) || raw.endsWith(QLatin1Char('M'))) {
+        if (raw.endsWith(QLatin1Char('m'))) {
             raw.chop(1);
             raw = raw.trimmed();
         }
