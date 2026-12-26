@@ -136,8 +136,8 @@ void FrequencyChart::paintChart(QCanvasPainter *painter)
     const PlotRect plot = viewport_.plotRect();
     painter->save();
     painter->setClipRect(plot.x, plot.y, plot.width, plot.height);
-    drawPolyline(painter, reference_series_, theme_.reference_trace, 1.6);
-    drawPolyline(painter, live_series_, theme_.live_trace, 2.0);
+    drawStyledTrace(painter, reference_series_, trace_styles_.reference);
+    drawStyledTrace(painter, live_series_, trace_styles_.primary);
     painter->restore();
     painter->resetClipping();
     if (drawsFrequencyMarkers()) {

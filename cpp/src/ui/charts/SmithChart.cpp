@@ -96,8 +96,8 @@ void SmithChart::paintChart(QCanvasPainter *painter)
     painter->save();
     painter->setClipRect(plot.x, plot.y, plot.width, plot.height);
     drawGrid(painter);
-    drawGammaTrace(painter, reference_, theme_.reference_trace);
-    drawGammaTrace(painter, live_, theme_.live_trace);
+    drawGammaTrace(painter, reference_, trace_styles_.reference);
+    drawGammaTrace(painter, live_, trace_styles_.primary);
     painter->restore();
     painter->resetClipping();
     drawSmithMarkers(painter);
@@ -257,29 +257,21 @@ void SmithChart::drawGrid(QCanvasPainter *painter) const
 }
 
 void SmithChart::drawGammaTrace(QCanvasPainter *painter, const std::vector<Datapoint> &sweep,
-                                const QColor &color) const
+                                const TraceStyle &style) const
 {
     if (sweep.empty()) {
         return;
     }
-    painter->setStrokeStyle(color);
-    painter->setLineWidth(2.0);
-    painter->beginPath();
-    bool started = false;
+    std::vector<PixelPoint> pixels;
+    std::vector<char> valid;
+    pixels.reserve(sweep.size());
+    valid.reserve(sweep.size());
     for (const Datapoint &point : sweep) {
-        if (!std::isfinite(point.re) || !std::isfinite(point.im)) {
-            started = false;
-            continue;
-        }
-        const PixelPoint pixel = gammaToPixel(point.z(), view_);
-        if (!started) {
-            painter->moveTo(pixel.x, pixel.y);
-            started = true;
-        } else {
-            painter->lineTo(pixel.x, pixel.y);
-        }
+        const bool ok = std::isfinite(point.re) && std::isfinite(point.im);
+        valid.push_back(ok ? 1 : 0);
+        pixels.push_back(ok ? gammaToPixel(point.z(), view_) : PixelPoint{});
     }
-    painter->stroke();
+    drawStyledPixels(painter, pixels, valid, style);
 }
 
 void SmithChart::drawSmithMarkers(QCanvasPainter *painter) const

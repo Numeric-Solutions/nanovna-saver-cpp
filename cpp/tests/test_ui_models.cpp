@@ -24,6 +24,7 @@
 #include "session/SessionSettings.hpp"
 #include "session/SweepRange.hpp"
 #include "ui/charts/MarkerModel.hpp"
+#include "ui/charts/TraceStyle.hpp"
 
 #include <cmath>
 
@@ -47,6 +48,8 @@ private slots:
     void recentFilesRoundTrip();
     void corruptSweepSettingsFallBackToDefaults();
     void hoverSettingsRoundTrip();
+    void traceStyleSettingsRoundTrip();
+    void corruptTraceStyleSettingsFallBackSafely();
 };
 
 void TestUiModels::startStopCenterSpanSync()
@@ -263,6 +266,72 @@ void TestUiModels::hoverSettingsRoundTrip()
     loaded = nanovna::loadHoverSettings(defaults);
     QVERIFY(loaded.show_hover_readout);
     QVERIFY(loaded.show_crosshairs);
+}
+
+void TestUiModels::traceStyleSettingsRoundTrip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("trace.ini")), QSettings::IniFormat);
+    nanovna::TraceStyleSet styles = nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark);
+    styles.primary.lineWidth = 3.2;
+    styles.primary.lineStyle = nanovna::LineStyle::Dashed;
+    styles.primary.markerShape = nanovna::PointMarkerShape::Diamond;
+    styles.primary.connected = false;
+    styles.reference.lineColor = QColor(0xa5, 0x1d, 0x2d);
+    styles.reference.markerUsesLineColor = false;
+    styles.reference.markerColor = QColor(0xf6, 0x61, 0x51);
+    nanovna::saveTraceStyles(settings, styles);
+    settings.sync();
+
+    const nanovna::TraceStyleSet loaded =
+        nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark);
+    QCOMPARE(loaded.primary.lineWidth, 3.2);
+    QCOMPARE(loaded.primary.lineStyle, nanovna::LineStyle::Dashed);
+    QCOMPARE(loaded.primary.markerShape, nanovna::PointMarkerShape::Diamond);
+    QVERIFY(!loaded.primary.connected);
+    QCOMPARE(loaded.reference.lineColor, QColor(0xa5, 0x1d, 0x2d));
+    QVERIFY(!loaded.reference.markerUsesLineColor);
+    QCOMPARE(loaded.reference.markerColor, QColor(0xf6, 0x61, 0x51));
+
+    nanovna::resetTraceStyles(settings);
+    const nanovna::TraceStyleSet reset =
+        nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark);
+    QCOMPARE(reset, nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark));
+}
+
+void TestUiModels::corruptTraceStyleSettingsFallBackSafely()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("trace-corrupt.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("trace/primary/lineColor"), QStringLiteral("not-a-color"));
+    settings.setValue(QStringLiteral("trace/primary/lineWidth"), QStringLiteral("wide"));
+    settings.setValue(QStringLiteral("trace/primary/lineStyle"), QStringLiteral("zigzag"));
+    settings.setValue(QStringLiteral("trace/primary/markerShape"), QStringLiteral("hexagon"));
+    settings.setValue(QStringLiteral("trace/primary/markerSize"), 99.0);
+    settings.setValue(QStringLiteral("trace/reference/lineWidth"), -3.0);
+    settings.setValue(QStringLiteral("trace/primary/connected"), QStringLiteral("banana"));
+    settings.setValue(QStringLiteral("trace/reference/lineColor"), QStringLiteral("transparent"));
+    settings.setValue(QStringLiteral("trace/reference/markerColor"), QStringLiteral("#00000000"));
+    QSettings nan_settings(dir.filePath(QStringLiteral("trace-nan.ini")), QSettings::IniFormat);
+    nan_settings.setValue(QStringLiteral("trace/reference/lineWidth"), QStringLiteral("nan"));
+    const nanovna::TraceStyleSet loaded =
+        nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Light);
+    const nanovna::TraceStyleSet defaults = nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Light);
+    QCOMPARE(loaded.primary.lineColor, defaults.primary.lineColor);
+    QCOMPARE(loaded.primary.lineWidth, defaults.primary.lineWidth);
+    QCOMPARE(loaded.primary.lineStyle, defaults.primary.lineStyle);
+    QCOMPARE(loaded.primary.markerShape, defaults.primary.markerShape);
+    QCOMPARE(loaded.primary.markerSize, nanovna::kTraceMarkerSizeMax);
+    QCOMPARE(loaded.reference.lineWidth, nanovna::kTraceLineWidthMin);
+    QVERIFY(loaded.primary.connected);
+    QCOMPARE(loaded.reference.lineColor, defaults.reference.lineColor);
+    QCOMPARE(loaded.reference.markerColor, defaults.reference.markerColor);
+
+    const nanovna::TraceStyleSet nan_loaded =
+        nanovna::loadTraceStyles(nan_settings, nanovna::ChartThemeMode::Dark);
+    QCOMPARE(nan_loaded.reference.lineWidth, 1.8);
 }
 
 QTEST_MAIN(TestUiModels)

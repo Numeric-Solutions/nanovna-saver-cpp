@@ -22,6 +22,8 @@
 #include "session/DisplayLayout.hpp"
 #include "ui/charts/ChartTypes.hpp"
 #include "ui/charts/HoverMode.hpp"
+#include "ui/charts/TraceDash.hpp"
+#include "ui/charts/TraceStyle.hpp"
 
 #include <QMainWindow>
 #include <array>
@@ -40,10 +42,13 @@ namespace nanovna {
 class AboutDialog;
 class AnalysisDialog;
 class CalibrationDialog;
+class ChartPopoutPlaceholder;
+class ChartPopoutWindow;
 class ChartWidget;
 class MarkerControlWidget;
 class SerialControlWidget;
 class SweepControlWidget;
+class TraceStyleDialog;
 class VnaController;
 
 class MainWindow : public QMainWindow
@@ -64,6 +69,18 @@ public:
     [[nodiscard]] const HoverModeController &hoverMode() const noexcept { return hover_mode_; }
     MarkerControlWidget *markerPanel() noexcept { return marker_panel_; }
 
+    void popOutChartPane(int index);
+    void dockChartPane(int index);
+    void toggleChartPanePopOut(int index);
+    [[nodiscard]] bool isChartPanePoppedOut(int index) const;
+    [[nodiscard]] ChartPopoutWindow *chartPopoutWindow(int index) const;
+    [[nodiscard]] ChartPopoutPlaceholder *chartPopoutPlaceholder(int index) const;
+    [[nodiscard]] TraceStyleSet currentTraceStyles() const { return trace_styles_; }
+    void setTraceStyles(const TraceStyleSet &styles);
+    void setDisplayLayout(const DisplayLayout &layout);
+    TraceStyleDialog *traceStyleDialog();
+    void showTraceStyleDialog();
+
 protected:
     void closeEvent(QCloseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
@@ -75,6 +92,8 @@ private:
     struct Pane {
         ChartWidget *chart = nullptr;
         QWidget *cell = nullptr;
+        ChartPopoutPlaceholder *placeholder = nullptr;
+        ChartPopoutWindow *popout = nullptr;
     };
 
     void buildUi();
@@ -121,6 +140,15 @@ private:
     bool handleMarkerShortcut(QKeyEvent *event);
     void nudgeMarkers(int percent, int direction, bool all_enabled);
     void teardownUiConnections();
+    void applyTraceStylesToCharts(bool sync_dialog);
+    void persistTraceStyles();
+    void previewTraceStyles(const TraceStyleSet &styles);
+    void commitTraceStyles(const TraceStyleSet &styles);
+    void revertUnconfirmedTracePreview();
+    void dockAllPoppedOutCharts();
+    void closePopoutWindow(int index);
+    void attachChartToPane(int index);
+    void connectChartSignals(ChartWidget *chart, int pane_index);
 
     VnaController *controller_ = nullptr;
     SerialControlWidget *serial_panel_ = nullptr;
@@ -129,6 +157,7 @@ private:
     CalibrationDialog *calibration_dialog_ = nullptr;
     AnalysisDialog *analysis_dialog_ = nullptr;
     AboutDialog *about_dialog_ = nullptr;
+    TraceStyleDialog *trace_style_dialog_ = nullptr;
     QMenu *recent_menu_ = nullptr;
     QAction *hover_readout_action_ = nullptr;
     QAction *crosshairs_action_ = nullptr;
@@ -141,6 +170,10 @@ private:
     std::array<Pane, 4> panes_{};
     DisplayLayout layout_{};
     HoverModeController hover_mode_{};
+    TraceStyleSet trace_styles_{};
+    TraceStyleSet committed_trace_styles_{};
+    ChartThemeMode applied_theme_mode_ = ChartThemeMode::Dark;
+    bool shutting_down_ = false;
 };
 
 }  // namespace nanovna

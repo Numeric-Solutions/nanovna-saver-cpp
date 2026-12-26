@@ -20,6 +20,8 @@
 #pragma once
 
 #include "hardware/SweepSettings.h"
+#include "ui/charts/ChartTheme.hpp"
+#include "ui/charts/TraceStyle.hpp"
 
 #include <QString>
 #include <QStringList>
@@ -51,6 +53,10 @@ void saveSweepSettings(QSettings &settings, const PersistedSweepSettings &sweep)
 
 void saveHoverSettings(QSettings &settings, const PersistedHoverSettings &hover);
 [[nodiscard]] PersistedHoverSettings loadHoverSettings(const QSettings &settings);
+
+void saveTraceStyles(QSettings &settings, const TraceStyleSet &styles);
+[[nodiscard]] TraceStyleSet loadTraceStyles(const QSettings &settings, ChartThemeMode mode);
+void resetTraceStyles(QSettings &settings);
 
 void rememberRecentFile(QSettings &settings, const QString &path);
 void forgetRecentFile(QSettings &settings, const QString &path);

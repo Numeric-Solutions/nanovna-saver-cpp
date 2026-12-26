@@ -23,10 +23,12 @@
 #include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/FileExtension.hpp"
+#include "ui/charts/ChartPopoutWindow.hpp"
 #include "ui/charts/ChartTheme.hpp"
 #include "ui/charts/ChartWidget.hpp"
 #include "ui/charts/HoverMode.hpp"
 #include "ui/charts/MarkerStep.hpp"
+#include "ui/charts/TraceStyle.hpp"
 #include "ui/charts/GroupDelayChart.hpp"
 #include "ui/charts/LogMagChart.hpp"
 #include "ui/charts/PhaseChart.hpp"
@@ -37,6 +39,7 @@
 #include "ui/dialogs/AnalysisDialog.hpp"
 #include "ui/dialogs/CalibrationDialog.hpp"
 #include "ui/dialogs/DisplaySettingsDialog.hpp"
+#include "ui/dialogs/TraceStyleDialog.hpp"
 #include "ui/panels/MarkerControlWidget.hpp"
 #include "ui/panels/SerialControlWidget.hpp"
 #include "ui/panels/SweepControlWidget.hpp"
@@ -83,6 +86,8 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle(QStringLiteral("NanoVNA-Saver C++"));
     resize(1440, 900);
     restoreSettings();
+    committed_trace_styles_ = trace_styles_;
+    applied_theme_mode_ = layout_.theme;
     buildUi();
     applyPersistedSweep();
     buildMenus();
@@ -95,6 +100,9 @@ MainWindow::MainWindow(QWidget *parent)
 
 MainWindow::~MainWindow()
 {
+    shutting_down_ = true;
+    revertUnconfirmedTracePreview();
+    dockAllPoppedOutCharts();
     teardownUiConnections();
     persistSettings();
     if (controller_ != nullptr) {
@@ -116,6 +124,9 @@ AnalysisDialog *MainWindow::analysisDialog()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    shutting_down_ = true;
+    revertUnconfirmedTracePreview();
+    dockAllPoppedOutCharts();
     teardownUiConnections();
     persistSettings();
     if (controller_ != nullptr) {
@@ -498,6 +509,7 @@ void MainWindow::buildMenus()
 
     auto *view_menu = menuBar()->addMenu(QStringLiteral("&View"));
     view_menu->addAction(QStringLiteral("Display settings…"), this, &MainWindow::showDisplaySettings);
+    view_menu->addAction(QStringLiteral("Trace Style…"), this, &MainWindow::showTraceStyleDialog);
     view_menu->addAction(QStringLiteral("Dark theme"), this, [this]() {
         layout_.theme = ChartThemeMode::Dark;
         applyTheme();
@@ -627,38 +639,53 @@ ChartWidget *MainWindow::makeChart(ChartKind kind, QWidget *parent, int pane_ind
     if (chart != nullptr) {
         chart->setChartKind(kind);
         chart->setTheme(ChartTheme::fromMode(layout_.theme));
+        chart->setTraceStyles(trace_styles_);
         chart->setHoverDisplay(hover_mode_.hoverEnabled(), hover_mode_.crosshairsEnabled());
         chart->setHoverMenuState(hover_mode_.persistentHoverEnabled(),
                                  hover_mode_.persistentCrosshairsEnabled());
-        connect(chart, &ChartWidget::hoverChanged, hover_label_, [this](const QString &text) {
-            if (hover_label_ == nullptr) {
-                return;
-            }
-            if (!hover_mode_.hoverEnabled()) {
-                hover_label_->setText(QStringLiteral("Hover readout off"));
-                return;
-            }
-            hover_label_->setText(text.isEmpty() ? QStringLiteral("Hover a chart for live readout")
-                                                 : text);
-        });
-        connect(chart, &ChartWidget::hoverChanged, this, [this](const QString &) { updateStatus(); });
-        connect(chart, &ChartWidget::plotTypeRequested, this, [this, pane_index](ChartKind requested) {
-            replacePaneChart(pane_index, requested);
-        });
-        connect(chart, &ChartWidget::hoverReadoutToggled, this, &MainWindow::setPersistentHoverEnabled);
-        connect(chart, &ChartWidget::crosshairsToggled, this, &MainWindow::setPersistentCrosshairsEnabled);
-        connect(chart, &ChartWidget::markerNudgeRequested, this, &MainWindow::nudgeMarkers);
+        connectChartSignals(chart, pane_index);
     }
     return chart;
 }
 
+void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
+{
+    if (chart == nullptr) {
+        return;
+    }
+    connect(chart, &ChartWidget::hoverChanged, hover_label_, [this](const QString &text) {
+        if (hover_label_ == nullptr) {
+            return;
+        }
+        if (!hover_mode_.hoverEnabled()) {
+            hover_label_->setText(QStringLiteral("Hover readout off"));
+            return;
+        }
+        hover_label_->setText(text.isEmpty() ? QStringLiteral("Hover a chart for live readout") : text);
+    });
+    connect(chart, &ChartWidget::hoverChanged, this, [this](const QString &) { updateStatus(); });
+    connect(chart, &ChartWidget::plotTypeRequested, this, [this, pane_index](ChartKind requested) {
+        replacePaneChart(pane_index, requested);
+    });
+    connect(chart, &ChartWidget::hoverReadoutToggled, this, &MainWindow::setPersistentHoverEnabled);
+    connect(chart, &ChartWidget::crosshairsToggled, this, &MainWindow::setPersistentCrosshairsEnabled);
+    connect(chart, &ChartWidget::markerNudgeRequested, this, &MainWindow::nudgeMarkers);
+    connect(chart, &ChartWidget::popOutToggleRequested, this, [this, pane_index]() {
+        toggleChartPanePopOut(pane_index);
+    });
+    connect(chart, &ChartWidget::traceStyleRequested, this, &MainWindow::showTraceStyleDialog);
+}
+
 void MainWindow::rebuildChartGrid()
 {
+    dockAllPoppedOutCharts();
     for (Pane &pane : panes_) {
         if (pane.cell != nullptr) {
             pane.cell->deleteLater();
             pane.cell = nullptr;
             pane.chart = nullptr;
+            pane.placeholder = nullptr;
+            pane.popout = nullptr;
         }
     }
     const int slot_count = gridSlotCount(layout_.grid);
@@ -694,8 +721,11 @@ void MainWindow::replacePaneChart(int index, ChartKind kind)
         persistSettings();
         return;
     }
+    const bool popped = pane.popout != nullptr;
     if (pane.chart != nullptr) {
-        if (QLayout *cell_layout = pane.cell->layout()) {
+        if (popped) {
+            pane.popout->takeChart();
+        } else if (QLayout *cell_layout = pane.cell->layout()) {
             cell_layout->removeWidget(pane.chart);
         }
         pane.chart->hide();
@@ -703,9 +733,15 @@ void MainWindow::replacePaneChart(int index, ChartKind kind)
         pane.chart->deleteLater();
         pane.chart = nullptr;
     }
-    pane.chart = makeChart(kind, pane.cell, index);
+    pane.chart = makeChart(kind, popped ? static_cast<QWidget *>(pane.popout) : pane.cell, index);
     if (pane.chart != nullptr) {
-        if (auto *cell_layout = qobject_cast<QVBoxLayout *>(pane.cell->layout())) {
+        if (popped) {
+            pane.popout->setChart(pane.chart);
+            pane.popout->setChartTitle(pane.chart->chartTitle());
+            if (pane.placeholder != nullptr) {
+                pane.placeholder->setChartTitle(pane.chart->chartTitle());
+            }
+        } else if (auto *cell_layout = qobject_cast<QVBoxLayout *>(pane.cell->layout())) {
             cell_layout->addWidget(pane.chart, 1);
         }
         feedChart(pane.chart, kind);
@@ -725,6 +761,7 @@ void MainWindow::feedChart(ChartWidget *chart, ChartKind kind)
     chart->setReferenceData(use_s21 ? controller_->referenceS21() : controller_->referenceS11());
     chart->markers().setMarkers(controller_->markers().markers());
     chart->setTheme(ChartTheme::fromMode(layout_.theme));
+    chart->setTraceStyles(trace_styles_);
     chart->update();
 }
 
@@ -745,6 +782,15 @@ void MainWindow::applySweepToCharts()
 
 void MainWindow::applyTheme()
 {
+    if (layout_.theme != applied_theme_mode_) {
+        retargetTraceStyleSetColors(trace_styles_, applied_theme_mode_, layout_.theme);
+        retargetTraceStyleSetColors(committed_trace_styles_, applied_theme_mode_, layout_.theme);
+        applied_theme_mode_ = layout_.theme;
+        persistTraceStyles();
+        if (trace_style_dialog_ != nullptr) {
+            trace_style_dialog_->applyThemeChange(layout_.theme);
+        }
+    }
     const ChartTheme theme = ChartTheme::fromMode(layout_.theme);
     QPalette palette;
     palette.setColor(QPalette::Window, theme.background);
@@ -759,9 +805,19 @@ void MainWindow::applyTheme()
 
 void MainWindow::applyLayout(const DisplayLayout &layout)
 {
+    const bool panes_changed =
+        layout.grid != layout_.grid || layout.chart_kinds != layout_.chart_kinds;
     layout_ = layout;
     applyTheme();
-    rebuildChartGrid();
+    if (panes_changed) {
+        rebuildChartGrid();
+    }
+}
+
+void MainWindow::setDisplayLayout(const DisplayLayout &layout)
+{
+    applyLayout(layout);
+    persistSettings();
 }
 
 void MainWindow::updateStatus()
@@ -784,6 +840,7 @@ void MainWindow::persistSettings()
 {
     QSettings settings;
     saveDisplayLayout(settings, layout_);
+    saveTraceStyles(settings, committed_trace_styles_);
     PersistedHoverSettings hover;
     hover.show_hover_readout = hover_mode_.persistentHoverEnabled();
     hover.show_crosshairs = hover_mode_.persistentCrosshairsEnabled();
@@ -802,6 +859,9 @@ void MainWindow::restoreSettings()
 {
     QSettings settings;
     layout_ = loadDisplayLayout(settings);
+    trace_styles_ = loadTraceStyles(settings, layout_.theme);
+    committed_trace_styles_ = trace_styles_;
+    applied_theme_mode_ = layout_.theme;
     const PersistedHoverSettings hover = loadHoverSettings(settings);
     hover_mode_.setPersistentMode(sanitizeHoverMode(hover.show_hover_readout, hover.show_crosshairs));
     const QByteArray geometry = settings.value(QStringLiteral("window/geometry")).toByteArray();
@@ -1058,6 +1118,204 @@ void MainWindow::showAbout()
     }
     about_dialog_->show();
     about_dialog_->raise();
+}
+
+bool MainWindow::isChartPanePoppedOut(int index) const
+{
+    if (index < 0 || index >= 4) {
+        return false;
+    }
+    return panes_[static_cast<std::size_t>(index)].popout != nullptr;
+}
+
+ChartPopoutWindow *MainWindow::chartPopoutWindow(int index) const
+{
+    if (index < 0 || index >= 4) {
+        return nullptr;
+    }
+    return panes_[static_cast<std::size_t>(index)].popout;
+}
+
+ChartPopoutPlaceholder *MainWindow::chartPopoutPlaceholder(int index) const
+{
+    if (index < 0 || index >= 4) {
+        return nullptr;
+    }
+    return panes_[static_cast<std::size_t>(index)].placeholder;
+}
+
+void MainWindow::toggleChartPanePopOut(int index)
+{
+    if (isChartPanePoppedOut(index)) {
+        dockChartPane(index);
+    } else {
+        popOutChartPane(index);
+    }
+}
+
+void MainWindow::popOutChartPane(int index)
+{
+    const int slot_count = gridSlotCount(layout_.grid);
+    if (index < 0 || index >= slot_count) {
+        return;
+    }
+    Pane &pane = panes_[static_cast<std::size_t>(index)];
+    if (pane.chart == nullptr || pane.cell == nullptr || pane.popout != nullptr) {
+        return;
+    }
+    if (QLayout *cell_layout = pane.cell->layout()) {
+        cell_layout->removeWidget(pane.chart);
+    }
+    pane.placeholder = new ChartPopoutPlaceholder(index, pane.cell);
+    pane.placeholder->setChartTitle(pane.chart->chartTitle());
+    connect(pane.placeholder, &ChartPopoutPlaceholder::dockBackRequested, this,
+            &MainWindow::dockChartPane);
+    if (auto *cell_layout = qobject_cast<QVBoxLayout *>(pane.cell->layout())) {
+        cell_layout->addWidget(pane.placeholder, 1);
+    }
+    pane.popout = new ChartPopoutWindow(index, this);
+    pane.popout->setChart(pane.chart);
+    connect(pane.popout, &ChartPopoutWindow::dockBackRequested, this, &MainWindow::dockChartPane);
+    pane.popout->show();
+    pane.popout->raise();
+}
+
+void MainWindow::attachChartToPane(int index)
+{
+    Pane &pane = panes_[static_cast<std::size_t>(index)];
+    if (pane.chart == nullptr || pane.cell == nullptr) {
+        return;
+    }
+    pane.chart->setPoppedOut(false);
+    pane.chart->setParent(pane.cell);
+    if (auto *cell_layout = qobject_cast<QVBoxLayout *>(pane.cell->layout())) {
+        cell_layout->addWidget(pane.chart, 1);
+    }
+    pane.chart->show();
+}
+
+void MainWindow::closePopoutWindow(int index)
+{
+    Pane &pane = panes_[static_cast<std::size_t>(index)];
+    if (pane.popout != nullptr) {
+        pane.popout->setAllowClose(true);
+        pane.popout->hide();
+        pane.popout->deleteLater();
+        pane.popout = nullptr;
+    }
+    if (pane.placeholder != nullptr) {
+        if (QLayout *cell_layout = pane.cell != nullptr ? pane.cell->layout() : nullptr) {
+            cell_layout->removeWidget(pane.placeholder);
+        }
+        pane.placeholder->hide();
+        pane.placeholder->deleteLater();
+        pane.placeholder = nullptr;
+    }
+}
+
+void MainWindow::dockChartPane(int index)
+{
+    if (index < 0 || index >= 4) {
+        return;
+    }
+    Pane &pane = panes_[static_cast<std::size_t>(index)];
+    if (pane.popout == nullptr) {
+        return;
+    }
+    if (pane.chart != nullptr && pane.popout->chart() == pane.chart) {
+        pane.popout->takeChart();
+    }
+    closePopoutWindow(index);
+    attachChartToPane(index);
+    if (!shutting_down_ && pane.chart != nullptr) {
+        pane.chart->refreshHoverFromCursor();
+    }
+}
+
+void MainWindow::dockAllPoppedOutCharts()
+{
+    for (int i = 0; i < 4; ++i) {
+        if (isChartPanePoppedOut(i)) {
+            dockChartPane(i);
+        }
+    }
+}
+
+void MainWindow::applyTraceStylesToCharts(bool sync_dialog)
+{
+    for (Pane &pane : panes_) {
+        if (pane.chart != nullptr) {
+            pane.chart->setTraceStyles(trace_styles_);
+        }
+    }
+    if (sync_dialog && trace_style_dialog_ != nullptr) {
+        trace_style_dialog_->setThemeMode(layout_.theme);
+        trace_style_dialog_->setStyles(trace_styles_);
+    }
+}
+
+void MainWindow::persistTraceStyles()
+{
+    QSettings settings;
+    saveTraceStyles(settings, committed_trace_styles_);
+}
+
+void MainWindow::previewTraceStyles(const TraceStyleSet &styles)
+{
+    trace_styles_.primary = sanitizeTraceStyle(styles.primary, defaultPrimaryTraceStyle(layout_.theme));
+    trace_styles_.reference =
+        sanitizeTraceStyle(styles.reference, defaultReferenceTraceStyle(layout_.theme));
+    applyTraceStylesToCharts(false);
+}
+
+void MainWindow::commitTraceStyles(const TraceStyleSet &styles)
+{
+    previewTraceStyles(styles);
+    committed_trace_styles_ = trace_styles_;
+    persistTraceStyles();
+}
+
+void MainWindow::revertUnconfirmedTracePreview()
+{
+    if (trace_styles_ == committed_trace_styles_) {
+        return;
+    }
+    trace_styles_ = committed_trace_styles_;
+    applyTraceStylesToCharts(true);
+}
+
+void MainWindow::setTraceStyles(const TraceStyleSet &styles)
+{
+    commitTraceStyles(styles);
+}
+
+TraceStyleDialog *MainWindow::traceStyleDialog()
+{
+    showTraceStyleDialog();
+    return trace_style_dialog_;
+}
+
+void MainWindow::showTraceStyleDialog()
+{
+    if (trace_style_dialog_ != nullptr && trace_style_dialog_->isVisible()) {
+        trace_style_dialog_->raise();
+        trace_style_dialog_->activateWindow();
+        return;
+    }
+    if (trace_style_dialog_ == nullptr) {
+        trace_style_dialog_ = new TraceStyleDialog(trace_styles_, layout_.theme, this);
+        connect(trace_style_dialog_, &TraceStyleDialog::stylesApplied, this,
+                &MainWindow::previewTraceStyles);
+        connect(trace_style_dialog_, &TraceStyleDialog::stylesCommitted, this,
+                &MainWindow::commitTraceStyles);
+    } else {
+        trace_style_dialog_->setThemeMode(layout_.theme);
+        trace_style_dialog_->setStyles(trace_styles_);
+    }
+    trace_style_dialog_->beginEdit();
+    trace_style_dialog_->show();
+    trace_style_dialog_->raise();
+    trace_style_dialog_->activateWindow();
 }
 
 }  // namespace nanovna
