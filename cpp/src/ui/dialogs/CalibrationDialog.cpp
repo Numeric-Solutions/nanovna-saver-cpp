@@ -19,6 +19,8 @@
 
 #include "ui/dialogs/CalibrationDialog.hpp"
 
+#include "ui/FileExtension.hpp"
+
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -83,7 +85,13 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
     for (const CalibrationStandard standard : standards) {
         auto *row = new QHBoxLayout();
         auto *capture_btn = new QPushButton(QStringLiteral("Capture %1").arg(standardTitle(standard)), steps);
+        capture_btn->setObjectName(QStringLiteral("calCapture_%1").arg(standardTitle(standard)));
+        capture_btn->setToolTip(
+            QStringLiteral("Capture the current sweep as the %1 standard").arg(standardTitle(standard)));
         auto *load_btn = new QPushButton(QStringLiteral("Load file"), steps);
+        load_btn->setObjectName(QStringLiteral("calLoad_%1").arg(standardTitle(standard)));
+        load_btn->setToolTip(
+            QStringLiteral("Load a Touchstone file as the %1 standard").arg(standardTitle(standard)));
         auto *label = new QLabel(QStringLiteral("Uncalibrated"), steps);
         standard_labels_[standard] = label;
         row->addWidget(capture_btn);
@@ -103,6 +111,12 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
     ideal_short_->setChecked(true);
     ideal_open_->setChecked(true);
     ideal_load_->setChecked(true);
+    ideal_short_->setObjectName(QStringLiteral("calIdealShort"));
+    ideal_open_->setObjectName(QStringLiteral("calIdealOpen"));
+    ideal_load_->setObjectName(QStringLiteral("calIdealLoad"));
+    ideal_short_->setToolTip(QStringLiteral("Treat the short standard as ideal"));
+    ideal_open_->setToolTip(QStringLiteral("Treat the open standard as ideal"));
+    ideal_load_->setToolTip(QStringLiteral("Treat the load standard as ideal"));
     short_l0_ = new QLineEdit(QStringLiteral("5.7e-12"), params);
     short_l1_ = new QLineEdit(QStringLiteral("-8.96e-20"), params);
     short_l2_ = new QLineEdit(QStringLiteral("-1.1e-29"), params);
@@ -118,6 +132,36 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
     open_delay_ = new QLineEdit(QStringLiteral("0"), params);
     load_delay_ = new QLineEdit(QStringLiteral("0"), params);
     through_delay_ = new QLineEdit(QStringLiteral("0"), params);
+    short_l0_->setToolTip(QStringLiteral("Short inductance L0 in henries"));
+    short_l1_->setToolTip(QStringLiteral("Short inductance L1 coefficient"));
+    short_l2_->setToolTip(QStringLiteral("Short inductance L2 coefficient"));
+    short_l3_->setToolTip(QStringLiteral("Short inductance L3 coefficient"));
+    open_c0_->setToolTip(QStringLiteral("Open capacitance C0 in farads"));
+    open_c1_->setToolTip(QStringLiteral("Open capacitance C1 coefficient"));
+    open_c2_->setToolTip(QStringLiteral("Open capacitance C2 coefficient"));
+    open_c3_->setToolTip(QStringLiteral("Open capacitance C3 coefficient"));
+    load_r_->setToolTip(QStringLiteral("Load resistance in ohms"));
+    load_l_->setToolTip(QStringLiteral("Load inductance in henries"));
+    load_c_->setToolTip(QStringLiteral("Load capacitance in farads"));
+    short_delay_->setToolTip(QStringLiteral("Short delay in picoseconds"));
+    open_delay_->setToolTip(QStringLiteral("Open delay in picoseconds"));
+    load_delay_->setToolTip(QStringLiteral("Load delay in picoseconds"));
+    through_delay_->setToolTip(QStringLiteral("Through delay in picoseconds"));
+    short_l0_->setObjectName(QStringLiteral("calShortL0"));
+    short_l1_->setObjectName(QStringLiteral("calShortL1"));
+    short_l2_->setObjectName(QStringLiteral("calShortL2"));
+    short_l3_->setObjectName(QStringLiteral("calShortL3"));
+    open_c0_->setObjectName(QStringLiteral("calOpenC0"));
+    open_c1_->setObjectName(QStringLiteral("calOpenC1"));
+    open_c2_->setObjectName(QStringLiteral("calOpenC2"));
+    open_c3_->setObjectName(QStringLiteral("calOpenC3"));
+    load_r_->setObjectName(QStringLiteral("calLoadR"));
+    load_l_->setObjectName(QStringLiteral("calLoadL"));
+    load_c_->setObjectName(QStringLiteral("calLoadC"));
+    short_delay_->setObjectName(QStringLiteral("calShortDelay"));
+    open_delay_->setObjectName(QStringLiteral("calOpenDelay"));
+    load_delay_->setObjectName(QStringLiteral("calLoadDelay"));
+    through_delay_->setObjectName(QStringLiteral("calThroughDelay"));
     form->addRow(ideal_short_);
     form->addRow(QStringLiteral("Short L0 (H)"), short_l0_);
     form->addRow(QStringLiteral("Short L1"), short_l1_);
@@ -140,9 +184,17 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
 
     auto *actions = new QHBoxLayout();
     auto *apply = new QPushButton(QStringLiteral("Apply"), this);
+    apply->setObjectName(QStringLiteral("calApply"));
+    apply->setToolTip(QStringLiteral("Compute and apply the current calibration"));
     auto *reset = new QPushButton(QStringLiteral("Reset"), this);
+    reset->setObjectName(QStringLiteral("calReset"));
+    reset->setToolTip(QStringLiteral("Clear captured standards and reset calibration"));
     auto *save = new QPushButton(QStringLiteral("Save .cal"), this);
+    save->setObjectName(QStringLiteral("calSave"));
+    save->setToolTip(QStringLiteral("Save the current calibration to a .cal file"));
     auto *load = new QPushButton(QStringLiteral("Load .cal"), this);
+    load->setObjectName(QStringLiteral("calLoad"));
+    load->setToolTip(QStringLiteral("Load a calibration from a .cal file"));
     actions->addWidget(apply);
     actions->addWidget(reset);
     actions->addWidget(save);
@@ -150,6 +202,9 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
     layout->addLayout(actions);
 
     auto *close = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    if (QPushButton *close_btn = close->button(QDialogButtonBox::Close)) {
+        close_btn->setToolTip(QStringLiteral("Close the calibration dialog"));
+    }
     layout->addWidget(close);
     connect(close, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(apply, &QPushButton::clicked, this, &CalibrationDialog::applyCalibration);
@@ -301,11 +356,12 @@ void CalibrationDialog::resetCalibration()
 void CalibrationDialog::saveCal()
 {
     applyParameters();
-    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save calibration"), {},
-                                                      QStringLiteral("Calibration (*.cal)"));
+    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save calibration"), {},
+                                                QStringLiteral("Calibration (*.cal)"));
     if (path.isEmpty()) {
         return;
     }
+    path = ensureFileExtension(path, QStringLiteral(".cal"));
     QString error;
     if (!controller_->saveCalibration(path, &error)) {
         showError(error);

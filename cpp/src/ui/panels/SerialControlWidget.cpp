@@ -42,15 +42,23 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     auto *layout = new QVBoxLayout(this);
     auto *port_row = new QHBoxLayout();
     port_combo_ = new QComboBox(this);
+    port_combo_->setObjectName(QStringLiteral("serialPort"));
     port_combo_->setMinimumWidth(180);
+    port_combo_->setToolTip(QStringLiteral("Select the serial port or ReplayVNA demo source"));
     rescan_button_ = new QPushButton(QStringLiteral("Rescan"), this);
+    rescan_button_->setObjectName(QStringLiteral("serialRescan"));
+    rescan_button_->setToolTip(QStringLiteral("Scan again for connected NanoVNA devices"));
     port_row->addWidget(new QLabel(QStringLiteral("Port"), this));
     port_row->addWidget(port_combo_, 1);
     port_row->addWidget(rescan_button_);
     layout->addLayout(port_row);
 
     connect_button_ = new QPushButton(QStringLiteral("Connect"), this);
+    connect_button_->setObjectName(QStringLiteral("serialConnect"));
+    connect_button_->setToolTip(QStringLiteral("Connect to or disconnect from the selected VNA"));
     load_replay_button_ = new QPushButton(QStringLiteral("Load Replay Touchstone…"), this);
+    load_replay_button_->setObjectName(QStringLiteral("serialLoadReplay"));
+    load_replay_button_->setToolTip(QStringLiteral("Load a Touchstone file into the ReplayVNA demo"));
     layout->addWidget(connect_button_);
     layout->addWidget(load_replay_button_);
 
@@ -60,10 +68,14 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
 
     auto *form = new QFormLayout();
     points_spin_ = new QSpinBox(this);
+    points_spin_->setObjectName(QStringLiteral("serialPoints"));
+    points_spin_->setToolTip(QStringLiteral("Number of sweep points requested from the device"));
     points_spin_->setRange(11, 4096);
     points_spin_->setKeyboardTracking(false);
     points_spin_->setValue(101);
     bandwidth_spin_ = new QSpinBox(this);
+    bandwidth_spin_->setObjectName(QStringLiteral("serialBandwidth"));
+    bandwidth_spin_->setToolTip(QStringLiteral("Receiver IF bandwidth in hertz"));
     bandwidth_spin_->setRange(10, 100000);
     bandwidth_spin_->setKeyboardTracking(false);
     bandwidth_spin_->setValue(1000);

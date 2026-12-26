@@ -1,0 +1,332 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "session/DisplayLayout.hpp"
+#include "session/VnaController.hpp"
+#include "ui/FileExtension.hpp"
+#include "ui/charts/ChartWidget.hpp"
+#include "ui/charts/SmithChart.hpp"
+#include "ui/dialogs/AnalysisDialog.hpp"
+#include "ui/dialogs/CalibrationDialog.hpp"
+#include "ui/dialogs/DisplaySettingsDialog.hpp"
+#include "ui/main_window.hpp"
+#include "ui/panels/MarkerControlWidget.hpp"
+#include "ui/panels/SerialControlWidget.hpp"
+#include "ui/panels/SweepControlWidget.hpp"
+
+#include <QAbstractButton>
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QMenu>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QScrollBar>
+#include <QSettings>
+#include <QSpinBox>
+#include <QStandardPaths>
+#include <QToolBar>
+#include <QtTest>
+
+class TestUiPolish : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void ensureFileExtensionCases();
+    void smithGridModeStateAndMenu();
+    void plotTypeSwitchPreservesDataAndSettings();
+    void plotTypeContextMenuSwitchesPane();
+    void tooltipsOnKeyControls();
+};
+
+namespace {
+
+std::vector<nanovna::Datapoint> sampleS11()
+{
+    return {
+        {1000000, 0.8, 0.0},
+        {2000000, 0.1, 0.0},
+        {3000000, 0.4, 0.0},
+    };
+}
+
+std::vector<nanovna::Datapoint> sampleS21()
+{
+    return {
+        {1000000, 0.2, 0.0},
+        {2000000, 0.9, 0.0},
+        {3000000, 0.3, 0.0},
+    };
+}
+
+QMenu *submenuNamed(QMenu *menu, const QString &title)
+{
+    if (menu == nullptr) {
+        return nullptr;
+    }
+    for (QAction *action : menu->actions()) {
+        if (action->menu() != nullptr && action->text() == title) {
+            return action->menu();
+        }
+    }
+    return nullptr;
+}
+
+QAction *actionNamed(QMenu *menu, const QString &title)
+{
+    if (menu == nullptr) {
+        return nullptr;
+    }
+    for (QAction *action : menu->actions()) {
+        if (action->text() == title) {
+            return action;
+        }
+    }
+    return nullptr;
+}
+
+void requireTooltip(QWidget *widget, const char *name)
+{
+    QVERIFY2(widget != nullptr, name);
+    QVERIFY2(!widget->toolTip().trimmed().isEmpty(), name);
+}
+
+}  // namespace
+
+void TestUiPolish::initTestCase()
+{
+    QStandardPaths::setTestModeEnabled(true);
+    QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
+    QApplication::setApplicationName(QStringLiteral("test_ui_polish"));
+    QSettings settings;
+    settings.clear();
+}
+
+void TestUiPolish::ensureFileExtensionCases()
+{
+    QCOMPARE(nanovna::ensureFileExtension(QString(), QStringLiteral(".csv")), QString());
+    QCOMPARE(nanovna::ensureFileExtension(QStringLiteral("foo.CSV"), QStringLiteral(".csv")),
+             QStringLiteral("foo.CSV"));
+    QCOMPARE(nanovna::ensureFileExtension(QStringLiteral("foo"), QStringLiteral(".csv")),
+             QStringLiteral("foo.csv"));
+    QCOMPARE(nanovna::ensureFileExtension(QStringLiteral("my.measurement"), QStringLiteral("csv")),
+             QStringLiteral("my.measurement.csv"));
+    QCOMPARE(nanovna::ensureFileExtension(QStringLiteral("sweep.s1p"), QStringLiteral(".s1p")),
+             QStringLiteral("sweep.s1p"));
+    QCOMPARE(nanovna::ensureFileExtension(QStringLiteral("cal"), QStringLiteral(".cal")),
+             QStringLiteral("cal.cal"));
+    QCOMPARE(nanovna::ensureFileExtension(QStringLiteral("grid.PNG"), QStringLiteral(".png")),
+             QStringLiteral("grid.PNG"));
+}
+
+void TestUiPolish::smithGridModeStateAndMenu()
+{
+    nanovna::SmithChart chart;
+    QCOMPARE(chart.gridMode(), nanovna::SmithGridMode::Impedance);
+
+    QMenu menu;
+    chart.fillContextMenu(&menu);
+    QMenu *grid = submenuNamed(&menu, QStringLiteral("Grid"));
+    QVERIFY(grid != nullptr);
+    QAction *impedance = actionNamed(grid, QStringLiteral("Impedance"));
+    QAction *admittance = actionNamed(grid, QStringLiteral("Admittance"));
+    QAction *both = actionNamed(grid, QStringLiteral("Both"));
+    QVERIFY(impedance != nullptr);
+    QVERIFY(admittance != nullptr);
+    QVERIFY(both != nullptr);
+    QVERIFY(impedance->isCheckable());
+    QVERIFY(admittance->isCheckable());
+    QVERIFY(both->isCheckable());
+    QVERIFY(impedance->isChecked());
+    QVERIFY(!admittance->isChecked());
+    QVERIFY(!both->isChecked());
+
+    admittance->trigger();
+    QCOMPARE(chart.gridMode(), nanovna::SmithGridMode::Admittance);
+    QVERIFY(nanovna::smithGridShowsAdmittance(chart.gridMode()));
+    QVERIFY(!nanovna::smithGridShowsImpedance(chart.gridMode()));
+
+    QMenu menu_after;
+    chart.fillContextMenu(&menu_after);
+    QMenu *grid_after = submenuNamed(&menu_after, QStringLiteral("Grid"));
+    QVERIFY(grid_after != nullptr);
+    QVERIFY(actionNamed(grid_after, QStringLiteral("Admittance"))->isChecked());
+    QVERIFY(!actionNamed(grid_after, QStringLiteral("Impedance"))->isChecked());
+
+    both->trigger();
+    QCOMPARE(chart.gridMode(), nanovna::SmithGridMode::Both);
+    QVERIFY(nanovna::smithGridShowsImpedance(chart.gridMode()));
+    QVERIFY(nanovna::smithGridShowsAdmittance(chart.gridMode()));
+}
+
+void TestUiPolish::plotTypeSwitchPreservesDataAndSettings()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    controller->setCurrentAsReference();
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *pane0_before = window.chartPane(0);
+    nanovna::ChartWidget *pane1_before = window.chartPane(1);
+    QVERIFY(pane0_before != nullptr);
+    QVERIFY(pane1_before != nullptr);
+    QCOMPARE(pane1_before->chartKind(), nanovna::ChartKind::LogMagS11);
+
+    window.setChartPaneKind(1, nanovna::ChartKind::PhaseS11);
+    QApplication::processEvents();
+
+    QCOMPARE(window.chartPane(0), pane0_before);
+    nanovna::ChartWidget *pane1 = window.chartPane(1);
+    QVERIFY(pane1 != nullptr);
+    QVERIFY(pane1 != pane1_before);
+    QCOMPARE(pane1->chartKind(), nanovna::ChartKind::PhaseS11);
+    QCOMPARE(pane1->chartTitle(), QStringLiteral("Phase"));
+    QCOMPARE(pane1->liveData().size(), sampleS11().size());
+    QCOMPARE(pane1->referenceData().size(), sampleS11().size());
+    QVERIFY(pane1->markers().marker(1).has_value());
+    QCOMPARE(pane1->theme().mode, nanovna::ChartThemeMode::Dark);
+    QCOMPARE(window.currentDisplayLayout().chart_kinds[1], nanovna::ChartKind::PhaseS11);
+
+    const nanovna::DisplayLayout stored = nanovna::loadDisplayLayout(settings);
+    QCOMPARE(stored.chart_kinds[1], nanovna::ChartKind::PhaseS11);
+
+    window.setChartPaneKind(1, nanovna::ChartKind::LogMagS21);
+    QApplication::processEvents();
+    nanovna::ChartWidget *s21 = window.chartPane(1);
+    QVERIFY(s21 != nullptr);
+    QCOMPARE(s21->chartKind(), nanovna::ChartKind::LogMagS21);
+    QCOMPARE(s21->liveData().size(), sampleS21().size());
+    QCOMPARE(s21->liveData().front().re, sampleS21().front().re);
+}
+
+void TestUiPolish::plotTypeContextMenuSwitchesPane()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = window.chartPane(2);
+    QVERIFY(chart != nullptr);
+    QCOMPARE(chart->chartKind(), nanovna::ChartKind::Swr);
+
+    QMenu menu;
+    chart->fillContextMenu(&menu);
+    QMenu *plot_type = submenuNamed(&menu, QStringLiteral("Plot Type"));
+    QVERIFY(plot_type != nullptr);
+    const QStringList expected{
+        QStringLiteral("Smith"),
+        QStringLiteral("S11 LogMag"),
+        QStringLiteral("S21 LogMag"),
+        QStringLiteral("S11 SWR"),
+        QStringLiteral("S11 Phase"),
+        QStringLiteral("S21 Phase"),
+        QStringLiteral("S11 Group Delay"),
+        QStringLiteral("S21 Group Delay"),
+        QStringLiteral("TDR"),
+    };
+    QCOMPARE(plot_type->actions().size(), expected.size());
+    for (int i = 0; i < expected.size(); ++i) {
+        QCOMPARE(plot_type->actions().at(i)->text(), expected.at(i));
+        QVERIFY(plot_type->actions().at(i)->isCheckable());
+    }
+    QVERIFY(actionNamed(plot_type, QStringLiteral("S11 SWR"))->isChecked());
+
+    actionNamed(plot_type, QStringLiteral("TDR"))->trigger();
+    QApplication::processEvents();
+    nanovna::ChartWidget *switched = window.chartPane(2);
+    QVERIFY(switched != nullptr);
+    QCOMPARE(switched->chartKind(), nanovna::ChartKind::Tdr);
+    QCOMPARE(window.currentDisplayLayout().chart_kinds[2], nanovna::ChartKind::Tdr);
+    QCOMPARE(nanovna::loadDisplayLayout(settings).chart_kinds[2], nanovna::ChartKind::Tdr);
+}
+
+void TestUiPolish::tooltipsOnKeyControls()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    requireTooltip(window.findChild<QComboBox *>(QStringLiteral("serialPort")), "serialPort");
+    requireTooltip(window.findChild<QPushButton *>(QStringLiteral("serialRescan")), "serialRescan");
+    requireTooltip(window.findChild<QPushButton *>(QStringLiteral("serialConnect")), "serialConnect");
+    requireTooltip(window.findChild<QSpinBox *>(QStringLiteral("serialPoints")), "serialPoints");
+    requireTooltip(window.findChild<QLineEdit *>(QStringLiteral("sweepStart")), "sweepStart");
+    requireTooltip(window.findChild<QComboBox *>(QStringLiteral("sweepMode")), "sweepMode");
+    QPushButton *freeze = window.findChild<QPushButton *>(QStringLiteral("sweepFreeze"));
+    requireTooltip(freeze, "sweepFreeze");
+    QVERIFY(freeze->toolTip().contains(QStringLiteral("Space")));
+    requireTooltip(window.findChild<QPushButton *>(QStringLiteral("markerAdd")), "markerAdd");
+    requireTooltip(window.findChild<QCheckBox *>(QStringLiteral("markerEnable_M1")), "markerEnable_M1");
+    requireTooltip(window.findChild<QLineEdit *>(QStringLiteral("markerFreq_M1")), "markerFreq_M1");
+
+    QToolBar *toolbar = window.findChild<QToolBar *>(QStringLiteral("mainToolbar"));
+    QVERIFY(toolbar != nullptr);
+    QVERIFY(!toolbar->actions().isEmpty());
+    for (QAction *action : toolbar->actions()) {
+        QVERIFY2(!action->toolTip().trimmed().isEmpty(), qPrintable(action->text()));
+    }
+
+    nanovna::VnaController controller;
+    nanovna::CalibrationDialog calibration(&controller);
+    requireTooltip(calibration.findChild<QPushButton *>(QStringLiteral("calApply")), "calApply");
+    requireTooltip(calibration.findChild<QCheckBox *>(QStringLiteral("calIdealShort")), "calIdealShort");
+    requireTooltip(calibration.findChild<QLineEdit *>(QStringLiteral("calShortL0")), "calShortL0");
+
+    nanovna::AnalysisDialog analysis(&controller);
+    requireTooltip(analysis.findChild<QComboBox *>(QStringLiteral("analysisKind")), "analysisKind");
+    requireTooltip(analysis.findChild<QPushButton *>(QStringLiteral("analysisRun")), "analysisRun");
+    requireTooltip(analysis.findChild<QPlainTextEdit *>(QStringLiteral("analysisResults")),
+                   "analysisResults");
+
+    nanovna::DisplaySettingsDialog display(nanovna::DisplayLayout{});
+    requireTooltip(display.findChild<QComboBox *>(QStringLiteral("displayGrid")), "displayGrid");
+    requireTooltip(display.findChild<QComboBox *>(QStringLiteral("displayTheme")), "displayTheme");
+    requireTooltip(display.findChild<QComboBox *>(QStringLiteral("displayChart1")), "displayChart1");
+
+    const auto buttons = window.findChildren<QAbstractButton *>();
+    QVERIFY(!buttons.isEmpty());
+    for (QAbstractButton *button : buttons) {
+        if (qobject_cast<QScrollBar *>(button->parentWidget()) != nullptr) {
+            continue;
+        }
+        if (button->objectName().startsWith(QLatin1String("qt_"))) {
+            continue;
+        }
+        QVERIFY2(!button->toolTip().trimmed().isEmpty(),
+                 qPrintable(button->objectName() + QLatin1Char(' ') + button->text()));
+    }
+}
+
+QTEST_MAIN(TestUiPolish)
+#include "test_ui_polish.moc"

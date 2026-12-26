@@ -306,6 +306,18 @@ Phase 5 CTest suite:
 - `test_export` — CSV / ITX / optional H5XP content, locale independence,
   NaN/Inf, empty-sweep errors, and non-truncating saves
 
+## UI polish
+
+Cartesian charts draw a rotated Y-axis unit label in the left margin.
+Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
+`.png` when the chosen path has no matching suffix. Chart panes expose
+**Plot Type ▸** and Smith charts expose **Grid ▸ Impedance / Admittance /
+Both**. Interactive controls carry one-line tooltips.
+
+- `test_ui_polish` — file-extension helper, Smith grid modes, plot-type
+  switching with `QSettings` sync, and tooltip presence
+- `test_smith_geometry` also covers Smith grid-mode layer flags
+
 ## License
 
 

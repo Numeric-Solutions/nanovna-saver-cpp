@@ -46,7 +46,9 @@ MarkerControlWidget::MarkerControlWidget(VnaController *controller, QWidget *par
     auto *add = new QPushButton(QStringLiteral("Add"), this);
     auto *remove = new QPushButton(QStringLiteral("Remove"), this);
     add->setObjectName(QStringLiteral("markerAdd"));
+    add->setToolTip(QStringLiteral("Add a marker at the last marker frequency"));
     remove->setObjectName(QStringLiteral("markerRemove"));
+    remove->setToolTip(QStringLiteral("Remove the last marker"));
     buttons->addWidget(add);
     buttons->addWidget(remove);
     layout->addLayout(buttons);
@@ -56,8 +58,11 @@ MarkerControlWidget::MarkerControlWidget(VnaController *controller, QWidget *par
     auto *max_s21 = new QPushButton(QStringLiteral("Max S21"), this);
     auto *min_swr = new QPushButton(QStringLiteral("Min SWR"), this);
     min_s11->setObjectName(QStringLiteral("markerMinS11"));
+    min_s11->setToolTip(QStringLiteral("Move the first marker to the S11 minimum"));
     max_s21->setObjectName(QStringLiteral("markerMaxS21"));
+    max_s21->setToolTip(QStringLiteral("Move the first marker to the S21 maximum"));
     min_swr->setObjectName(QStringLiteral("markerMinSwr"));
+    min_swr->setToolTip(QStringLiteral("Move the first marker to the SWR minimum"));
     peaks->addWidget(min_s11);
     peaks->addWidget(max_s21);
     peaks->addWidget(min_swr);
@@ -162,10 +167,12 @@ void MarkerControlWidget::rebuildRows()
         row_layout->setContentsMargins(0, 0, 0, 0);
         row.enable = new QCheckBox(marker.name, row.container);
         row.enable->setObjectName(QStringLiteral("markerEnable_%1").arg(marker.name));
+        row.enable->setToolTip(QStringLiteral("Show or hide marker %1").arg(marker.name));
         row.enable->setChecked(marker.visible);
         row.frequency =
             new QLineEdit(formatFrequencyInputs(static_cast<double>(marker.freq_hz)), row.container);
         row.frequency->setObjectName(QStringLiteral("markerFreq_%1").arg(marker.name));
+        row.frequency->setToolTip(QStringLiteral("Marker %1 frequency").arg(marker.name));
         row.readout = new QLabel(this);
         row.readout->setObjectName(QStringLiteral("markerReadout_%1").arg(marker.name));
         row.readout->setWordWrap(true);

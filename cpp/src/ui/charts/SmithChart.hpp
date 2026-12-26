@@ -31,8 +31,8 @@ class SmithChart : public ChartWidget
 public:
     explicit SmithChart(QWidget *parent = nullptr);
 
-    void setAdmittanceOverlay(bool enabled);
-    [[nodiscard]] bool admittanceOverlay() const noexcept { return admittance_; }
+    void setGridMode(SmithGridMode mode);
+    [[nodiscard]] SmithGridMode gridMode() const noexcept { return grid_mode_; }
     void toggleUnits() override;
     void resetZoom() override;
     [[nodiscard]] QString chartTitle() const override;
@@ -55,7 +55,7 @@ private:
     void strokeGammaCircle(QCanvasPainter *painter, const SmithCircle &circle) const;
 
     SmithView view_{};
-    bool admittance_ = false;
+    SmithGridMode grid_mode_ = SmithGridMode::Impedance;
 };
 
 }  // namespace nanovna

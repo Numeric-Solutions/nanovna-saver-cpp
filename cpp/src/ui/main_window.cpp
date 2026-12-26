@@ -22,6 +22,7 @@
 #include "core/Export.hpp"
 #include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
+#include "ui/FileExtension.hpp"
 #include "ui/charts/ChartTheme.hpp"
 #include "ui/charts/ChartWidget.hpp"
 #include "ui/charts/GroupDelayChart.hpp"
@@ -52,6 +53,7 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
@@ -291,14 +293,38 @@ void MainWindow::buildMenus()
     help_menu->addAction(QStringLiteral("About"), this, &MainWindow::showAbout);
 
     auto *toolbar = addToolBar(QStringLiteral("Main"));
-    toolbar->addAction(QStringLiteral("Open"), this, &MainWindow::openSweepFile);
-    toolbar->addAction(QStringLiteral("Save"), this, &MainWindow::saveCurrentTouchstone);
-    toolbar->addAction(QStringLiteral("Calibration"), this, &MainWindow::showCalibration);
-    toolbar->addAction(QStringLiteral("Analysis"), this, &MainWindow::showAnalysis);
-    toolbar->addAction(QStringLiteral("Display"), this, &MainWindow::showDisplaySettings);
+    toolbar->setObjectName(QStringLiteral("mainToolbar"));
+    QAction *tb_open = toolbar->addAction(QStringLiteral("Open"), this, &MainWindow::openSweepFile);
+    tb_open->setObjectName(QStringLiteral("toolbarOpen"));
+    tb_open->setToolTip(QStringLiteral("Open a Touchstone sweep file (Ctrl+O)"));
+    QAction *tb_save = toolbar->addAction(QStringLiteral("Save"), this, &MainWindow::saveCurrentTouchstone);
+    tb_save->setObjectName(QStringLiteral("toolbarSave"));
+    tb_save->setToolTip(QStringLiteral("Save the current sweep as Touchstone (Ctrl+S)"));
+    QAction *tb_cal = toolbar->addAction(QStringLiteral("Calibration"), this, &MainWindow::showCalibration);
+    tb_cal->setObjectName(QStringLiteral("toolbarCalibration"));
+    tb_cal->setToolTip(QStringLiteral("Open the calibration dialog"));
+    QAction *tb_analysis = toolbar->addAction(QStringLiteral("Analysis"), this, &MainWindow::showAnalysis);
+    tb_analysis->setObjectName(QStringLiteral("toolbarAnalysis"));
+    tb_analysis->setToolTip(QStringLiteral("Open sweep analysis tools"));
+    QAction *tb_display = toolbar->addAction(QStringLiteral("Display"), this, &MainWindow::showDisplaySettings);
+    tb_display->setObjectName(QStringLiteral("toolbarDisplay"));
+    tb_display->setToolTip(QStringLiteral("Choose chart layout, theme, and plot types"));
 }
 
-ChartWidget *MainWindow::makeChart(ChartKind kind, QWidget *parent)
+ChartWidget *MainWindow::chartPane(int index) const
+{
+    if (index < 0 || index >= 4) {
+        return nullptr;
+    }
+    return panes_[static_cast<std::size_t>(index)].chart;
+}
+
+void MainWindow::setChartPaneKind(int index, ChartKind kind)
+{
+    replacePaneChart(index, kind);
+}
+
+ChartWidget *MainWindow::makeChart(ChartKind kind, QWidget *parent, int pane_index)
 {
     ChartWidget *chart = nullptr;
     switch (kind) {
@@ -328,9 +354,13 @@ ChartWidget *MainWindow::makeChart(ChartKind kind, QWidget *parent)
         break;
     }
     if (chart != nullptr) {
+        chart->setChartKind(kind);
         chart->setTheme(ChartTheme::fromMode(layout_.theme));
         connect(chart, &ChartWidget::hoverChanged, hover_label_, &QLabel::setText);
         connect(chart, &ChartWidget::hoverChanged, this, [this](const QString &) { updateStatus(); });
+        connect(chart, &ChartWidget::plotTypeRequested, this, [this, pane_index](ChartKind requested) {
+            replacePaneChart(pane_index, requested);
+        });
     }
     return chart;
 }
@@ -352,7 +382,7 @@ void MainWindow::rebuildChartGrid()
         cell_layout->setContentsMargins(4, 4, 4, 4);
         panes_[static_cast<std::size_t>(i)].cell = cell;
         panes_[static_cast<std::size_t>(i)].chart =
-            makeChart(layout_.chart_kinds[static_cast<std::size_t>(i)], cell);
+            makeChart(layout_.chart_kinds[static_cast<std::size_t>(i)], cell, i);
         cell_layout->addWidget(panes_[static_cast<std::size_t>(i)].chart, 1);
         grid_->addWidget(cell, i / columns, i % columns);
     }
@@ -361,11 +391,34 @@ void MainWindow::rebuildChartGrid()
 
 void MainWindow::replacePaneChart(int index, ChartKind kind)
 {
-    if (index < 0 || index >= 4) {
+    const int slot_count = gridSlotCount(layout_.grid);
+    if (index < 0 || index >= slot_count) {
         return;
     }
     layout_.chart_kinds[static_cast<std::size_t>(index)] = kind;
-    rebuildChartGrid();
+    Pane &pane = panes_[static_cast<std::size_t>(index)];
+    if (pane.cell == nullptr) {
+        rebuildChartGrid();
+        persistSettings();
+        return;
+    }
+    if (pane.chart != nullptr) {
+        if (QLayout *cell_layout = pane.cell->layout()) {
+            cell_layout->removeWidget(pane.chart);
+        }
+        pane.chart->hide();
+        pane.chart->setParent(nullptr);
+        pane.chart->deleteLater();
+        pane.chart = nullptr;
+    }
+    pane.chart = makeChart(kind, pane.cell, index);
+    if (pane.chart != nullptr) {
+        if (auto *cell_layout = qobject_cast<QVBoxLayout *>(pane.cell->layout())) {
+            cell_layout->addWidget(pane.chart, 1);
+        }
+        feedChart(pane.chart, kind);
+    }
+    persistSettings();
 }
 
 void MainWindow::feedChart(ChartWidget *chart, ChartKind kind)
@@ -557,10 +610,11 @@ void MainWindow::saveSweepFile(int ports)
 {
     const QString filter = ports >= 2 ? QStringLiteral("Touchstone (*.s2p)")
                                       : QStringLiteral("Touchstone (*.s1p)");
-    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save sweep"), {}, filter);
+    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save sweep"), {}, filter);
     if (path.isEmpty()) {
         return;
     }
+    path = ensureFileExtension(path, ports >= 2 ? QStringLiteral(".s2p") : QStringLiteral(".s1p"));
     QString error;
     if (!controller_->saveTouchstone(path, ports, &error)) {
         QMessageBox::warning(this, QStringLiteral("Save sweep"), error);
@@ -580,11 +634,12 @@ void MainWindow::saveScreenshot()
 
 void MainWindow::exportCsvFile()
 {
-    const QString path =
+    QString path =
         QFileDialog::getSaveFileName(this, QStringLiteral("Export CSV"), {}, QStringLiteral("CSV (*.csv)"));
     if (path.isEmpty()) {
         return;
     }
+    path = ensureFileExtension(path, QStringLiteral(".csv"));
     SweepExportData sweep;
     sweep.s11 = controller_->liveS11();
     sweep.s21 = controller_->liveS21();
@@ -596,11 +651,12 @@ void MainWindow::exportCsvFile()
 
 void MainWindow::exportIgorItxFile()
 {
-    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Igor Pro Text"), {},
-                                                      QStringLiteral("Igor Pro Text (*.itx)"));
+    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Igor Pro Text"), {},
+                                                QStringLiteral("Igor Pro Text (*.itx)"));
     if (path.isEmpty()) {
         return;
     }
+    path = ensureFileExtension(path, QStringLiteral(".itx"));
     SweepExportData sweep;
     sweep.s11 = controller_->liveS11();
     sweep.s21 = controller_->liveS21();
@@ -617,11 +673,12 @@ void MainWindow::exportIgorH5xpFile()
                                  QStringLiteral("HDF5 .h5xp export was not compiled in."));
         return;
     }
-    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Igor Pro HDF5"), {},
-                                                      QStringLiteral("Igor Pro HDF5 (*.h5xp)"));
+    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Igor Pro HDF5"), {},
+                                                QStringLiteral("Igor Pro HDF5 (*.h5xp)"));
     if (path.isEmpty()) {
         return;
     }
+    path = ensureFileExtension(path, QStringLiteral(".h5xp"));
     SweepExportData sweep;
     sweep.s11 = controller_->liveS11();
     sweep.s21 = controller_->liveS21();
@@ -633,11 +690,12 @@ void MainWindow::exportIgorH5xpFile()
 
 void MainWindow::exportChartGridPng()
 {
-    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Chart Grid PNG"), {},
-                                                      QStringLiteral("PNG (*.png)"));
+    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Chart Grid PNG"), {},
+                                                QStringLiteral("PNG (*.png)"));
     if (path.isEmpty()) {
         return;
     }
+    path = ensureFileExtension(path, QStringLiteral(".png"));
     const QPixmap pixmap = grid_host_ != nullptr ? grid_host_->grab() : grab();
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || !pixmap.save(&file, "PNG") || !file.commit()) {

@@ -38,16 +38,25 @@ AnalysisDialog::AnalysisDialog(VnaController *controller, QWidget *parent)
     resize(520, 420);
     auto *layout = new QVBoxLayout(this);
     kind_combo_ = new QComboBox(this);
+    kind_combo_->setObjectName(QStringLiteral("analysisKind"));
+    kind_combo_->setToolTip(QStringLiteral("Choose the analysis to run on the current sweep"));
     for (int i = 0; i <= static_cast<int>(AnalysisKind::CableLoss); ++i) {
         kind_combo_->addItem(analysisKindName(static_cast<AnalysisKind>(i)), i);
     }
     layout->addWidget(kind_combo_);
     auto *run_btn = new QPushButton(QStringLiteral("Run analysis"), this);
+    run_btn->setObjectName(QStringLiteral("analysisRun"));
+    run_btn->setToolTip(QStringLiteral("Run the selected analysis on the current sweep"));
     layout->addWidget(run_btn);
     results_ = new QPlainTextEdit(this);
+    results_->setObjectName(QStringLiteral("analysisResults"));
+    results_->setToolTip(QStringLiteral("Analysis results for the current sweep"));
     results_->setReadOnly(true);
     layout->addWidget(results_, 1);
     auto *close = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    if (QPushButton *close_btn = close->button(QDialogButtonBox::Close)) {
+        close_btn->setToolTip(QStringLiteral("Close the analysis dialog"));
+    }
     layout->addWidget(close);
     connect(run_btn, &QPushButton::clicked, this, &AnalysisDialog::run);
     connect(close, &QDialogButtonBox::rejected, this, &QDialog::reject);

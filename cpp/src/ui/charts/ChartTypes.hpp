@@ -108,6 +108,7 @@ enum class ChartKind {
 };
 
 [[nodiscard]] QString chartKindName(ChartKind kind);
+[[nodiscard]] QString chartKindPlotTypeName(ChartKind kind);
 [[nodiscard]] double clampFinite(double value, double fallback = 0.0);
 [[nodiscard]] DataBounds sanitizedBounds(DataBounds bounds);
 [[nodiscard]] std::vector<double> unwrapPhaseRad(const std::vector<Datapoint> &data);
