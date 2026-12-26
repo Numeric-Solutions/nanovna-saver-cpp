@@ -278,7 +278,7 @@ Headless exporters live in `src/core/Export.*` and write through
 | --- | --- |
 | CSV `.csv` | `Frequency_Hz,S11_Re,S11_Im,S11_dB,S11_Phase_deg,S11_VSWR,S11_R_Ohm,S11_X_Ohm`, plus S21 columns when 2-port data is present |
 | Igor Pro text `.itx` | `IGOR` header, `WAVES/D` and complex `WAVES/C/D`, `X SetScale` units, `X Note` sweep metadata |
-| Igor Pro HDF5 `.h5xp` | Optional; `/root` waves with `IGORWaveType`, `IGORComplexWave`, interleaved complex `float64` layout |
+| Igor Pro HDF5 `.h5xp` | Optional; `/Packed Data` waves with `IGORWaveType`, `IGORComplexWave`, interleaved complex `float64` layout |
 | Chart grid PNG `.png` | Snapshot of the current chart grid |
 
 `isIgorH5xpSupported()` reports whether HDF5 support was compiled in.
