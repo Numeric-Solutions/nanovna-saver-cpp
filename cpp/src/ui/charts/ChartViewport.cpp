@@ -230,9 +230,10 @@ void ChartViewport::applyBounds(DataBounds bounds)
     bounds_.y_min = y_mid - 0.5 * y_span;
     bounds_.y_max = bounds_.y_min + y_span;
     if (frequency_axis_limits_ && bounds_.x_min < 0.0) {
-        const double span = bounds_.xSpan();
         bounds_.x_min = 0.0;
-        bounds_.x_max = bounds_.x_min + span;
+        if (!(bounds_.x_max > bounds_.x_min)) {
+            bounds_.x_max = bounds_.x_min + min_x;
+        }
     }
 }
 

@@ -97,6 +97,7 @@ void ChartWidget::applyCartesianAxisRange(const ChartAxisRange &range)
     rebuildSeries();
     refreshHover();
     requestRepaint();
+    emit viewportChanged();
 }
 
 void ChartWidget::setPoppedOut(bool popped_out)
@@ -126,6 +127,7 @@ void ChartWidget::resetZoom()
     rebuildSeries();
     refreshHover();
     requestRepaint();
+    emit viewportChanged();
 }
 
 void ChartWidget::toggleUnits()
@@ -292,16 +294,19 @@ void ChartWidget::populateContextMenu(QMenu *menu)
 void ChartWidget::applyZoomAround(double pixel_x, double pixel_y, double factor)
 {
     viewport_.zoomAroundCursor(pixel_x, pixel_y, factor);
+    emit viewportChanged();
 }
 
 void ChartWidget::applyPan(double delta_x, double delta_y)
 {
     viewport_.panPixels(delta_x, delta_y);
+    emit viewportChanged();
 }
 
 void ChartWidget::applyBoxZoom(double x1, double y1, double x2, double y2)
 {
     viewport_.zoomToBox(x1, y1, x2, y2);
+    emit viewportChanged();
 }
 
 void ChartWidget::drawBackground(QCanvasPainter *painter) const

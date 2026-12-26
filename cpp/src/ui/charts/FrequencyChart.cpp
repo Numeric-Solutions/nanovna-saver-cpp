@@ -23,6 +23,7 @@
 #include "ui/charts/ChartData.hpp"
 
 #include <QAction>
+#include <QApplication>
 #include <QCanvasPainter>
 #include <QEnterEvent>
 #include <QEvent>
@@ -83,6 +84,7 @@ void FrequencyChart::rebuildSeries()
 {
     ChartWidget::rebuildSeries();
     autoRangeFromSeries();
+    emit viewportChanged();
 }
 
 double FrequencyChart::minimumYSpan() const
@@ -99,6 +101,7 @@ void FrequencyChart::resetRangeForUnitChange()
 {
     viewport_.resetForUnitChange();
     refreshHover();
+    emit viewportChanged();
 }
 
 void FrequencyChart::autoRangeFromSeries()
@@ -132,10 +135,10 @@ void FrequencyChart::autoRangeFromSeries()
 void FrequencyChart::updateLayout()
 {
     const double font = axis_style_.axisFontSizePt;
-    left_margin_ = std::max(82.0, 46.0 + font * 6.8);
+    left_margin_ = std::max(82.0, 22.0 + font * 6.0);
     right_margin_ = 16.0;
     top_margin_ = std::max(42.0, 22.0 + font * 2.0);
-    bottom_margin_ = std::max(42.0, 20.0 + font * 3.0);
+    bottom_margin_ = std::max(42.0, 18.0 + font * 2.8);
     ChartWidget::updateLayout();
 }
 
@@ -232,14 +235,38 @@ void FrequencyChart::applyAxisDrag(double pixel_x, double pixel_y)
         const AxisLimits next =
             applyAxisZoneDrag(axis_drag_start_range_.xMin, axis_drag_start_range_.xMax, zone, delta,
                               plot.width);
-        viewport_.setXBounds(next.min, next.max);
+        double xmin = next.min;
+        double xmax = next.max;
+        if (xmin < 0.0) {
+            xmin = 0.0;
+            if (!(xmax > xmin)) {
+                xmax = axis_drag_start_range_.xMax;
+            }
+        }
+        viewport_.setXBounds(xmin, xmax);
+        emit viewportChanged();
     } else if (axisRegionIsY(drag_axis_region_)) {
         const double delta = axis_drag_start_.y() - pixel_y;
         const AxisLimits next =
             applyAxisZoneDrag(axis_drag_start_range_.yMin, axis_drag_start_range_.yMax, zone, delta,
                               plot.height);
         viewport_.setYBounds(next.min, next.max);
+        emit viewportChanged();
     }
+}
+
+void FrequencyChart::clearAxisPress()
+{
+    axis_pressed_ = false;
+    axis_dragging_ = false;
+    drag_axis_region_ = AxisRegion::None;
+}
+
+bool FrequencyChart::exceededDragThreshold(const QPointF &pos) const
+{
+    const double distance = std::hypot(pos.x() - axis_drag_start_.x(), pos.y() - axis_drag_start_.y());
+    const double threshold = std::max(4.0, static_cast<double>(QApplication::startDragDistance()));
+    return distance >= threshold;
 }
 
 void FrequencyChart::restoreAxisDragStart()
@@ -251,20 +278,36 @@ void FrequencyChart::restoreAxisDragStart()
     if (!axis_drag_start_range_.autoRangeY) {
         viewport_.setYBounds(axis_drag_start_range_.yMin, axis_drag_start_range_.yMax);
     }
+    emit viewportChanged();
 }
 
 void FrequencyChart::mouseMoveEvent(QMouseEvent *event)
 {
     updateLayout();
     const QPointF pos = event->position();
-    if (axis_dragging_) {
-        applyAxisDrag(pos.x(), pos.y());
-        hover_pos_ = pos;
-        hover_axis_region_ = drag_axis_region_;
-        updateAxisCursor(drag_axis_region_, true);
-        refreshHover();
-        requestRepaint();
+    if (axis_pressed_ && !(event->buttons() & Qt::LeftButton)) {
+        clearAxisPress();
+    }
+    if (axis_pressed_) {
+        if (!axis_dragging_ && exceededDragThreshold(pos)) {
+            axis_dragging_ = true;
+        }
+        if (axis_dragging_) {
+            applyAxisDrag(pos.x(), pos.y());
+            hover_pos_ = pos;
+            hover_axis_region_ = drag_axis_region_;
+            updateAxisCursor(drag_axis_region_, true);
+            refreshHover();
+            requestRepaint();
+        }
         event->accept();
+        return;
+    }
+
+    if (panning_ || boxing_) {
+        hover_axis_region_ = AxisRegion::None;
+        unsetCursor();
+        ChartWidget::mouseMoveEvent(event);
         return;
     }
 
@@ -280,13 +323,13 @@ void FrequencyChart::mousePressEvent(QMouseEvent *event)
         const AxisRegion region = axisRegionAt(event->position().x(), event->position().y());
         if (region != AxisRegion::None) {
             setFocus(Qt::MouseFocusReason);
-            axis_dragging_ = true;
-            suppress_axis_drag_ = false;
+            axis_pressed_ = true;
+            axis_dragging_ = false;
             drag_axis_region_ = region;
             hover_axis_region_ = region;
             axis_drag_start_ = event->position();
             axis_drag_start_range_ = cartesianAxisRange();
-            updateAxisCursor(region, true);
+            updateAxisCursor(region, false);
             event->accept();
             return;
         }
@@ -296,13 +339,13 @@ void FrequencyChart::mousePressEvent(QMouseEvent *event)
 
 void FrequencyChart::mouseReleaseEvent(QMouseEvent *event)
 {
-    if (axis_dragging_ && event->button() == Qt::LeftButton) {
-        if (!suppress_axis_drag_) {
+    if (axis_pressed_ && event->button() == Qt::LeftButton) {
+        if (axis_dragging_ && exceededDragThreshold(event->position())) {
             applyAxisDrag(event->position().x(), event->position().y());
+        } else if (axis_dragging_) {
+            restoreAxisDragStart();
         }
-        axis_dragging_ = false;
-        suppress_axis_drag_ = false;
-        drag_axis_region_ = AxisRegion::None;
+        clearAxisPress();
         hover_axis_region_ = axisRegionAt(event->position().x(), event->position().y());
         updateAxisCursor(hover_axis_region_, false);
         refreshHover();
@@ -322,9 +365,7 @@ void FrequencyChart::mouseDoubleClickEvent(QMouseEvent *event)
             if (axis_dragging_) {
                 restoreAxisDragStart();
             }
-            axis_dragging_ = false;
-            suppress_axis_drag_ = true;
-            drag_axis_region_ = AxisRegion::None;
+            clearAxisPress();
             hover_axis_region_ = region;
             updateAxisCursor(region, false);
             refreshHover();
@@ -340,7 +381,7 @@ void FrequencyChart::mouseDoubleClickEvent(QMouseEvent *event)
 void FrequencyChart::leaveEvent(QEvent *event)
 {
     hover_axis_region_ = AxisRegion::None;
-    if (!axis_dragging_) {
+    if (!axis_pressed_) {
         unsetCursor();
     }
     ChartWidget::leaveEvent(event);
@@ -358,8 +399,9 @@ void FrequencyChart::drawGrid(QCanvasPainter *painter) const
 {
     const PlotRect plot = viewport_.plotRect();
     const DataBounds bounds = viewport_.dataBounds();
-    const int x_ticks = std::max(2, static_cast<int>(plot.width / 90.0));
-    const int y_ticks = std::max(2, static_cast<int>(plot.height / 50.0));
+    const double font_scale = std::max(1.0, axis_style_.axisFontSizePt / 10.0);
+    const int x_ticks = std::max(2, static_cast<int>(plot.width / (90.0 * font_scale)));
+    const int y_ticks = std::max(2, static_cast<int>(plot.height / (50.0 * font_scale)));
     const auto xticks = generateNiceTicks(bounds.x_min, bounds.x_max, x_ticks, x_tick_kind_);
     const auto yticks = generateNiceTicks(bounds.y_min, bounds.y_max, y_ticks, TickKind::Linear);
     const auto xminor =
@@ -514,7 +556,9 @@ void FrequencyChart::drawReferenceLines(QCanvasPainter *painter) const
         painter->moveTo(plot.x, pixel.y);
         painter->lineTo(plot.x + plot.width, pixel.y);
         painter->stroke();
-        painter->fillText(QString::number(value, 'f', 1), plot.x + 4.0, pixel.y - 1.0);
+        const double label_dx = 4.0 + std::max(0.0, axis_style_.axisFontSizePt - 10.0);
+        painter->fillText(QString::number(value, 'f', 1), plot.x + label_dx,
+                          pixel.y - 1.0 - std::max(0.0, axis_style_.axisFontSizePt - 10.0) * 0.15);
     }
 }
 

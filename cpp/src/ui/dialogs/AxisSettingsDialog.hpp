@@ -22,6 +22,7 @@
 #include "ui/charts/AxisStyle.hpp"
 
 #include <QDialog>
+#include <QSet>
 #include <QString>
 #include <QVector>
 
@@ -49,17 +50,23 @@ public:
 
     void setStyle(const AxisStyleSettings &style);
     void setCharts(const QVector<AxisDialogChart> &charts);
+    void refreshCharts(const QVector<AxisDialogChart> &charts);
     void focusChartAndAxis(int pane_index, int axis);
     void beginEdit();
+    void clearRangeEdited(int pane_index);
 
     [[nodiscard]] AxisStyleSettings style() const;
     [[nodiscard]] AxisStyleSettings originalStyle() const noexcept { return original_style_; }
     [[nodiscard]] int currentPaneIndex() const noexcept { return current_pane_; }
     [[nodiscard]] ChartAxisRange currentRange() const;
     [[nodiscard]] int currentTab() const;
+    [[nodiscard]] bool rangeEdited(int pane_index) const;
+    [[nodiscard]] QSet<int> editedPanes() const { return range_edited_; }
+    [[nodiscard]] static bool parseAxisNumber(const QString &text, double *value);
 
 signals:
-    void previewChanged(const AxisStyleSettings &style, int pane_index, const ChartAxisRange &range);
+    void previewChanged(const AxisStyleSettings &style, int pane_index, const ChartAxisRange &range,
+                        bool apply_range);
     void settingsCommitted(const AxisStyleSettings &style);
 
 public slots:
@@ -82,13 +89,14 @@ private:
     void onStyleEdited();
     [[nodiscard]] bool parseRangeEditors(ChartAxisRange *range, bool require_complete) const;
     [[nodiscard]] static QString formatAxisNumber(double value);
-    [[nodiscard]] static bool parseAxisNumber(const QString &text, double *value);
     [[nodiscard]] static bool isIncompleteNumber(const QString &text);
+    void markRangeEdited();
 
     AxisStyleSettings original_style_{};
     AxisStyleSettings current_style_{};
     QVector<AxisDialogChart> charts_;
     QVector<ChartAxisRange> original_ranges_;
+    QSet<int> range_edited_;
     ChartAxisRange current_range_{};
     int current_pane_ = -1;
     bool applying_ = false;

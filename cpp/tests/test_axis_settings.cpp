@@ -20,6 +20,7 @@
 #include "ui/charts/AxisInteraction.hpp"
 #include "ui/charts/AxisStyle.hpp"
 #include "ui/charts/AxisTicks.hpp"
+#include "ui/charts/ChartViewport.hpp"
 
 #include <QtTest>
 
@@ -42,6 +43,9 @@ private slots:
     void dragLowerKeepsMaxAndMinLessThanMax();
     void dragUpperKeepsMinAndMaxGreaterThanMin();
     void dragExtremeStaysFinite();
+    void minorTicksWithOneMajorAndOutsideEdges();
+    void frequencyLowerClampKeepsMaxAnchored();
+    void extremeStretchClampsToMinSpan();
 };
 
 void TestAxisSettings::defaultStyleMatchesSpec()
@@ -235,6 +239,60 @@ void TestAxisSettings::dragExtremeStaysFinite()
     QVERIFY(std::isfinite(bad.min));
     QVERIFY(std::isfinite(bad.max));
     QVERIFY(bad.max > bad.min);
+}
+
+void TestAxisSettings::minorTicksWithOneMajorAndOutsideEdges()
+{
+    nanovna::AxisTick only;
+    only.value = 5.0;
+    const auto one = nanovna::generateMinorTicks(0.0, 10.0, {only}, 4);
+    QVERIFY(!one.empty());
+    bool below = false;
+    bool above = false;
+    for (const double value : one) {
+        QVERIFY(value > 0.0);
+        QVERIFY(value < 10.0);
+        QVERIFY(std::abs(value - 5.0) > 1e-9);
+        below = below || value < 5.0;
+        above = above || value > 5.0;
+    }
+    QVERIFY(below);
+    QVERIFY(above);
+
+    nanovna::AxisTick a;
+    a.value = 2.0;
+    nanovna::AxisTick b;
+    b.value = 8.0;
+    const auto edged = nanovna::generateMinorTicks(0.0, 10.0, {a, b}, 4);
+    QVERIFY(!edged.empty());
+    bool left_of_first = false;
+    bool right_of_last = false;
+    for (const double value : edged) {
+        left_of_first = left_of_first || value < 2.0;
+        right_of_last = right_of_last || value > 8.0;
+    }
+    QVERIFY(left_of_first);
+    QVERIFY(right_of_last);
+}
+
+void TestAxisSettings::frequencyLowerClampKeepsMaxAnchored()
+{
+    nanovna::ChartViewport viewport;
+    viewport.setFrequencyAxisLimits(true);
+    viewport.setPlotRect({0.0, 0.0, 200.0, 100.0});
+    viewport.setHomeBounds({0.0, 1.0e6, -10.0, 10.0});
+    viewport.reset();
+    viewport.setXBounds(-2.0e5, 1.0e6);
+    QCOMPARE(viewport.xMin(), 0.0);
+    QCOMPARE(viewport.xMax(), 1.0e6);
+}
+
+void TestAxisSettings::extremeStretchClampsToMinSpan()
+{
+    const nanovna::AxisLimits crushed =
+        nanovna::applyAxisZoneDrag(0.0, 10.0, nanovna::AxisDragZone::Lower, 1.0e9, 10.0, 0.5);
+    QCOMPARE(crushed.max, 10.0);
+    QVERIFY(std::abs((crushed.max - crushed.min) - 0.5) < 1e-9);
 }
 
 QTEST_MAIN(TestAxisSettings)

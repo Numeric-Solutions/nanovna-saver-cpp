@@ -79,9 +79,8 @@ void PhaseChart::rebuildSeries()
             bounds.y_max = 3.14159265358979323846;
         }
         viewport_.setHomeBounds(bounds);
-        viewport_.reset();
-        viewport_.setHomeBounds(bounds);
     }
+    emit viewportChanged();
 }
 
 void PhaseChart::populateContextMenu(QMenu *menu)

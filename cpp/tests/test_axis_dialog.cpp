@@ -18,6 +18,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "session/SessionSettings.hpp"
+#include "session/VnaController.hpp"
 #include "ui/charts/ChartWidget.hpp"
 #include "ui/charts/FrequencyChart.hpp"
 #include "ui/dialogs/AxisSettingsDialog.hpp"
@@ -34,8 +35,12 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QMouseEvent>
 #include <QTabWidget>
 #include <QtTest>
+
+#include <cmath>
+#include <vector>
 
 class TestAxisDialog : public QObject
 {
@@ -54,6 +59,14 @@ private slots:
     void poppedOutChartOpensAxisDialog();
     void jmpDragSwitchesAxisToManual();
     void cancelAfterAxisPanKeepsManualRange();
+    void clickAndDoubleClickKeepAutoRange();
+    void swrAndPhaseManualXSurviveRefresh();
+    void lowerXStretchNearZeroKeepsMax();
+    void siUnitParsing();
+    void liveDragAndPlotTypeSwitchRefreshDialog();
+    void resetThenUncheckAutoUsesFittedBounds();
+    void styleToggleDoesNotOverwriteAxisDrag();
+    void viewMenuWhileOpenDoesNotJumpChart();
 };
 
 namespace {
@@ -110,6 +123,15 @@ void prepareChart(nanovna::ChartWidget *chart)
     QApplication::processEvents();
     chart->update();
     QApplication::processEvents();
+}
+
+void dragWithLeftButton(QWidget *widget, const QPoint &from, const QPoint &to)
+{
+    QTest::mousePress(widget, Qt::LeftButton, Qt::NoModifier, from);
+    QMouseEvent move(QEvent::MouseMove, QPointF(to), widget->mapToGlobal(to), Qt::NoButton, Qt::LeftButton,
+                     Qt::NoModifier);
+    QApplication::sendEvent(widget, &move);
+    QTest::mouseRelease(widget, Qt::LeftButton, Qt::NoModifier, to);
 }
 
 }  // namespace
@@ -393,13 +415,22 @@ void TestAxisDialog::jmpDragSwitchesAxisToManual()
     const QPoint start(static_cast<int>(plot.x + plot.width * 0.5),
                        static_cast<int>(plot.y + plot.height + 8.0));
     const QPoint end(start.x() + 40, start.y());
-    QTest::mousePress(chart, Qt::LeftButton, Qt::NoModifier, start);
-    QTest::mouseMove(chart, end);
-    QTest::mouseRelease(chart, Qt::LeftButton, Qt::NoModifier, end);
+    dragWithLeftButton(chart, start, end);
     QApplication::processEvents();
     QVERIFY(!chart->viewport().autoRangeX());
     chart->resetZoom();
     QVERIFY(chart->viewport().autoRangeX());
+}
+
+std::vector<nanovna::Datapoint> sampleSweep()
+{
+    return {
+        {1000000, 0.2, 0.1},
+        {5000000, 0.4, -0.2},
+        {10000000, 0.1, 0.3},
+        {20000000, 0.6, 0.0},
+        {30000000, 0.3, -0.1},
+    };
 }
 
 void TestAxisDialog::cancelAfterAxisPanKeepsManualRange()
@@ -443,6 +474,284 @@ void TestAxisDialog::cancelAfterAxisPanKeepsManualRange()
     QVERIFY(!chart->viewport().autoRangeX());
     QCOMPARE(chart->viewport().xMin(), 0.25);
     QCOMPARE(chart->viewport().xMax(), 1.25);
+}
+
+void TestAxisDialog::clickAndDoubleClickKeepAutoRange()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = firstCartesian(window);
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+    QVERIFY(chart->viewport().autoRangeX());
+    QVERIFY(chart->viewport().autoRangeY());
+
+    const nanovna::PlotRect plot = chart->plotRect();
+    const QPoint pos(static_cast<int>(plot.x + plot.width * 0.5),
+                     static_cast<int>(plot.y + plot.height + 8.0));
+    QTest::mousePress(chart, Qt::LeftButton, Qt::NoModifier, pos);
+    QTest::mouseRelease(chart, Qt::LeftButton, Qt::NoModifier, pos);
+    QApplication::processEvents();
+    QVERIFY(chart->viewport().autoRangeX());
+    QVERIFY(chart->viewport().autoRangeY());
+
+    QTest::mousePress(chart, Qt::LeftButton, Qt::NoModifier, pos);
+    QTest::mouseRelease(chart, Qt::LeftButton, Qt::NoModifier, pos);
+    QTest::mouseDClick(chart, Qt::LeftButton, Qt::NoModifier, pos);
+    QApplication::processEvents();
+    QVERIFY(chart->viewport().autoRangeX());
+    QVERIFY(chart->viewport().autoRangeY());
+
+    nanovna::AxisSettingsDialog *dialog = window.axisSettingsDialog();
+    QVERIFY(dialog != nullptr);
+    QVERIFY(dialog->isVisible());
+    auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsCancel"));
+    QVERIFY(cancel != nullptr);
+    cancel->click();
+    QApplication::processEvents();
+    QVERIFY(chart->viewport().autoRangeX());
+    QVERIFY(chart->viewport().autoRangeY());
+}
+
+void TestAxisDialog::swrAndPhaseManualXSurviveRefresh()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleSweep(), sampleSweep());
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *swr = window.chartPane(2);
+    QVERIFY(swr != nullptr);
+    QCOMPARE(swr->chartKind(), nanovna::ChartKind::Swr);
+    nanovna::ChartAxisRange swr_range = swr->cartesianAxisRange();
+    swr_range.autoRangeX = false;
+    swr_range.xMin = 4.0e6;
+    swr_range.xMax = 1.2e7;
+    swr->applyCartesianAxisRange(swr_range);
+    controller->setLiveSweep(sampleSweep(), sampleSweep());
+    QApplication::processEvents();
+    QVERIFY(!swr->viewport().autoRangeX());
+    QCOMPARE(swr->viewport().xMin(), 4.0e6);
+    QCOMPARE(swr->viewport().xMax(), 1.2e7);
+
+    window.setChartPaneKind(1, nanovna::ChartKind::PhaseS11);
+    QApplication::processEvents();
+    nanovna::ChartWidget *phase = window.chartPane(1);
+    QVERIFY(phase != nullptr);
+    controller->setLiveSweep(sampleSweep(), sampleSweep());
+    QApplication::processEvents();
+    nanovna::ChartAxisRange phase_range = phase->cartesianAxisRange();
+    phase_range.autoRangeX = false;
+    phase_range.xMin = 6.0e6;
+    phase_range.xMax = 1.8e7;
+    phase->applyCartesianAxisRange(phase_range);
+    controller->setLiveSweep(sampleSweep(), sampleSweep());
+    QApplication::processEvents();
+    QVERIFY(!phase->viewport().autoRangeX());
+    QCOMPARE(phase->viewport().xMin(), 6.0e6);
+    QCOMPARE(phase->viewport().xMax(), 1.8e7);
+}
+
+void TestAxisDialog::lowerXStretchNearZeroKeepsMax()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleSweep(), sampleSweep());
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = firstCartesian(window);
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+    const double max_before = chart->viewport().xMax();
+    nanovna::ChartAxisRange range = chart->cartesianAxisRange();
+    range.autoRangeX = false;
+    range.xMin = 0.0;
+    range.xMax = max_before;
+    chart->applyCartesianAxisRange(range);
+    QApplication::processEvents();
+
+    const nanovna::PlotRect plot = chart->plotRect();
+    const QPoint start(static_cast<int>(plot.x + plot.width * 0.1),
+                       static_cast<int>(plot.y + plot.height + 8.0));
+    const QPoint end(start.x() - 40, start.y());
+    dragWithLeftButton(chart, start, end);
+    QApplication::processEvents();
+    QCOMPARE(chart->viewport().xMax(), max_before);
+    QVERIFY(chart->viewport().xMin() >= 0.0);
+}
+
+void TestAxisDialog::siUnitParsing()
+{
+    double value = 0.0;
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("1GHz"), &value));
+    QCOMPARE(value, 1.0e9);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("100MHz"), &value));
+    QCOMPARE(value, 1.0e8);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("50kHz"), &value));
+    QCOMPARE(value, 5.0e4);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("500Hz"), &value));
+    QCOMPARE(value, 500.0);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("500m"), &value));
+    QCOMPARE(value, 0.5);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5 m"), &value));
+    QCOMPARE(value, 5.0);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("500 mm"), &value));
+    QCOMPARE(value, 0.5);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("50 ns"), &value));
+    QCOMPARE(value, 50.0e-9);
+}
+
+void TestAxisDialog::liveDragAndPlotTypeSwitchRefreshDialog()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleSweep(), sampleSweep());
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+    nanovna::AxisSettingsDialog *dialog = window.axisSettingsDialog();
+    QVERIFY(dialog != nullptr);
+    dialog->focusChartAndAxis(1, 0);
+
+    nanovna::ChartAxisRange dragged = chart->cartesianAxisRange();
+    dragged.autoRangeX = false;
+    dragged.xMin = 3.0e6;
+    dragged.xMax = 1.5e7;
+    chart->applyCartesianAxisRange(dragged);
+    QApplication::processEvents();
+    QCOMPARE(dialog->currentRange().xMin, 3.0e6);
+    QCOMPARE(dialog->currentRange().xMax, 1.5e7);
+
+    auto *grid = dialog->findChild<QCheckBox *>(QStringLiteral("axisShowVerticalGrid"));
+    QVERIFY(grid != nullptr);
+    grid->setChecked(!grid->isChecked());
+    QApplication::processEvents();
+    QCOMPARE(chart->viewport().xMin(), 3.0e6);
+    QCOMPARE(chart->viewport().xMax(), 1.5e7);
+
+    window.setChartPaneKind(1, nanovna::ChartKind::PhaseS11);
+    QApplication::processEvents();
+    QVERIFY(dialog->isVisible());
+    auto *combo = dialog->findChild<QComboBox *>(QStringLiteral("axisChartCombo"));
+    QVERIFY(combo != nullptr);
+    QVERIFY(combo->currentText().contains(QStringLiteral("Phase")));
+}
+
+void TestAxisDialog::resetThenUncheckAutoUsesFittedBounds()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleSweep(), sampleSweep());
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = firstCartesian(window);
+    QVERIFY(chart != nullptr);
+    const double fitted_min = chart->viewport().xMin();
+    const double fitted_max = chart->viewport().xMax();
+    QVERIFY(fitted_max > fitted_min);
+    QVERIFY(fitted_max > 1.0);
+
+    nanovna::AxisSettingsDialog *dialog = window.axisSettingsDialog();
+    QVERIFY(dialog != nullptr);
+    auto *reset = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsReset"));
+    auto *auto_x = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"));
+    auto *xmin = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin"));
+    auto *xmax = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax"));
+    QVERIFY(reset != nullptr);
+    QVERIFY(auto_x != nullptr);
+    QVERIFY(xmin != nullptr);
+    QVERIFY(xmax != nullptr);
+    reset->click();
+    QApplication::processEvents();
+    auto_x->setChecked(false);
+    QApplication::processEvents();
+    QCOMPARE(xmin->text().toDouble(), fitted_min);
+    QCOMPARE(xmax->text().toDouble(), fitted_max);
+    QVERIFY(xmin->text() != QStringLiteral("0") || fitted_min == 0.0);
+    QVERIFY(xmax->text() != QStringLiteral("1"));
+}
+
+void TestAxisDialog::styleToggleDoesNotOverwriteAxisDrag()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = firstCartesian(window);
+    QVERIFY(chart != nullptr);
+    nanovna::AxisSettingsDialog *dialog = window.axisSettingsDialog();
+    QVERIFY(dialog != nullptr);
+
+    nanovna::ChartAxisRange dragged = chart->cartesianAxisRange();
+    dragged.autoRangeX = false;
+    dragged.xMin = 0.2;
+    dragged.xMax = 1.4;
+    chart->applyCartesianAxisRange(dragged);
+    QApplication::processEvents();
+
+    auto *minor = dialog->findChild<QCheckBox *>(QStringLiteral("axisShowMinorTicksX"));
+    QVERIFY(minor != nullptr);
+    minor->setChecked(!minor->isChecked());
+    QApplication::processEvents();
+    QCOMPARE(chart->viewport().xMin(), 0.2);
+    QCOMPARE(chart->viewport().xMax(), 1.4);
+
+    auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsCancel"));
+    QVERIFY(cancel != nullptr);
+    cancel->click();
+    QApplication::processEvents();
+    QCOMPARE(chart->viewport().xMin(), 0.2);
+    QCOMPARE(chart->viewport().xMax(), 1.4);
+}
+
+void TestAxisDialog::viewMenuWhileOpenDoesNotJumpChart()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::AxisSettingsDialog *dialog = window.axisSettingsDialog();
+    QVERIFY(dialog != nullptr);
+    dialog->focusChartAndAxis(2, 1);
+    QCOMPARE(dialog->currentPaneIndex(), 2);
+    window.showAxisSettingsDialog();
+    QApplication::processEvents();
+    QCOMPARE(dialog->currentPaneIndex(), 2);
+    QCOMPARE(dialog->currentTab(), 1);
 }
 
 QTEST_MAIN(TestAxisDialog)

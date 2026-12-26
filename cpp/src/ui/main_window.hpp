@@ -158,7 +158,8 @@ private:
     void connectChartSignals(ChartWidget *chart, int pane_index);
     void applyAxisStyleToCharts(bool sync_dialog);
     void persistAxisStyle();
-    void previewAxisSettings(const AxisStyleSettings &style, int pane_index, const ChartAxisRange &range);
+    void previewAxisSettings(const AxisStyleSettings &style, int pane_index, const ChartAxisRange &range,
+                             bool apply_range);
     void commitAxisStyle(const AxisStyleSettings &style);
     void revertUnconfirmedAxisPreview();
     void refreshAxisSettingsDialogCharts();

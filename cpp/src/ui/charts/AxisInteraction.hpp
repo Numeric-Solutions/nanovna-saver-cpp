@@ -39,12 +39,6 @@ enum class AxisDragZone {
     Upper,
 };
 
-enum class AxisId {
-    None,
-    X,
-    Y,
-};
-
 struct AxisLimits {
     double min = 0.0;
     double max = 1.0;
@@ -52,7 +46,6 @@ struct AxisLimits {
 
 [[nodiscard]] bool axisRegionIsX(AxisRegion region) noexcept;
 [[nodiscard]] bool axisRegionIsY(AxisRegion region) noexcept;
-[[nodiscard]] AxisId axisRegionAxis(AxisRegion region) noexcept;
 [[nodiscard]] AxisDragZone axisRegionZone(AxisRegion region) noexcept;
 
 // Hit-test the JMP 3-zone axes around a Cartesian plot rectangle.

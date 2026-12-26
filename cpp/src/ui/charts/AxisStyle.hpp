@@ -50,13 +50,6 @@ struct ChartAxisRange {
     bool operator==(const ChartAxisRange &) const = default;
 };
 
-struct ChartAxisSettings {
-    AxisStyleSettings style{};
-    ChartAxisRange range{};
-
-    bool operator==(const ChartAxisSettings &) const = default;
-};
-
 [[nodiscard]] AxisStyleSettings defaultAxisStyleSettings();
 [[nodiscard]] int clampMinorTicksPerMajor(int value);
 [[nodiscard]] double clampAxisFontSizePt(double value);

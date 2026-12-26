@@ -92,17 +92,6 @@ bool axisRegionIsY(AxisRegion region) noexcept
         || region == AxisRegion::YAxisUpper;
 }
 
-AxisId axisRegionAxis(AxisRegion region) noexcept
-{
-    if (axisRegionIsX(region)) {
-        return AxisId::X;
-    }
-    if (axisRegionIsY(region)) {
-        return AxisId::Y;
-    }
-    return AxisId::None;
-}
-
 AxisDragZone axisRegionZone(AxisRegion region) noexcept
 {
     switch (region) {
@@ -198,7 +187,18 @@ AxisLimits applyAxisZoneDrag(double min0, double max0, AxisDragZone zone, double
         next.max = start.min + new_span;
     }
     if (!std::isfinite(next.min) || !std::isfinite(next.max) || !(next.max > next.min)) {
-        return start;
+        const double floor_span =
+            min_span > 0.0 && std::isfinite(min_span) ? min_span : kMinPositiveSpan;
+        if (zone == AxisDragZone::Lower) {
+            next.max = start.max;
+            next.min = start.max - floor_span;
+        } else {
+            next.min = start.min;
+            next.max = start.min + floor_span;
+        }
+        if (!std::isfinite(next.min) || !std::isfinite(next.max) || !(next.max > next.min)) {
+            return start;
+        }
     }
     return next;
 }

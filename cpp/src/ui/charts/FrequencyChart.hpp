@@ -75,11 +75,13 @@ private:
     void updateAxisCursor(AxisRegion region, bool dragging);
     void applyAxisDrag(double pixel_x, double pixel_y);
     void restoreAxisDragStart();
+    void clearAxisPress();
+    [[nodiscard]] bool exceededDragThreshold(const QPointF &pos) const;
 
     AxisRegion hover_axis_region_ = AxisRegion::None;
     AxisRegion drag_axis_region_ = AxisRegion::None;
+    bool axis_pressed_ = false;
     bool axis_dragging_ = false;
-    bool suppress_axis_drag_ = false;
     QPointF axis_drag_start_{};
     ChartAxisRange axis_drag_start_range_{};
 };

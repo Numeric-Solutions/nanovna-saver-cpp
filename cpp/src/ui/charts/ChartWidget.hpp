@@ -99,6 +99,7 @@ signals:
     void popOutToggleRequested();
     void traceStyleRequested();
     void axisSettingsRequested(int axis);
+    void viewportChanged();
 
 protected:
     void paint(QCanvasPainter *painter) override;

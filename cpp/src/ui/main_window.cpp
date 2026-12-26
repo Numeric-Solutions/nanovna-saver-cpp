@@ -684,6 +684,11 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
     connect(chart, &ChartWidget::axisSettingsRequested, this, [this, pane_index](int axis) {
         showAxisSettingsForChart(pane_index, axis);
     });
+    connect(chart, &ChartWidget::viewportChanged, this, [this]() {
+        if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+            refreshAxisSettingsDialogCharts();
+        }
+    });
 }
 
 void MainWindow::rebuildChartGrid()
@@ -757,6 +762,10 @@ void MainWindow::replacePaneChart(int index, ChartKind kind)
         feedChart(pane.chart, kind);
         pane.chart->refreshHoverFromCursor();
     }
+    if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+        axis_settings_dialog_->clearRangeEdited(index);
+        refreshAxisSettingsDialogCharts();
+    }
     persistSettings();
 }
 
@@ -822,6 +831,9 @@ void MainWindow::applyLayout(const DisplayLayout &layout)
     applyTheme();
     if (panes_changed) {
         rebuildChartGrid();
+    }
+    if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+        refreshAxisSettingsDialogCharts();
     }
 }
 
@@ -1095,6 +1107,9 @@ void MainWindow::resetAllZooms()
             pane.chart->resetZoom();
         }
     }
+    if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+        refreshAxisSettingsDialogCharts();
+    }
 }
 
 void MainWindow::showCalibration()
@@ -1352,11 +1367,11 @@ void MainWindow::persistAxisStyle()
 }
 
 void MainWindow::previewAxisSettings(const AxisStyleSettings &style, int pane_index,
-                                     const ChartAxisRange &range)
+                                     const ChartAxisRange &range, bool apply_range)
 {
     axis_style_ = sanitizeAxisStyleSettings(style);
     applyAxisStyleToCharts(false);
-    if (pane_index >= 0 && pane_index < 4) {
+    if (apply_range && pane_index >= 0 && pane_index < 4) {
         ChartWidget *chart = panes_[static_cast<std::size_t>(pane_index)].chart;
         if (chart != nullptr && chart->hasCartesianAxes()) {
             chart->applyCartesianAxisRange(range);
@@ -1366,7 +1381,7 @@ void MainWindow::previewAxisSettings(const AxisStyleSettings &style, int pane_in
 
 void MainWindow::commitAxisStyle(const AxisStyleSettings &style)
 {
-    previewAxisSettings(style, -1, ChartAxisRange{});
+    previewAxisSettings(style, -1, ChartAxisRange{}, false);
     committed_axis_style_ = axis_style_;
     persistAxisStyle();
     for (int i = 0; i < 4; ++i) {
@@ -1387,6 +1402,9 @@ void MainWindow::revertUnconfirmedAxisPreview()
     applyAxisStyleToCharts(true);
     if (axis_edit_open_ || (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible())) {
         for (int i = 0; i < 4; ++i) {
+            if (axis_settings_dialog_ != nullptr && !axis_settings_dialog_->rangeEdited(i)) {
+                continue;
+            }
             ChartWidget *chart = panes_[static_cast<std::size_t>(i)].chart;
             if (chart != nullptr && chart->hasCartesianAxes()) {
                 chart->applyCartesianAxisRange(axis_range_snapshot_[static_cast<std::size_t>(i)]);
@@ -1414,7 +1432,11 @@ void MainWindow::refreshAxisSettingsDialogCharts()
         entry.range = chart->cartesianAxisRange();
         charts.push_back(entry);
     }
-    axis_settings_dialog_->setCharts(charts);
+    if (axis_settings_dialog_->isVisible() && axis_edit_open_) {
+        axis_settings_dialog_->refreshCharts(charts);
+    } else {
+        axis_settings_dialog_->setCharts(charts);
+    }
 }
 
 void MainWindow::setAxisStyle(const AxisStyleSettings &style)
@@ -1430,6 +1452,11 @@ AxisSettingsDialog *MainWindow::axisSettingsDialog()
 
 void MainWindow::showAxisSettingsDialog()
 {
+    if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+        axis_settings_dialog_->raise();
+        axis_settings_dialog_->activateWindow();
+        return;
+    }
     int pane = -1;
     const int slot_count = gridSlotCount(layout_.grid);
     for (int i = 0; i < slot_count; ++i) {

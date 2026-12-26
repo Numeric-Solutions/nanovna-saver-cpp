@@ -141,6 +141,7 @@ void TDRChart::rebuildSeries()
 {
     recomputeTdr();
     refreshSeriesFromCache();
+    emit viewportChanged();
 }
 
 void TDRChart::populateContextMenu(QMenu *menu)

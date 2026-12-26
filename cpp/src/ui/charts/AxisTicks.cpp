@@ -224,29 +224,61 @@ std::vector<double> generateMinorTicks(double min_value, double max_value,
     majors.erase(std::unique(majors.begin(), majors.end(),
                              [span](double a, double b) { return std::abs(a - b) <= span * 1e-12; }),
                  majors.end());
-    if (majors.size() < 2) {
+    double major_step = 0.0;
+    if (majors.size() >= 2) {
+        major_step = majors[1] - majors[0];
+        for (std::size_t i = 2; i < majors.size(); ++i) {
+            const double interval = majors[i] - majors[i - 1];
+            if (interval > kMinPositiveSpan && interval < major_step) {
+                major_step = interval;
+            }
+        }
+    } else if (majors.size() == 1) {
+        major_step = nice125Step(span / 5.0);
+    } else {
+        major_step = nice125Step(span / 5.0);
+        majors.push_back(min_value);
+    }
+    if (!(major_step > kMinPositiveSpan) || !std::isfinite(major_step)) {
         return minors;
     }
 
     const int divisions = count + 1;
-    minors.reserve(majors.size() * static_cast<std::size_t>(count));
-    for (std::size_t i = 0; i + 1 < majors.size(); ++i) {
-        const double lo = majors[i];
-        const double hi = majors[i + 1];
-        const double interval = hi - lo;
-        if (!(interval > kMinPositiveSpan) || !std::isfinite(interval)) {
+    const double minor_step = major_step / static_cast<double>(divisions);
+    if (!(minor_step > kMinPositiveSpan) || !std::isfinite(minor_step)) {
+        return minors;
+    }
+
+    const double origin = majors.front();
+    const int first_index =
+        static_cast<int>(std::ceil((min_value - origin) / minor_step - 1e-12));
+    const int last_index =
+        static_cast<int>(std::floor((max_value - origin) / minor_step + 1e-12));
+    const int max_steps = std::max(8, (last_index - first_index) + 4);
+    int emitted = 0;
+    for (int i = first_index; i <= last_index && emitted < max_steps * divisions; ++i) {
+        if (i % divisions == 0) {
             continue;
         }
-        for (int k = 1; k <= count; ++k) {
-            const double value = lo + interval * (static_cast<double>(k) / static_cast<double>(divisions));
-            if (!std::isfinite(value)) {
-                continue;
-            }
-            if (value <= min_value + span * 1e-12 || value >= max_value - span * 1e-12) {
-                continue;
-            }
-            minors.push_back(value);
+        const double value = origin + static_cast<double>(i) * minor_step;
+        if (!std::isfinite(value)) {
+            continue;
         }
+        if (value <= min_value + span * 1e-12 || value >= max_value - span * 1e-12) {
+            continue;
+        }
+        bool on_major = false;
+        for (const double major : majors) {
+            if (std::abs(value - major) <= span * 1e-12) {
+                on_major = true;
+                break;
+            }
+        }
+        if (on_major) {
+            continue;
+        }
+        minors.push_back(value);
+        ++emitted;
     }
     return minors;
 }
