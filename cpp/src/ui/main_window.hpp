@@ -20,6 +20,7 @@
 #pragma once
 
 #include "session/DisplayLayout.hpp"
+#include "ui/charts/AxisStyle.hpp"
 #include "ui/charts/ChartTypes.hpp"
 #include "ui/charts/HoverMode.hpp"
 #include "ui/charts/TraceDash.hpp"
@@ -41,6 +42,7 @@ namespace nanovna {
 
 class AboutDialog;
 class AnalysisDialog;
+class AxisSettingsDialog;
 class CalibrationDialog;
 class ChartPopoutPlaceholder;
 class ChartPopoutWindow;
@@ -80,6 +82,11 @@ public:
     void setDisplayLayout(const DisplayLayout &layout);
     TraceStyleDialog *traceStyleDialog();
     void showTraceStyleDialog();
+    [[nodiscard]] AxisStyleSettings currentAxisStyle() const { return axis_style_; }
+    void setAxisStyle(const AxisStyleSettings &style);
+    AxisSettingsDialog *axisSettingsDialog();
+    void showAxisSettingsDialog();
+    void showAxisSettingsForChart(int pane_index, int axis);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -149,6 +156,12 @@ private:
     void closePopoutWindow(int index);
     void attachChartToPane(int index);
     void connectChartSignals(ChartWidget *chart, int pane_index);
+    void applyAxisStyleToCharts(bool sync_dialog);
+    void persistAxisStyle();
+    void previewAxisSettings(const AxisStyleSettings &style, int pane_index, const ChartAxisRange &range);
+    void commitAxisStyle(const AxisStyleSettings &style);
+    void revertUnconfirmedAxisPreview();
+    void refreshAxisSettingsDialogCharts();
 
     VnaController *controller_ = nullptr;
     SerialControlWidget *serial_panel_ = nullptr;
@@ -158,6 +171,7 @@ private:
     AnalysisDialog *analysis_dialog_ = nullptr;
     AboutDialog *about_dialog_ = nullptr;
     TraceStyleDialog *trace_style_dialog_ = nullptr;
+    AxisSettingsDialog *axis_settings_dialog_ = nullptr;
     QMenu *recent_menu_ = nullptr;
     QAction *hover_readout_action_ = nullptr;
     QAction *crosshairs_action_ = nullptr;
@@ -172,6 +186,10 @@ private:
     HoverModeController hover_mode_{};
     TraceStyleSet trace_styles_{};
     TraceStyleSet committed_trace_styles_{};
+    AxisStyleSettings axis_style_{};
+    AxisStyleSettings committed_axis_style_{};
+    std::array<ChartAxisRange, 4> axis_range_snapshot_{};
+    bool axis_edit_open_ = false;
     ChartThemeMode applied_theme_mode_ = ChartThemeMode::Dark;
     bool shutting_down_ = false;
 };

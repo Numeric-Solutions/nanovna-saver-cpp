@@ -87,7 +87,9 @@ void SmithChart::paintChart(QCanvasPainter *painter)
 {
     drawBackground(painter);
     painter->setFillStyle(theme_.text);
-    painter->setFont(QFont(QStringLiteral("Sans Serif"), 10));
+    QFont title_font(QStringLiteral("Sans Serif"));
+    title_font.setPointSizeF(axis_style_.axisFontSizePt);
+    painter->setFont(title_font);
     painter->setTextAlign(QCanvasPainter::TextAlign::Left);
     painter->setTextBaseline(QCanvasPainter::TextBaseline::Top);
     painter->fillText(chartTitle(), 8.0, 6.0);

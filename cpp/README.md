@@ -329,6 +329,9 @@ Both**. Interactive controls carry one-line tooltips.
 - `test_smith_geometry` also covers Smith grid-mode layer flags
 - `test_hover_markers` — hover/crosshair menus, momentary `C`/`X`/`H`,
   `QSettings` persistence, and marker arrow shortcuts
+- `test_axis_settings` — minor ticks, JMP 3-zone hit-testing, and axis drag math
+- `test_axis_dialog` — Axis Settings dialog lifecycle, double-click axis tabs,
+  persistence, and popped-out chart access
 
 Hover readout snaps to the nearest trace point when the cursor is within
 28 px of the trace, draws a highlight dot, and pins the values in the

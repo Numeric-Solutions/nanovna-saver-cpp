@@ -65,6 +65,40 @@ void ChartWidget::setTraceStyles(const TraceStyleSet &styles)
     requestRepaint();
 }
 
+void ChartWidget::setAxisStyle(const AxisStyleSettings &style)
+{
+    axis_style_ = sanitizeAxisStyleSettings(style);
+    updateLayout();
+    requestRepaint();
+}
+
+ChartAxisRange ChartWidget::cartesianAxisRange() const
+{
+    ChartAxisRange range;
+    range.autoRangeX = viewport_.autoRangeX();
+    range.autoRangeY = viewport_.autoRangeY();
+    range.xMin = viewport_.xMin();
+    range.xMax = viewport_.xMax();
+    range.yMin = viewport_.yMin();
+    range.yMax = viewport_.yMax();
+    return range;
+}
+
+void ChartWidget::applyCartesianAxisRange(const ChartAxisRange &range)
+{
+    const ChartAxisRange clean = sanitizeChartAxisRange(range);
+    viewport_.setAutoRange(clean.autoRangeX, clean.autoRangeY);
+    if (!clean.autoRangeX) {
+        viewport_.setXBounds(clean.xMin, clean.xMax);
+    }
+    if (!clean.autoRangeY) {
+        viewport_.setYBounds(clean.yMin, clean.yMax);
+    }
+    rebuildSeries();
+    refreshHover();
+    requestRepaint();
+}
+
 void ChartWidget::setPoppedOut(bool popped_out)
 {
     popped_out_ = popped_out;

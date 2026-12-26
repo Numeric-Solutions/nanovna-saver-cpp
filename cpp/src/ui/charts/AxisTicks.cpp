@@ -22,6 +22,8 @@
 #include "core/Formatting.hpp"
 #include "core/SITools.hpp"
 
+#include "ui/charts/AxisStyle.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -188,6 +190,65 @@ std::vector<AxisTick> generateNiceTicks(double min_value, double max_value, int 
         ticks.push_back(hi);
     }
     return ticks;
+}
+
+std::vector<double> generateMinorTicks(double min_value, double max_value,
+                                       const std::vector<AxisTick> &major_ticks,
+                                       int minor_ticks_per_major)
+{
+    std::vector<double> minors;
+    if (!std::isfinite(min_value) || !std::isfinite(max_value)) {
+        return minors;
+    }
+    if (max_value < min_value) {
+        std::swap(min_value, max_value);
+    }
+    const double span = max_value - min_value;
+    if (!(span >= kMinPositiveSpan)) {
+        return minors;
+    }
+
+    const int count = clampMinorTicksPerMajor(minor_ticks_per_major);
+    std::vector<double> majors;
+    majors.reserve(major_ticks.size());
+    for (const AxisTick &tick : major_ticks) {
+        if (!std::isfinite(tick.value)) {
+            continue;
+        }
+        if (tick.value + span * 1e-12 < min_value || tick.value - span * 1e-12 > max_value) {
+            continue;
+        }
+        majors.push_back(tick.value);
+    }
+    std::sort(majors.begin(), majors.end());
+    majors.erase(std::unique(majors.begin(), majors.end(),
+                             [span](double a, double b) { return std::abs(a - b) <= span * 1e-12; }),
+                 majors.end());
+    if (majors.size() < 2) {
+        return minors;
+    }
+
+    const int divisions = count + 1;
+    minors.reserve(majors.size() * static_cast<std::size_t>(count));
+    for (std::size_t i = 0; i + 1 < majors.size(); ++i) {
+        const double lo = majors[i];
+        const double hi = majors[i + 1];
+        const double interval = hi - lo;
+        if (!(interval > kMinPositiveSpan) || !std::isfinite(interval)) {
+            continue;
+        }
+        for (int k = 1; k <= count; ++k) {
+            const double value = lo + interval * (static_cast<double>(k) / static_cast<double>(divisions));
+            if (!std::isfinite(value)) {
+                continue;
+            }
+            if (value <= min_value + span * 1e-12 || value >= max_value - span * 1e-12) {
+                continue;
+            }
+            minors.push_back(value);
+        }
+    }
+    return minors;
 }
 
 }  // namespace nanovna

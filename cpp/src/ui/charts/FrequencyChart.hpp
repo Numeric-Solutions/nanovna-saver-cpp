@@ -19,10 +19,13 @@
 
 #pragma once
 
+#include "ui/charts/AxisInteraction.hpp"
 #include "ui/charts/ChartWidget.hpp"
 
 class QCanvasPainter;
+class QEnterEvent;
 class QMenu;
+class QMouseEvent;
 
 namespace nanovna {
 
@@ -38,6 +41,8 @@ public:
     void setHorizontalReferences(std::vector<double> values);
     void setTickKindX(TickKind kind);
     void resetRangeForUnitChange();
+    [[nodiscard]] bool hasCartesianAxes() const noexcept override { return true; }
+    [[nodiscard]] AxisRegion hoveredAxisRegion() const noexcept { return hover_axis_region_; }
 
 protected:
     void updateLayout() override;
@@ -45,10 +50,17 @@ protected:
     HoverHit hitTest(double pixel_x, double pixel_y) const override;
     void rebuildSeries() override;
     void populateContextMenu(QMenu *menu) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+    void enterEvent(QEnterEvent *event) override;
 
     void drawGrid(QCanvasPainter *painter) const;
     void drawAxisTitles(QCanvasPainter *painter) const;
     void drawReferenceLines(QCanvasPainter *painter) const;
+    void drawAxisHoverHighlight(QCanvasPainter *painter) const;
     void autoRangeFromSeries();
     [[nodiscard]] virtual double minimumYSpan() const;
     [[nodiscard]] virtual bool drawsFrequencyMarkers() const;
@@ -57,6 +69,19 @@ protected:
     QString x_axis_title_ = QStringLiteral("Frequency");
     TickKind x_tick_kind_ = TickKind::FrequencyHz;
     std::vector<double> horizontal_refs_;
+
+private:
+    [[nodiscard]] AxisRegion axisRegionAt(double pixel_x, double pixel_y) const;
+    void updateAxisCursor(AxisRegion region, bool dragging);
+    void applyAxisDrag(double pixel_x, double pixel_y);
+    void restoreAxisDragStart();
+
+    AxisRegion hover_axis_region_ = AxisRegion::None;
+    AxisRegion drag_axis_region_ = AxisRegion::None;
+    bool axis_dragging_ = false;
+    bool suppress_axis_drag_ = false;
+    QPointF axis_drag_start_{};
+    ChartAxisRange axis_drag_start_range_{};
 };
 
 }  // namespace nanovna

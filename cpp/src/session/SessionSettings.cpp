@@ -281,6 +281,58 @@ void resetTraceStyles(QSettings &settings)
     settings.remove(QStringLiteral("trace"));
 }
 
+void saveAxisStyleSettings(QSettings &settings, const AxisStyleSettings &style)
+{
+    const AxisStyleSettings clean = sanitizeAxisStyleSettings(style);
+    settings.setValue(QStringLiteral("axis/showHorizontalGrid"), clean.showHorizontalGrid);
+    settings.setValue(QStringLiteral("axis/showVerticalGrid"), clean.showVerticalGrid);
+    settings.setValue(QStringLiteral("axis/showMinorTicksX"), clean.showMinorTicksX);
+    settings.setValue(QStringLiteral("axis/showMinorTicksY"), clean.showMinorTicksY);
+    settings.setValue(QStringLiteral("axis/minorTicksPerMajor"), clean.minorTicksPerMajor);
+    settings.setValue(QStringLiteral("axis/axisFontSizePt"), clean.axisFontSizePt);
+}
+
+AxisStyleSettings loadAxisStyleSettings(const QSettings &settings)
+{
+    AxisStyleSettings style = defaultAxisStyleSettings();
+    if (settings.contains(QStringLiteral("axis/showHorizontalGrid"))) {
+        style.showHorizontalGrid = loadStrictBool(settings.value(QStringLiteral("axis/showHorizontalGrid")),
+                                                  style.showHorizontalGrid);
+    }
+    if (settings.contains(QStringLiteral("axis/showVerticalGrid"))) {
+        style.showVerticalGrid =
+            loadStrictBool(settings.value(QStringLiteral("axis/showVerticalGrid")), style.showVerticalGrid);
+    }
+    if (settings.contains(QStringLiteral("axis/showMinorTicksX"))) {
+        style.showMinorTicksX =
+            loadStrictBool(settings.value(QStringLiteral("axis/showMinorTicksX")), style.showMinorTicksX);
+    }
+    if (settings.contains(QStringLiteral("axis/showMinorTicksY"))) {
+        style.showMinorTicksY =
+            loadStrictBool(settings.value(QStringLiteral("axis/showMinorTicksY")), style.showMinorTicksY);
+    }
+    if (settings.contains(QStringLiteral("axis/minorTicksPerMajor"))) {
+        bool ok = false;
+        const int count = settings.value(QStringLiteral("axis/minorTicksPerMajor")).toInt(&ok);
+        if (ok && count >= kMinorTicksPerMajorMin && count <= kMinorTicksPerMajorMax) {
+            style.minorTicksPerMajor = count;
+        }
+    }
+    if (settings.contains(QStringLiteral("axis/axisFontSizePt"))) {
+        bool ok = false;
+        const double size = settings.value(QStringLiteral("axis/axisFontSizePt")).toDouble(&ok);
+        if (ok && std::isfinite(size) && size >= kAxisFontSizePtMin && size <= kAxisFontSizePtMax) {
+            style.axisFontSizePt = size;
+        }
+    }
+    return sanitizeAxisStyleSettings(style);
+}
+
+void resetAxisStyleSettings(QSettings &settings)
+{
+    settings.remove(QStringLiteral("axis"));
+}
+
 void rememberRecentFile(QSettings &settings, const QString &path)
 {
     if (path.isEmpty()) {
