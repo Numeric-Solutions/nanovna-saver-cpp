@@ -20,6 +20,7 @@
 #pragma once
 
 #include "hardware/SweepSettings.h"
+#include "ui/charts/AxisStyle.hpp"
 #include "ui/charts/ChartTheme.hpp"
 #include "ui/charts/TraceStyle.hpp"
 
@@ -57,6 +58,10 @@ void saveHoverSettings(QSettings &settings, const PersistedHoverSettings &hover)
 void saveTraceStyles(QSettings &settings, const TraceStyleSet &styles);
 [[nodiscard]] TraceStyleSet loadTraceStyles(const QSettings &settings, ChartThemeMode mode);
 void resetTraceStyles(QSettings &settings);
+
+void saveAxisStyleSettings(QSettings &settings, const AxisStyleSettings &style);
+[[nodiscard]] AxisStyleSettings loadAxisStyleSettings(const QSettings &settings);
+void resetAxisStyleSettings(QSettings &settings);
 
 void rememberRecentFile(QSettings &settings, const QString &path);
 void forgetRecentFile(QSettings &settings, const QString &path);

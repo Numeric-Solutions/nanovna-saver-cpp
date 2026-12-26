@@ -23,6 +23,7 @@
 #include "session/MarkerSearch.hpp"
 #include "session/SessionSettings.hpp"
 #include "session/SweepRange.hpp"
+#include "ui/charts/AxisStyle.hpp"
 #include "ui/charts/MarkerModel.hpp"
 #include "ui/charts/TraceStyle.hpp"
 
@@ -50,6 +51,8 @@ private slots:
     void hoverSettingsRoundTrip();
     void traceStyleSettingsRoundTrip();
     void corruptTraceStyleSettingsFallBackSafely();
+    void axisStyleSettingsRoundTrip();
+    void corruptAxisStyleSettingsFallBackSafely();
 };
 
 void TestUiModels::startStopCenterSpanSync()
@@ -332,6 +335,54 @@ void TestUiModels::corruptTraceStyleSettingsFallBackSafely()
     const nanovna::TraceStyleSet nan_loaded =
         nanovna::loadTraceStyles(nan_settings, nanovna::ChartThemeMode::Dark);
     QCOMPARE(nan_loaded.reference.lineWidth, 1.8);
+}
+
+void TestUiModels::axisStyleSettingsRoundTrip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("axis.ini")), QSettings::IniFormat);
+    nanovna::AxisStyleSettings style;
+    style.showHorizontalGrid = false;
+    style.showVerticalGrid = true;
+    style.showMinorTicksX = false;
+    style.showMinorTicksY = true;
+    style.minorTicksPerMajor = 7;
+    style.axisFontSizePt = 13.5;
+    nanovna::saveAxisStyleSettings(settings, style);
+    settings.sync();
+
+    const nanovna::AxisStyleSettings loaded = nanovna::loadAxisStyleSettings(settings);
+    QCOMPARE(loaded, style);
+
+    nanovna::resetAxisStyleSettings(settings);
+    QCOMPARE(nanovna::loadAxisStyleSettings(settings), nanovna::defaultAxisStyleSettings());
+}
+
+void TestUiModels::corruptAxisStyleSettingsFallBackSafely()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("axis-corrupt.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("axis/showHorizontalGrid"), QStringLiteral("banana"));
+    settings.setValue(QStringLiteral("axis/showVerticalGrid"), QStringLiteral("maybe"));
+    settings.setValue(QStringLiteral("axis/showMinorTicksX"), QStringLiteral("invalid"));
+    settings.setValue(QStringLiteral("axis/minorTicksPerMajor"), 0);
+    settings.setValue(QStringLiteral("axis/axisFontSizePt"), -4.0);
+    const nanovna::AxisStyleSettings loaded = nanovna::loadAxisStyleSettings(settings);
+    const nanovna::AxisStyleSettings defaults = nanovna::defaultAxisStyleSettings();
+    QCOMPARE(loaded.showHorizontalGrid, defaults.showHorizontalGrid);
+    QCOMPARE(loaded.showVerticalGrid, defaults.showVerticalGrid);
+    QCOMPARE(loaded.showMinorTicksX, defaults.showMinorTicksX);
+    QCOMPARE(loaded.minorTicksPerMajor, defaults.minorTicksPerMajor);
+    QCOMPARE(loaded.axisFontSizePt, defaults.axisFontSizePt);
+
+    QSettings nan_settings(dir.filePath(QStringLiteral("axis-nan.ini")), QSettings::IniFormat);
+    nan_settings.setValue(QStringLiteral("axis/axisFontSizePt"), QStringLiteral("nan"));
+    nan_settings.setValue(QStringLiteral("axis/minorTicksPerMajor"), 99);
+    const nanovna::AxisStyleSettings nan_loaded = nanovna::loadAxisStyleSettings(nan_settings);
+    QCOMPARE(nan_loaded.axisFontSizePt, defaults.axisFontSizePt);
+    QCOMPARE(nan_loaded.minorTicksPerMajor, defaults.minorTicksPerMajor);
 }
 
 QTEST_MAIN(TestUiModels)

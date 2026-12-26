@@ -22,6 +22,8 @@
 #include "core/Formatting.hpp"
 #include "core/SITools.hpp"
 
+#include "ui/charts/AxisStyle.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -136,6 +138,22 @@ QString formatFrequencyTick(double freq_hz, double step_hz)
     return text + suffix;
 }
 
+double niceTickStep(double min_value, double max_value, int target_count)
+{
+    if (!std::isfinite(min_value) || !std::isfinite(max_value)) {
+        return 1.0;
+    }
+    if (max_value < min_value) {
+        std::swap(min_value, max_value);
+    }
+    const double span = max_value - min_value;
+    if (span < kMinPositiveSpan) {
+        return 1.0;
+    }
+    const int count = std::max(target_count, 2);
+    return nice125Step(span / static_cast<double>(count));
+}
+
 std::vector<AxisTick> generateNiceTicks(double min_value, double max_value, int target_count,
                                         TickKind kind)
 {
@@ -157,8 +175,7 @@ std::vector<AxisTick> generateNiceTicks(double min_value, double max_value, int 
     }
 
     const int count = std::max(target_count, 2);
-    const double raw_step = span / static_cast<double>(count);
-    const double step = nice125Step(raw_step);
+    const double step = niceTickStep(min_value, max_value, target_count);
     const double first = std::ceil((min_value / step) - 1e-12) * step;
     const int max_ticks = count * 4 + 4;
     for (int i = 0; i < max_ticks; ++i) {
@@ -188,6 +205,100 @@ std::vector<AxisTick> generateNiceTicks(double min_value, double max_value, int 
         ticks.push_back(hi);
     }
     return ticks;
+}
+
+std::vector<double> generateMinorTicks(double min_value, double max_value,
+                                       const std::vector<AxisTick> &major_ticks,
+                                       int minor_ticks_per_major, double major_step)
+{
+    std::vector<double> minors;
+    if (!std::isfinite(min_value) || !std::isfinite(max_value)) {
+        return minors;
+    }
+    if (max_value < min_value) {
+        std::swap(min_value, max_value);
+    }
+    const double span = max_value - min_value;
+    if (!(span >= kMinPositiveSpan)) {
+        return minors;
+    }
+
+    const int count = clampMinorTicksPerMajor(minor_ticks_per_major);
+    std::vector<double> majors;
+    majors.reserve(major_ticks.size());
+    for (const AxisTick &tick : major_ticks) {
+        if (!std::isfinite(tick.value)) {
+            continue;
+        }
+        if (tick.value + span * 1e-12 < min_value || tick.value - span * 1e-12 > max_value) {
+            continue;
+        }
+        majors.push_back(tick.value);
+    }
+    std::sort(majors.begin(), majors.end());
+    majors.erase(std::unique(majors.begin(), majors.end(),
+                             [span](double a, double b) { return std::abs(a - b) <= span * 1e-12; }),
+                 majors.end());
+    if (!(major_step > kMinPositiveSpan) || !std::isfinite(major_step)) {
+        if (majors.size() >= 2) {
+            major_step = majors[1] - majors[0];
+            for (std::size_t i = 2; i < majors.size(); ++i) {
+                const double interval = majors[i] - majors[i - 1];
+                if (interval > kMinPositiveSpan && interval < major_step) {
+                    major_step = interval;
+                }
+            }
+        } else {
+            major_step = niceTickStep(min_value, max_value, 5);
+            if (majors.empty()) {
+                majors.push_back(min_value);
+            }
+        }
+    } else if (majors.empty()) {
+        majors.push_back(min_value);
+    }
+    if (!(major_step > kMinPositiveSpan) || !std::isfinite(major_step)) {
+        return minors;
+    }
+
+    const int divisions = count + 1;
+    const double minor_step = major_step / static_cast<double>(divisions);
+    if (!(minor_step > kMinPositiveSpan) || !std::isfinite(minor_step)) {
+        return minors;
+    }
+
+    const double origin = majors.front();
+    const int first_index =
+        static_cast<int>(std::ceil((min_value - origin) / minor_step - 1e-12));
+    const int last_index =
+        static_cast<int>(std::floor((max_value - origin) / minor_step + 1e-12));
+    const int max_steps = std::max(8, (last_index - first_index) + 4);
+    int emitted = 0;
+    for (int i = first_index; i <= last_index && emitted < max_steps * divisions; ++i) {
+        if (i % divisions == 0) {
+            continue;
+        }
+        const double value = origin + static_cast<double>(i) * minor_step;
+        if (!std::isfinite(value)) {
+            continue;
+        }
+        if (value <= min_value + span * 1e-12 || value >= max_value - span * 1e-12) {
+            continue;
+        }
+        bool on_major = false;
+        for (const double major : majors) {
+            if (std::abs(value - major) <= span * 1e-12) {
+                on_major = true;
+                break;
+            }
+        }
+        if (on_major) {
+            continue;
+        }
+        minors.push_back(value);
+        ++emitted;
+    }
+    return minors;
 }
 
 }  // namespace nanovna

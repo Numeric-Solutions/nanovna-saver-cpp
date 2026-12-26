@@ -66,10 +66,7 @@ void SWRChart::rebuildSeries()
         bounds.y_max = clamp_max_;
     }
     viewport_.setHomeBounds(bounds);
-    if (viewport_.autoRangeY()) {
-        viewport_.reset();
-        viewport_.setHomeBounds(bounds);
-    }
+    emit viewportChanged();
 }
 
 void SWRChart::populateContextMenu(QMenu *menu)

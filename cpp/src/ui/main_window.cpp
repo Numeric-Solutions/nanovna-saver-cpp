@@ -23,6 +23,7 @@
 #include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/FileExtension.hpp"
+#include "ui/charts/AxisStyle.hpp"
 #include "ui/charts/ChartPopoutWindow.hpp"
 #include "ui/charts/ChartTheme.hpp"
 #include "ui/charts/ChartWidget.hpp"
@@ -37,6 +38,7 @@
 #include "ui/charts/TDRChart.hpp"
 #include "ui/dialogs/AboutDialog.hpp"
 #include "ui/dialogs/AnalysisDialog.hpp"
+#include "ui/dialogs/AxisSettingsDialog.hpp"
 #include "ui/dialogs/CalibrationDialog.hpp"
 #include "ui/dialogs/DisplaySettingsDialog.hpp"
 #include "ui/dialogs/TraceStyleDialog.hpp"
@@ -87,6 +89,7 @@ MainWindow::MainWindow(QWidget *parent)
     resize(1440, 900);
     restoreSettings();
     committed_trace_styles_ = trace_styles_;
+    committed_axis_style_ = axis_style_;
     applied_theme_mode_ = layout_.theme;
     buildUi();
     applyPersistedSweep();
@@ -101,6 +104,7 @@ MainWindow::MainWindow(QWidget *parent)
 MainWindow::~MainWindow()
 {
     shutting_down_ = true;
+    revertUnconfirmedAxisPreview();
     revertUnconfirmedTracePreview();
     dockAllPoppedOutCharts();
     teardownUiConnections();
@@ -125,6 +129,7 @@ AnalysisDialog *MainWindow::analysisDialog()
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     shutting_down_ = true;
+    revertUnconfirmedAxisPreview();
     revertUnconfirmedTracePreview();
     dockAllPoppedOutCharts();
     teardownUiConnections();
@@ -510,6 +515,7 @@ void MainWindow::buildMenus()
     auto *view_menu = menuBar()->addMenu(QStringLiteral("&View"));
     view_menu->addAction(QStringLiteral("Display settings…"), this, &MainWindow::showDisplaySettings);
     view_menu->addAction(QStringLiteral("Trace Style…"), this, &MainWindow::showTraceStyleDialog);
+    view_menu->addAction(QStringLiteral("Axis Settings…"), this, &MainWindow::showAxisSettingsDialog);
     view_menu->addAction(QStringLiteral("Dark theme"), this, [this]() {
         layout_.theme = ChartThemeMode::Dark;
         applyTheme();
@@ -640,6 +646,7 @@ ChartWidget *MainWindow::makeChart(ChartKind kind, QWidget *parent, int pane_ind
         chart->setChartKind(kind);
         chart->setTheme(ChartTheme::fromMode(layout_.theme));
         chart->setTraceStyles(trace_styles_);
+        chart->setAxisStyle(axis_style_);
         chart->setHoverDisplay(hover_mode_.hoverEnabled(), hover_mode_.crosshairsEnabled());
         chart->setHoverMenuState(hover_mode_.persistentHoverEnabled(),
                                  hover_mode_.persistentCrosshairsEnabled());
@@ -674,6 +681,20 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
         toggleChartPanePopOut(pane_index);
     });
     connect(chart, &ChartWidget::traceStyleRequested, this, &MainWindow::showTraceStyleDialog);
+    connect(chart, &ChartWidget::axisSettingsRequested, this, [this, pane_index](int axis) {
+        showAxisSettingsForChart(pane_index, axis);
+    });
+    connect(chart, &ChartWidget::viewportChanged, this, [this]() {
+        if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+            refreshAxisSettingsDialogCharts();
+        }
+    });
+    connect(chart, &ChartWidget::axisContextChanged, this, [this, pane_index]() {
+        retakeAxisPaneSnapshot(pane_index);
+        if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+            refreshAxisSettingsDialogCharts();
+        }
+    });
 }
 
 void MainWindow::rebuildChartGrid()
@@ -747,6 +768,10 @@ void MainWindow::replacePaneChart(int index, ChartKind kind)
         feedChart(pane.chart, kind);
         pane.chart->refreshHoverFromCursor();
     }
+    retakeAxisPaneSnapshot(index);
+    if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+        refreshAxisSettingsDialogCharts();
+    }
     persistSettings();
 }
 
@@ -762,6 +787,7 @@ void MainWindow::feedChart(ChartWidget *chart, ChartKind kind)
     chart->markers().setMarkers(controller_->markers().markers());
     chart->setTheme(ChartTheme::fromMode(layout_.theme));
     chart->setTraceStyles(trace_styles_);
+    chart->setAxisStyle(axis_style_);
     chart->update();
 }
 
@@ -812,6 +838,9 @@ void MainWindow::applyLayout(const DisplayLayout &layout)
     if (panes_changed) {
         rebuildChartGrid();
     }
+    if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+        refreshAxisSettingsDialogCharts();
+    }
 }
 
 void MainWindow::setDisplayLayout(const DisplayLayout &layout)
@@ -841,6 +870,7 @@ void MainWindow::persistSettings()
     QSettings settings;
     saveDisplayLayout(settings, layout_);
     saveTraceStyles(settings, committed_trace_styles_);
+    saveAxisStyleSettings(settings, committed_axis_style_);
     PersistedHoverSettings hover;
     hover.show_hover_readout = hover_mode_.persistentHoverEnabled();
     hover.show_crosshairs = hover_mode_.persistentCrosshairsEnabled();
@@ -861,6 +891,8 @@ void MainWindow::restoreSettings()
     layout_ = loadDisplayLayout(settings);
     trace_styles_ = loadTraceStyles(settings, layout_.theme);
     committed_trace_styles_ = trace_styles_;
+    axis_style_ = loadAxisStyleSettings(settings);
+    committed_axis_style_ = axis_style_;
     applied_theme_mode_ = layout_.theme;
     const PersistedHoverSettings hover = loadHoverSettings(settings);
     hover_mode_.setPersistentMode(sanitizeHoverMode(hover.show_hover_readout, hover.show_crosshairs));
@@ -1080,6 +1112,9 @@ void MainWindow::resetAllZooms()
         if (pane.chart != nullptr) {
             pane.chart->resetZoom();
         }
+    }
+    if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+        refreshAxisSettingsDialogCharts();
     }
 }
 
@@ -1316,6 +1351,190 @@ void MainWindow::showTraceStyleDialog()
     trace_style_dialog_->show();
     trace_style_dialog_->raise();
     trace_style_dialog_->activateWindow();
+}
+
+void MainWindow::applyAxisStyleToCharts(bool sync_dialog)
+{
+    for (Pane &pane : panes_) {
+        if (pane.chart != nullptr) {
+            pane.chart->setAxisStyle(axis_style_);
+        }
+    }
+    if (sync_dialog && axis_settings_dialog_ != nullptr) {
+        axis_settings_dialog_->setStyle(axis_style_);
+        refreshAxisSettingsDialogCharts();
+    }
+}
+
+void MainWindow::persistAxisStyle()
+{
+    QSettings settings;
+    saveAxisStyleSettings(settings, committed_axis_style_);
+}
+
+void MainWindow::previewAxisSettings(const AxisStyleSettings &style, int pane_index,
+                                     const ChartAxisRange &range, bool apply_range)
+{
+    if (axis_settings_dialog_ != nullptr) {
+        axis_settings_dialog_->setApplyingPreview(true);
+    }
+    axis_style_ = sanitizeAxisStyleSettings(style);
+    applyAxisStyleToCharts(false);
+    if (apply_range && pane_index >= 0 && pane_index < 4) {
+        ChartWidget *chart = panes_[static_cast<std::size_t>(pane_index)].chart;
+        if (chart != nullptr && chart->hasCartesianAxes()) {
+            chart->applyCartesianAxisRange(range);
+        }
+    }
+    if (axis_settings_dialog_ != nullptr) {
+        axis_settings_dialog_->setApplyingPreview(false);
+    }
+}
+
+void MainWindow::commitAxisStyle(const AxisStyleSettings &style)
+{
+    previewAxisSettings(style, -1, ChartAxisRange{}, false);
+    committed_axis_style_ = axis_style_;
+    persistAxisStyle();
+    for (int i = 0; i < 4; ++i) {
+        ChartWidget *chart = panes_[static_cast<std::size_t>(i)].chart;
+        axis_range_snapshot_[static_cast<std::size_t>(i)] =
+            chart != nullptr ? chart->cartesianAxisRange() : ChartAxisRange{};
+    }
+}
+
+void MainWindow::revertUnconfirmedAxisPreview()
+{
+    if (!axis_edit_open_ && (axis_settings_dialog_ == nullptr || !axis_settings_dialog_->isVisible())) {
+        if (axis_style_ == committed_axis_style_) {
+            return;
+        }
+    }
+    axis_style_ = committed_axis_style_;
+    applyAxisStyleToCharts(true);
+    if (axis_edit_open_ || (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible())) {
+        for (int i = 0; i < 4; ++i) {
+            if (axis_settings_dialog_ != nullptr && !axis_settings_dialog_->rangeEdited(i)) {
+                continue;
+            }
+            ChartWidget *chart = panes_[static_cast<std::size_t>(i)].chart;
+            if (chart != nullptr && chart->hasCartesianAxes()) {
+                chart->applyCartesianAxisRange(axis_range_snapshot_[static_cast<std::size_t>(i)]);
+            }
+        }
+    }
+    axis_edit_open_ = false;
+}
+
+void MainWindow::retakeAxisPaneSnapshot(int pane_index)
+{
+    if (pane_index < 0 || pane_index >= 4) {
+        return;
+    }
+    ChartWidget *chart = panes_[static_cast<std::size_t>(pane_index)].chart;
+    const ChartAxisRange range =
+        chart != nullptr && chart->hasCartesianAxes() ? chart->cartesianAxisRange() : ChartAxisRange{};
+    axis_range_snapshot_[static_cast<std::size_t>(pane_index)] = range;
+    if (axis_settings_dialog_ != nullptr) {
+        axis_settings_dialog_->retakePaneSnapshot(pane_index, range);
+    }
+}
+
+void MainWindow::refreshAxisSettingsDialogCharts()
+{
+    if (axis_settings_dialog_ == nullptr) {
+        return;
+    }
+    QVector<AxisDialogChart> charts;
+    const int slot_count = gridSlotCount(layout_.grid);
+    for (int i = 0; i < slot_count; ++i) {
+        ChartWidget *chart = panes_[static_cast<std::size_t>(i)].chart;
+        if (chart == nullptr || !chart->hasCartesianAxes()) {
+            continue;
+        }
+        AxisDialogChart entry;
+        entry.pane_index = i;
+        entry.title = chartKindPlotTypeName(layout_.chart_kinds[static_cast<std::size_t>(i)]);
+        entry.range = chart->cartesianAxisRange();
+        charts.push_back(entry);
+    }
+    if (axis_settings_dialog_->isVisible() && axis_edit_open_) {
+        axis_settings_dialog_->refreshCharts(charts);
+    } else {
+        axis_settings_dialog_->setCharts(charts);
+    }
+}
+
+void MainWindow::setAxisStyle(const AxisStyleSettings &style)
+{
+    commitAxisStyle(style);
+}
+
+AxisSettingsDialog *MainWindow::axisSettingsDialog()
+{
+    showAxisSettingsDialog();
+    return axis_settings_dialog_;
+}
+
+void MainWindow::showAxisSettingsDialog()
+{
+    if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+        axis_settings_dialog_->raise();
+        axis_settings_dialog_->activateWindow();
+        return;
+    }
+    int pane = -1;
+    const int slot_count = gridSlotCount(layout_.grid);
+    for (int i = 0; i < slot_count; ++i) {
+        ChartWidget *chart = panes_[static_cast<std::size_t>(i)].chart;
+        if (chart != nullptr && chart->hasCartesianAxes()) {
+            pane = i;
+            break;
+        }
+    }
+    showAxisSettingsForChart(pane, -1);
+}
+
+void MainWindow::showAxisSettingsForChart(int pane_index, int axis)
+{
+    if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+        refreshAxisSettingsDialogCharts();
+        if (pane_index >= 0) {
+            axis_settings_dialog_->focusChartAndAxis(pane_index, axis);
+        }
+        axis_settings_dialog_->raise();
+        axis_settings_dialog_->activateWindow();
+        return;
+    }
+    for (int i = 0; i < 4; ++i) {
+        ChartWidget *chart = panes_[static_cast<std::size_t>(i)].chart;
+        axis_range_snapshot_[static_cast<std::size_t>(i)] =
+            chart != nullptr ? chart->cartesianAxisRange() : ChartAxisRange{};
+    }
+    if (axis_settings_dialog_ == nullptr) {
+        axis_settings_dialog_ = new AxisSettingsDialog(this);
+        connect(axis_settings_dialog_, &AxisSettingsDialog::previewChanged, this,
+                &MainWindow::previewAxisSettings);
+        connect(axis_settings_dialog_, &AxisSettingsDialog::settingsCommitted, this,
+                &MainWindow::commitAxisStyle);
+        connect(axis_settings_dialog_, &QDialog::finished, this, [this](int result) {
+            if (result != QDialog::Accepted) {
+                revertUnconfirmedAxisPreview();
+            } else {
+                axis_edit_open_ = false;
+            }
+        });
+    }
+    axis_settings_dialog_->setStyle(axis_style_);
+    refreshAxisSettingsDialogCharts();
+    if (pane_index >= 0) {
+        axis_settings_dialog_->focusChartAndAxis(pane_index, axis);
+    }
+    axis_settings_dialog_->beginEdit();
+    axis_edit_open_ = true;
+    axis_settings_dialog_->show();
+    axis_settings_dialog_->raise();
+    axis_settings_dialog_->activateWindow();
 }
 
 }  // namespace nanovna

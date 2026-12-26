@@ -79,6 +79,24 @@ void ChartViewport::setDataBounds(DataBounds bounds)
     applyBounds(bounds);
 }
 
+void ChartViewport::setXBounds(double x_min, double x_max)
+{
+    auto_x_ = false;
+    DataBounds next = bounds_;
+    next.x_min = x_min;
+    next.x_max = x_max;
+    applyBounds(next);
+}
+
+void ChartViewport::setYBounds(double y_min, double y_max)
+{
+    auto_y_ = false;
+    DataBounds next = bounds_;
+    next.y_min = y_min;
+    next.y_max = y_max;
+    applyBounds(next);
+}
+
 void ChartViewport::setAutoRange(bool auto_x, bool auto_y)
 {
     auto_x_ = auto_x;

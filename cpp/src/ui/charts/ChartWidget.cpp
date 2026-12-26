@@ -65,6 +65,41 @@ void ChartWidget::setTraceStyles(const TraceStyleSet &styles)
     requestRepaint();
 }
 
+void ChartWidget::setAxisStyle(const AxisStyleSettings &style)
+{
+    axis_style_ = sanitizeAxisStyleSettings(style);
+    updateLayout();
+    requestRepaint();
+}
+
+ChartAxisRange ChartWidget::cartesianAxisRange() const
+{
+    ChartAxisRange range;
+    range.autoRangeX = viewport_.autoRangeX();
+    range.autoRangeY = viewport_.autoRangeY();
+    range.xMin = viewport_.xMin();
+    range.xMax = viewport_.xMax();
+    range.yMin = viewport_.yMin();
+    range.yMax = viewport_.yMax();
+    return range;
+}
+
+void ChartWidget::applyCartesianAxisRange(const ChartAxisRange &range)
+{
+    const ChartAxisRange clean = sanitizeChartAxisRange(range);
+    viewport_.setAutoRange(clean.autoRangeX, clean.autoRangeY);
+    if (!clean.autoRangeX) {
+        viewport_.setXBounds(clean.xMin, clean.xMax);
+    }
+    if (!clean.autoRangeY) {
+        viewport_.setYBounds(clean.yMin, clean.yMax);
+    }
+    rebuildSeries();
+    refreshHover();
+    requestRepaint();
+    emit viewportChanged();
+}
+
 void ChartWidget::setPoppedOut(bool popped_out)
 {
     popped_out_ = popped_out;
@@ -92,6 +127,7 @@ void ChartWidget::resetZoom()
     rebuildSeries();
     refreshHover();
     requestRepaint();
+    emit viewportChanged();
 }
 
 void ChartWidget::toggleUnits()
@@ -258,16 +294,19 @@ void ChartWidget::populateContextMenu(QMenu *menu)
 void ChartWidget::applyZoomAround(double pixel_x, double pixel_y, double factor)
 {
     viewport_.zoomAroundCursor(pixel_x, pixel_y, factor);
+    emit viewportChanged();
 }
 
 void ChartWidget::applyPan(double delta_x, double delta_y)
 {
     viewport_.panPixels(delta_x, delta_y);
+    emit viewportChanged();
 }
 
 void ChartWidget::applyBoxZoom(double x1, double y1, double x2, double y2)
 {
     viewport_.zoomToBox(x1, y1, x2, y2);
+    emit viewportChanged();
 }
 
 void ChartWidget::drawBackground(QCanvasPainter *painter) const

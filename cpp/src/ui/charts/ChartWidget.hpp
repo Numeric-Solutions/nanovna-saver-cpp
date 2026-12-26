@@ -20,6 +20,8 @@
 #pragma once
 
 #include "core/RFTools.hpp"
+#include "ui/charts/AxisInteraction.hpp"
+#include "ui/charts/AxisStyle.hpp"
 #include "ui/charts/ChartTheme.hpp"
 #include "ui/charts/ChartTypes.hpp"
 #include "ui/charts/ChartViewport.hpp"
@@ -54,8 +56,15 @@ public:
 
     void setTraceStyles(const TraceStyleSet &styles);
     [[nodiscard]] const TraceStyleSet &traceStyles() const noexcept { return trace_styles_; }
+    void setAxisStyle(const AxisStyleSettings &style);
+    [[nodiscard]] const AxisStyleSettings &axisStyle() const noexcept { return axis_style_; }
     void setPoppedOut(bool popped_out);
     [[nodiscard]] bool poppedOut() const noexcept { return popped_out_; }
+    [[nodiscard]] virtual bool hasCartesianAxes() const noexcept { return false; }
+    [[nodiscard]] ChartAxisRange cartesianAxisRange() const;
+    void applyCartesianAxisRange(const ChartAxisRange &range);
+    [[nodiscard]] const ChartViewport &viewport() const noexcept { return viewport_; }
+    [[nodiscard]] PlotRect plotRect() const noexcept { return viewport_.plotRect(); }
 
     void setLiveData(std::vector<Datapoint> sweep);
     void setReferenceData(std::vector<Datapoint> sweep);
@@ -89,6 +98,9 @@ signals:
     void markerNudgeRequested(int percent, int direction, bool all_enabled);
     void popOutToggleRequested();
     void traceStyleRequested();
+    void axisSettingsRequested(int axis);
+    void viewportChanged();
+    void axisContextChanged();
 
 protected:
     void paint(QCanvasPainter *painter) override;
@@ -127,6 +139,7 @@ protected:
 
     ChartTheme theme_ = ChartTheme::dark();
     TraceStyleSet trace_styles_ = defaultTraceStyles(ChartThemeMode::Dark);
+    AxisStyleSettings axis_style_{};
     bool popped_out_ = false;
     ChartViewport viewport_;
     MarkerModel markers_;

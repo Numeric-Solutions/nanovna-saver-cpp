@@ -1,0 +1,778 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "ui/dialogs/AxisSettingsDialog.hpp"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QTabWidget>
+#include <QVBoxLayout>
+
+#include <cmath>
+
+namespace nanovna {
+
+AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
+    : QDialog(parent)
+{
+    setObjectName(QStringLiteral("axisSettingsDialog"));
+    setWindowTitle(QStringLiteral("Axis Settings"));
+    auto *root = new QVBoxLayout(this);
+
+    chart_combo_ = new QComboBox(this);
+    chart_combo_->setObjectName(QStringLiteral("axisChartCombo"));
+    chart_combo_->setToolTip(QStringLiteral("Cartesian chart whose axis ranges are edited"));
+    root->addWidget(new QLabel(QStringLiteral("Chart"), this));
+    root->addWidget(chart_combo_);
+
+    tabs_ = new QTabWidget(this);
+    tabs_->setObjectName(QStringLiteral("axisSettingsTabs"));
+
+    auto *x_page = new QWidget(this);
+    auto *x_form = new QFormLayout(x_page);
+    auto_x_ = new QCheckBox(QStringLiteral("Auto Range"), x_page);
+    auto_x_->setObjectName(QStringLiteral("axisAutoRangeX"));
+    auto_x_->setToolTip(QStringLiteral("Fit the X axis to the current sweep"));
+    x_min_ = new QLineEdit(x_page);
+    x_min_->setObjectName(QStringLiteral("axisXMin"));
+    x_min_->setToolTip(QStringLiteral("X-axis minimum; decimals and SI prefixes are accepted"));
+    x_max_ = new QLineEdit(x_page);
+    x_max_->setObjectName(QStringLiteral("axisXMax"));
+    x_max_->setToolTip(QStringLiteral("X-axis maximum; must be greater than the minimum"));
+    show_vertical_grid_ = new QCheckBox(QStringLiteral("Show Vertical Gridlines"), x_page);
+    show_vertical_grid_->setObjectName(QStringLiteral("axisShowVerticalGrid"));
+    show_minor_x_ = new QCheckBox(QStringLiteral("Show X Minor Ticks"), x_page);
+    show_minor_x_->setObjectName(QStringLiteral("axisShowMinorTicksX"));
+    x_form->addRow(auto_x_);
+    x_form->addRow(QStringLiteral("Minimum"), x_min_);
+    x_form->addRow(QStringLiteral("Maximum"), x_max_);
+    x_form->addRow(show_vertical_grid_);
+    x_form->addRow(show_minor_x_);
+    tabs_->addTab(x_page, QStringLiteral("X-Axis"));
+
+    auto *y_page = new QWidget(this);
+    auto *y_form = new QFormLayout(y_page);
+    auto_y_ = new QCheckBox(QStringLiteral("Auto Range"), y_page);
+    auto_y_->setObjectName(QStringLiteral("axisAutoRangeY"));
+    auto_y_->setToolTip(QStringLiteral("Fit the Y axis to the current sweep"));
+    y_min_ = new QLineEdit(y_page);
+    y_min_->setObjectName(QStringLiteral("axisYMin"));
+    y_min_->setToolTip(QStringLiteral("Y-axis minimum; decimals and SI prefixes are accepted"));
+    y_max_ = new QLineEdit(y_page);
+    y_max_->setObjectName(QStringLiteral("axisYMax"));
+    y_max_->setToolTip(QStringLiteral("Y-axis maximum; must be greater than the minimum"));
+    show_horizontal_grid_ = new QCheckBox(QStringLiteral("Show Horizontal Gridlines"), y_page);
+    show_horizontal_grid_->setObjectName(QStringLiteral("axisShowHorizontalGrid"));
+    show_minor_y_ = new QCheckBox(QStringLiteral("Show Y Minor Ticks"), y_page);
+    show_minor_y_->setObjectName(QStringLiteral("axisShowMinorTicksY"));
+    y_form->addRow(auto_y_);
+    y_form->addRow(QStringLiteral("Minimum"), y_min_);
+    y_form->addRow(QStringLiteral("Maximum"), y_max_);
+    y_form->addRow(show_horizontal_grid_);
+    y_form->addRow(show_minor_y_);
+    tabs_->addTab(y_page, QStringLiteral("Y-Axis"));
+
+    auto *style_page = new QWidget(this);
+    auto *style_form = new QFormLayout(style_page);
+    minor_ticks_ = new QSpinBox(style_page);
+    minor_ticks_->setObjectName(QStringLiteral("axisMinorTicksPerMajor"));
+    minor_ticks_->setRange(kMinorTicksPerMajorMin, kMinorTicksPerMajorMax);
+    minor_ticks_->setToolTip(QStringLiteral("Minor ticks drawn between each pair of major ticks"));
+    font_size_ = new QDoubleSpinBox(style_page);
+    font_size_->setObjectName(QStringLiteral("axisFontSizePt"));
+    font_size_->setRange(kAxisFontSizePtMin, kAxisFontSizePtMax);
+    font_size_->setDecimals(1);
+    font_size_->setSingleStep(0.5);
+    font_size_->setSuffix(QStringLiteral(" pt"));
+    font_size_->setToolTip(QStringLiteral("Axis tick and unit label size"));
+    style_form->addRow(QStringLiteral("Minor ticks per major"), minor_ticks_);
+    style_form->addRow(QStringLiteral("Axis font size"), font_size_);
+    tabs_->addTab(style_page, QStringLiteral("Style / Ticks"));
+    root->addWidget(tabs_);
+
+    auto *buttons = new QDialogButtonBox(this);
+    QPushButton *apply = buttons->addButton(QStringLiteral("Apply"), QDialogButtonBox::ApplyRole);
+    QPushButton *ok = buttons->addButton(QDialogButtonBox::Ok);
+    QPushButton *cancel = buttons->addButton(QDialogButtonBox::Cancel);
+    QPushButton *reset = buttons->addButton(QStringLiteral("Reset to Defaults"), QDialogButtonBox::ResetRole);
+    apply->setObjectName(QStringLiteral("axisSettingsApply"));
+    ok->setObjectName(QStringLiteral("axisSettingsOk"));
+    cancel->setObjectName(QStringLiteral("axisSettingsCancel"));
+    reset->setObjectName(QStringLiteral("axisSettingsReset"));
+    apply->setToolTip(QStringLiteral("Apply axis settings without closing"));
+    ok->setToolTip(QStringLiteral("Apply axis settings and close"));
+    cancel->setToolTip(QStringLiteral("Revert unconfirmed axis previews and close"));
+    reset->setToolTip(QStringLiteral("Restore default axis style and auto ranges"));
+    root->addWidget(buttons);
+
+    connect(chart_combo_, &QComboBox::currentIndexChanged, this, &AxisSettingsDialog::onChartChanged);
+    connect(auto_x_, &QCheckBox::toggled, this, &AxisSettingsDialog::onAutoXToggled);
+    connect(auto_y_, &QCheckBox::toggled, this, &AxisSettingsDialog::onAutoYToggled);
+    connect(x_min_, &QLineEdit::textEdited, this, &AxisSettingsDialog::onRangeTextEdited);
+    connect(x_max_, &QLineEdit::textEdited, this, &AxisSettingsDialog::onRangeTextEdited);
+    connect(y_min_, &QLineEdit::textEdited, this, &AxisSettingsDialog::onRangeTextEdited);
+    connect(y_max_, &QLineEdit::textEdited, this, &AxisSettingsDialog::onRangeTextEdited);
+    connect(show_vertical_grid_, &QCheckBox::toggled, this, [this](bool) { onStyleEdited(); });
+    connect(show_horizontal_grid_, &QCheckBox::toggled, this, [this](bool) { onStyleEdited(); });
+    connect(show_minor_x_, &QCheckBox::toggled, this, [this](bool) { onStyleEdited(); });
+    connect(show_minor_y_, &QCheckBox::toggled, this, [this](bool) { onStyleEdited(); });
+    connect(minor_ticks_, &QSpinBox::valueChanged, this, [this](int) { onStyleEdited(); });
+    connect(font_size_, &QDoubleSpinBox::valueChanged, this, [this](double) { onStyleEdited(); });
+    connect(apply, &QPushButton::clicked, this, [this]() {
+        applySettings();
+        original_style_ = current_style_;
+        original_ranges_.clear();
+        for (const AxisDialogChart &chart : charts_) {
+            original_ranges_.push_back(chart.range);
+        }
+        clearEditedFlags();
+        emit settingsCommitted(current_style_);
+    });
+    connect(ok, &QPushButton::clicked, this, [this]() {
+        applySettings();
+        original_style_ = current_style_;
+        emit settingsCommitted(current_style_);
+        accept();
+    });
+    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    connect(reset, &QPushButton::clicked, this, &AxisSettingsDialog::resetToDefaults);
+
+    loadStyleEditors(defaultAxisStyleSettings());
+}
+
+void AxisSettingsDialog::setStyle(const AxisStyleSettings &style)
+{
+    applying_ = true;
+    current_style_ = sanitizeAxisStyleSettings(style);
+    loadStyleEditors(current_style_);
+    applying_ = false;
+}
+
+void AxisSettingsDialog::setCharts(const QVector<AxisDialogChart> &charts)
+{
+    refreshCharts(charts);
+}
+
+void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
+{
+    applying_ = true;
+    current_x_external_ = false;
+    current_y_external_ = false;
+    const QVector<AxisDialogChart> previous = charts_;
+    charts_ = charts;
+    const int previous_pane = current_pane_;
+    chart_combo_->clear();
+    int selected = 0;
+    for (int i = 0; i < charts_.size(); ++i) {
+        chart_combo_->addItem(charts_[i].title, charts_[i].pane_index);
+        if (charts_[i].pane_index == previous_pane) {
+            selected = i;
+        }
+        const ChartAxisRange live = charts_[i].range;
+        const AxisDialogChart *old = nullptr;
+        for (const AxisDialogChart &candidate : previous) {
+            if (candidate.pane_index == charts_[i].pane_index) {
+                old = &candidate;
+                break;
+            }
+        }
+        bool x_external = false;
+        bool y_external = false;
+        if (old != nullptr && old->title != charts_[i].title) {
+            retakePaneSnapshot(charts_[i].pane_index, live);
+        } else if (old != nullptr) {
+            noteExternalRangeChange(charts_[i].pane_index, live, &x_external, &y_external);
+        } else {
+            last_live_ranges_.insert(charts_[i].pane_index, live);
+        }
+        ChartAxisRange merged = live;
+        if (old != nullptr) {
+            if (axisEdited(charts_[i].pane_index, true)) {
+                merged.autoRangeX = old->range.autoRangeX;
+                merged.xMin = old->range.xMin;
+                merged.xMax = old->range.xMax;
+            }
+            if (axisEdited(charts_[i].pane_index, false)) {
+                merged.autoRangeY = old->range.autoRangeY;
+                merged.yMin = old->range.yMin;
+                merged.yMax = old->range.yMax;
+            }
+        }
+        charts_[i].range = merged;
+        if (charts_[i].pane_index == previous_pane || (previous_pane < 0 && i == 0)) {
+            current_x_external_ = x_external;
+            current_y_external_ = y_external;
+        }
+    }
+    if (!charts_.isEmpty()) {
+        chart_combo_->setCurrentIndex(selected);
+        current_pane_ = charts_[selected].pane_index;
+        current_range_ = charts_[selected].range;
+        if (charts_[selected].pane_index != previous_pane) {
+            current_x_external_ = false;
+            current_y_external_ = false;
+        }
+        if (preview_applying_) {
+            loadRangeEditors(current_range_, false);
+        } else {
+            loadRangeEditorsForExternalAxes(current_range_, current_x_external_, current_y_external_);
+        }
+    } else {
+        current_pane_ = -1;
+    }
+    applying_ = false;
+}
+
+void AxisSettingsDialog::focusChartAndAxis(int pane_index, int axis)
+{
+    applying_ = true;
+    for (int i = 0; i < charts_.size(); ++i) {
+        if (charts_[i].pane_index == pane_index) {
+            chart_combo_->setCurrentIndex(i);
+            current_pane_ = pane_index;
+            current_range_ = charts_[i].range;
+            loadRangeEditors(current_range_, true);
+            break;
+        }
+    }
+    if (axis == 0) {
+        tabs_->setCurrentIndex(0);
+    } else if (axis == 1) {
+        tabs_->setCurrentIndex(1);
+    }
+    applying_ = false;
+}
+
+void AxisSettingsDialog::beginEdit()
+{
+    original_style_ = style();
+    current_style_ = original_style_;
+    original_ranges_.clear();
+    original_ranges_.reserve(charts_.size());
+    for (const AxisDialogChart &chart : charts_) {
+        original_ranges_.push_back(chart.range);
+    }
+    x_edited_.clear();
+    y_edited_.clear();
+    last_live_ranges_.clear();
+    for (const AxisDialogChart &chart : charts_) {
+        last_live_ranges_.insert(chart.pane_index, chart.range);
+    }
+}
+
+void AxisSettingsDialog::clearRangeEdited(int pane_index)
+{
+    x_edited_.remove(pane_index);
+    y_edited_.remove(pane_index);
+}
+
+void AxisSettingsDialog::clearEditedFlags()
+{
+    x_edited_.clear();
+    y_edited_.clear();
+}
+
+void AxisSettingsDialog::retakePaneSnapshot(int pane_index, const ChartAxisRange &range)
+{
+    clearRangeEdited(pane_index);
+    last_live_ranges_.insert(pane_index, range);
+    for (int i = 0; i < charts_.size(); ++i) {
+        if (charts_[i].pane_index == pane_index) {
+            charts_[i].range = range;
+            if (i < original_ranges_.size()) {
+                original_ranges_[i] = range;
+            }
+            break;
+        }
+    }
+    if (current_pane_ == pane_index) {
+        current_range_ = range;
+        loadRangeEditors(current_range_, true);
+    }
+}
+
+bool AxisSettingsDialog::axisExternalUserChange(bool stored_auto, double stored_min, double stored_max,
+                                               bool incoming_auto, double incoming_min, double incoming_max)
+{
+    if (stored_auto != incoming_auto) {
+        return true;
+    }
+    return !stored_auto && !incoming_auto
+        && (stored_min != incoming_min || stored_max != incoming_max);
+}
+
+void AxisSettingsDialog::noteExternalRangeChange(int pane_index, const ChartAxisRange &range, bool *x_external,
+                                                 bool *y_external)
+{
+    bool x_changed = false;
+    bool y_changed = false;
+    if (preview_applying_) {
+        last_live_ranges_.insert(pane_index, range);
+        if (x_external != nullptr) {
+            *x_external = false;
+        }
+        if (y_external != nullptr) {
+            *y_external = false;
+        }
+        return;
+    }
+    if (last_live_ranges_.contains(pane_index)) {
+        const ChartAxisRange previous = last_live_ranges_.value(pane_index);
+        x_changed = axisExternalUserChange(previous.autoRangeX, previous.xMin, previous.xMax, range.autoRangeX,
+                                           range.xMin, range.xMax);
+        y_changed = axisExternalUserChange(previous.autoRangeY, previous.yMin, previous.yMax, range.autoRangeY,
+                                           range.yMin, range.yMax);
+        if (x_changed) {
+            x_edited_.remove(pane_index);
+        }
+        if (y_changed) {
+            y_edited_.remove(pane_index);
+        }
+    }
+    last_live_ranges_.insert(pane_index, range);
+    if (x_external != nullptr) {
+        *x_external = x_changed;
+    }
+    if (y_external != nullptr) {
+        *y_external = y_changed;
+    }
+}
+
+bool AxisSettingsDialog::rangeEdited(int pane_index) const
+{
+    return axisEdited(pane_index, true) || axisEdited(pane_index, false);
+}
+
+bool AxisSettingsDialog::axisEdited(int pane_index, bool x_axis) const
+{
+    return x_axis ? x_edited_.value(pane_index, false) : y_edited_.value(pane_index, false);
+}
+
+void AxisSettingsDialog::markRangeEdited(bool x_axis, bool y_axis)
+{
+    if (current_pane_ < 0) {
+        return;
+    }
+    if (x_axis) {
+        x_edited_.insert(current_pane_, true);
+    }
+    if (y_axis) {
+        y_edited_.insert(current_pane_, true);
+    }
+}
+
+AxisStyleSettings AxisSettingsDialog::style() const
+{
+    AxisStyleSettings next = current_style_;
+    next.showHorizontalGrid = show_horizontal_grid_->isChecked();
+    next.showVerticalGrid = show_vertical_grid_->isChecked();
+    next.showMinorTicksX = show_minor_x_->isChecked();
+    next.showMinorTicksY = show_minor_y_->isChecked();
+    next.minorTicksPerMajor = minor_ticks_->value();
+    next.axisFontSizePt = font_size_->value();
+    return sanitizeAxisStyleSettings(next);
+}
+
+ChartAxisRange AxisSettingsDialog::currentRange() const
+{
+    ChartAxisRange range = current_range_;
+    static_cast<void>(parseRangeEditors(&range, false));
+    range.autoRangeX = auto_x_->isChecked();
+    range.autoRangeY = auto_y_->isChecked();
+    return range;
+}
+
+int AxisSettingsDialog::currentTab() const
+{
+    return tabs_ != nullptr ? tabs_->currentIndex() : 0;
+}
+
+void AxisSettingsDialog::applySettings()
+{
+    if (applying_) {
+        return;
+    }
+    current_style_ = style();
+    ChartAxisRange range = current_range_;
+    const bool parsed = parseRangeEditors(&range, true);
+    if (parsed) {
+        current_range_ = range;
+        for (AxisDialogChart &chart : charts_) {
+            if (chart.pane_index == current_pane_) {
+                chart.range = current_range_;
+            }
+        }
+    }
+    preview_applying_ = true;
+    emit previewChanged(current_style_, current_pane_, current_range_, parsed && rangeEdited(current_pane_));
+    preview_applying_ = false;
+}
+
+void AxisSettingsDialog::resetToDefaults()
+{
+    setStyle(defaultAxisStyleSettings());
+    ChartAxisRange fitted = current_range_;
+    for (const AxisDialogChart &chart : charts_) {
+        if (chart.pane_index == current_pane_) {
+            fitted = chart.range;
+            break;
+        }
+    }
+    fitted.autoRangeX = true;
+    fitted.autoRangeY = true;
+    current_range_ = fitted;
+    loadRangeEditors(current_range_, true);
+    markRangeEdited(true, true);
+    applySettings();
+}
+
+void AxisSettingsDialog::revertAndReject()
+{
+    setStyle(original_style_);
+    for (int i = 0; i < charts_.size() && i < original_ranges_.size(); ++i) {
+        if (!rangeEdited(charts_[i].pane_index)) {
+            continue;
+        }
+        charts_[i].range = original_ranges_[i];
+        preview_applying_ = true;
+        emit previewChanged(original_style_, charts_[i].pane_index, original_ranges_[i], true);
+        preview_applying_ = false;
+    }
+    emit previewChanged(original_style_, -1, current_range_, false);
+}
+
+void AxisSettingsDialog::reject()
+{
+    revertAndReject();
+    QDialog::reject();
+}
+
+void AxisSettingsDialog::loadStyleEditors(const AxisStyleSettings &style)
+{
+    const QSignalBlocker b1(show_horizontal_grid_);
+    const QSignalBlocker b2(show_vertical_grid_);
+    const QSignalBlocker b3(show_minor_x_);
+    const QSignalBlocker b4(show_minor_y_);
+    const QSignalBlocker b5(minor_ticks_);
+    const QSignalBlocker b6(font_size_);
+    show_horizontal_grid_->setChecked(style.showHorizontalGrid);
+    show_vertical_grid_->setChecked(style.showVerticalGrid);
+    show_minor_x_->setChecked(style.showMinorTicksX);
+    show_minor_y_->setChecked(style.showMinorTicksY);
+    minor_ticks_->setValue(style.minorTicksPerMajor);
+    font_size_->setValue(style.axisFontSizePt);
+}
+
+void AxisSettingsDialog::loadRangeEditors(const ChartAxisRange &range, bool force_text)
+{
+    const QSignalBlocker b1(auto_x_);
+    const QSignalBlocker b2(auto_y_);
+    auto_x_->setChecked(range.autoRangeX);
+    auto_y_->setChecked(range.autoRangeY);
+    if (force_text || !x_min_->hasFocus()) {
+        x_min_->setText(formatAxisNumber(range.xMin));
+    }
+    if (force_text || !x_max_->hasFocus()) {
+        x_max_->setText(formatAxisNumber(range.xMax));
+    }
+    if (force_text || !y_min_->hasFocus()) {
+        y_min_->setText(formatAxisNumber(range.yMin));
+    }
+    if (force_text || !y_max_->hasFocus()) {
+        y_max_->setText(formatAxisNumber(range.yMax));
+    }
+    syncRangeEnabled();
+}
+
+void AxisSettingsDialog::loadRangeEditorsForExternalAxes(const ChartAxisRange &range, bool force_x, bool force_y)
+{
+    const QSignalBlocker b1(auto_x_);
+    const QSignalBlocker b2(auto_y_);
+    auto_x_->setChecked(range.autoRangeX);
+    auto_y_->setChecked(range.autoRangeY);
+    if (force_x && !x_min_->hasFocus()) {
+        x_min_->setText(formatAxisNumber(range.xMin));
+    }
+    if (force_x && !x_max_->hasFocus()) {
+        x_max_->setText(formatAxisNumber(range.xMax));
+    }
+    if (force_y && !y_min_->hasFocus()) {
+        y_min_->setText(formatAxisNumber(range.yMin));
+    }
+    if (force_y && !y_max_->hasFocus()) {
+        y_max_->setText(formatAxisNumber(range.yMax));
+    }
+    syncRangeEnabled();
+}
+
+void AxisSettingsDialog::syncRangeEnabled()
+{
+    const bool x_manual = !auto_x_->isChecked();
+    const bool y_manual = !auto_y_->isChecked();
+    x_min_->setEnabled(x_manual);
+    x_max_->setEnabled(x_manual);
+    y_min_->setEnabled(y_manual);
+    y_max_->setEnabled(y_manual);
+}
+
+void AxisSettingsDialog::emitPreview()
+{
+    preview_applying_ = true;
+    emit previewChanged(current_style_, current_pane_, current_range_, rangeEdited(current_pane_));
+    preview_applying_ = false;
+}
+
+void AxisSettingsDialog::onChartChanged(int index)
+{
+    if (applying_ || index < 0 || index >= charts_.size()) {
+        return;
+    }
+    current_pane_ = charts_[index].pane_index;
+    current_range_ = charts_[index].range;
+    loadRangeEditors(current_range_, true);
+}
+
+void AxisSettingsDialog::onAutoXToggled(bool checked)
+{
+    if (applying_) {
+        return;
+    }
+    current_range_.autoRangeX = checked;
+    if (!checked) {
+        for (const AxisDialogChart &chart : charts_) {
+            if (chart.pane_index == current_pane_) {
+                current_range_.xMin = chart.range.xMin;
+                current_range_.xMax = chart.range.xMax;
+                break;
+            }
+        }
+        loadRangeEditors(current_range_, true);
+    }
+    syncRangeEnabled();
+    markRangeEdited(true, false);
+    applySettings();
+}
+
+void AxisSettingsDialog::onAutoYToggled(bool checked)
+{
+    if (applying_) {
+        return;
+    }
+    current_range_.autoRangeY = checked;
+    if (!checked) {
+        for (const AxisDialogChart &chart : charts_) {
+            if (chart.pane_index == current_pane_) {
+                current_range_.yMin = chart.range.yMin;
+                current_range_.yMax = chart.range.yMax;
+                break;
+            }
+        }
+        loadRangeEditors(current_range_, true);
+    }
+    syncRangeEnabled();
+    markRangeEdited(false, true);
+    applySettings();
+}
+
+void AxisSettingsDialog::onRangeTextEdited()
+{
+    if (applying_) {
+        return;
+    }
+    ChartAxisRange range = current_range_;
+    if (!parseRangeEditors(&range, true)) {
+        return;
+    }
+    current_range_ = range;
+    const QObject *source = sender();
+    markRangeEdited(source == x_min_ || source == x_max_, source == y_min_ || source == y_max_);
+    applySettings();
+}
+
+void AxisSettingsDialog::onStyleEdited()
+{
+    if (applying_) {
+        return;
+    }
+    applySettings();
+}
+
+bool AxisSettingsDialog::parseRangeEditors(ChartAxisRange *range, bool require_complete) const
+{
+    if (range == nullptr) {
+        return false;
+    }
+    range->autoRangeX = auto_x_->isChecked();
+    range->autoRangeY = auto_y_->isChecked();
+    bool x_ok = true;
+    bool y_ok = true;
+    if (!range->autoRangeX) {
+        if (isIncompleteNumber(x_min_->text()) || isIncompleteNumber(x_max_->text())) {
+            x_ok = !require_complete;
+        } else {
+            double xmin = range->xMin;
+            double xmax = range->xMax;
+            if (!parseAxisNumber(x_min_->text(), &xmin) || !parseAxisNumber(x_max_->text(), &xmax)
+                || !(xmax > xmin)) {
+                x_ok = false;
+            } else {
+                range->xMin = xmin;
+                range->xMax = xmax;
+            }
+        }
+    }
+    if (!range->autoRangeY) {
+        if (isIncompleteNumber(y_min_->text()) || isIncompleteNumber(y_max_->text())) {
+            y_ok = !require_complete;
+        } else {
+            double ymin = range->yMin;
+            double ymax = range->yMax;
+            if (!parseAxisNumber(y_min_->text(), &ymin) || !parseAxisNumber(y_max_->text(), &ymax)
+                || !(ymax > ymin)) {
+                y_ok = false;
+            } else {
+                range->yMin = ymin;
+                range->yMax = ymax;
+            }
+        }
+    }
+    return x_ok || y_ok;
+}
+
+QString AxisSettingsDialog::formatAxisNumber(double value)
+{
+    if (!std::isfinite(value)) {
+        return QStringLiteral("0");
+    }
+    return QString::number(value, 'g', 12);
+}
+
+bool AxisSettingsDialog::parseAxisNumber(const QString &text, double *value)
+{
+    if (value == nullptr) {
+        return false;
+    }
+    QString raw = text.trimmed();
+    if (raw.isEmpty() || isIncompleteNumber(raw)) {
+        return false;
+    }
+
+    auto stripSuffix = [&raw](const QString &suffix, Qt::CaseSensitivity cs) {
+        if (raw.endsWith(suffix, cs)) {
+            raw.chop(suffix.size());
+            raw = raw.trimmed();
+            return true;
+        }
+        return false;
+    };
+
+    stripSuffix(QStringLiteral("Hz"), Qt::CaseInsensitive) || stripSuffix(QStringLiteral("dB"), Qt::CaseInsensitive)
+        || stripSuffix(QStringLiteral("deg"), Qt::CaseInsensitive)
+        || stripSuffix(QStringLiteral("rad"), Qt::CaseInsensitive)
+        || stripSuffix(QStringLiteral("Ohm"), Qt::CaseInsensitive)
+        || stripSuffix(QStringLiteral("ohm"), Qt::CaseSensitive)
+        || stripSuffix(QString(QChar(0x00B0)), Qt::CaseSensitive)
+        || stripSuffix(QString(QChar(0x03A9)), Qt::CaseSensitive);
+
+    double unit_scale = 1.0;
+    if (raw.endsWith(QStringLiteral("mm"), Qt::CaseInsensitive)) {
+        raw.chop(2);
+        raw = raw.trimmed();
+        unit_scale = 1.0e-3;
+    } else if (text.trimmed().endsWith(QStringLiteral(" m"), Qt::CaseSensitive)
+               || text.trimmed().endsWith(QStringLiteral("\tm"))) {
+        if (raw.endsWith(QLatin1Char('m'))) {
+            raw.chop(1);
+            raw = raw.trimmed();
+        }
+    } else if (raw.endsWith(QLatin1Char('s'), Qt::CaseInsensitive) && raw.size() > 1
+               && !raw.endsWith(QStringLiteral("Hz"), Qt::CaseInsensitive)) {
+        raw.chop(1);
+        raw = raw.trimmed();
+    }
+
+    if (raw.isEmpty() || isIncompleteNumber(raw)) {
+        return false;
+    }
+
+    double prefix = 1.0;
+    const QChar last = raw.back();
+    if (last == QLatin1Char('G')) {
+        prefix = 1.0e9;
+        raw.chop(1);
+    } else if (last == QLatin1Char('M')) {
+        prefix = 1.0e6;
+        raw.chop(1);
+    } else if (last == QLatin1Char('k') || last == QLatin1Char('K')) {
+        prefix = 1.0e3;
+        raw.chop(1);
+    } else if (last == QLatin1Char('m')) {
+        prefix = 1.0e-3;
+        raw.chop(1);
+    } else if (last == QLatin1Char('u') || last == QChar(0x00B5) || last == QChar(0x03BC)) {
+        prefix = 1.0e-6;
+        raw.chop(1);
+    } else if (last == QLatin1Char('n')) {
+        prefix = 1.0e-9;
+        raw.chop(1);
+    } else if (last == QLatin1Char('p')) {
+        prefix = 1.0e-12;
+        raw.chop(1);
+    }
+    raw = raw.trimmed();
+
+    bool ok = false;
+    const double plain = raw.toDouble(&ok);
+    if (!ok || !std::isfinite(plain)) {
+        return false;
+    }
+    const double parsed = plain * prefix * unit_scale;
+    if (!std::isfinite(parsed)) {
+        return false;
+    }
+    *value = parsed;
+    return true;
+}
+
+bool AxisSettingsDialog::isIncompleteNumber(const QString &text)
+{
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty() || trimmed == QLatin1String("-") || trimmed == QLatin1String("+")
+        || trimmed == QLatin1String(".") || trimmed == QLatin1String("-.")
+        || trimmed == QLatin1String("+.")) {
+        return true;
+    }
+    if (trimmed.endsWith(QLatin1Char('.')) || trimmed.endsWith(QLatin1Char('e'))
+        || trimmed.endsWith(QLatin1Char('E')) || trimmed.endsWith(QLatin1String("e-"))
+        || trimmed.endsWith(QLatin1String("e+")) || trimmed.endsWith(QLatin1String("E-"))
+        || trimmed.endsWith(QLatin1String("E+"))) {
+        return true;
+    }
+    return false;
+}
+
+}  // namespace nanovna

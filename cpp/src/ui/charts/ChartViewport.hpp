@@ -31,6 +31,8 @@ public:
     void setPlotRect(PlotRect rect);
     void setHomeBounds(DataBounds bounds);
     void setDataBounds(DataBounds bounds);
+    void setXBounds(double x_min, double x_max);
+    void setYBounds(double y_min, double y_max);
     void setAutoRange(bool auto_x, bool auto_y);
     void setAxisScale(AxisScale x_scale, AxisScale y_scale);
     void setMinSpan(double min_x_span, double min_y_span);
