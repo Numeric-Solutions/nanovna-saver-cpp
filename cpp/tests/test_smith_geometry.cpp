@@ -38,6 +38,7 @@ private slots:
     void gammaPixelRoundTrip();
     void zoomedPan();
     void nearestHit();
+    void smithSnapThreshold();
     void negativeReactanceArc();
     void negativeSusceptanceArc();
     void smithGridModeLayers();
@@ -151,6 +152,41 @@ void TestSmithGeometry::nearestHit()
     QCOMPARE(hit.freq_hz, 2000000);
     QVERIFY(hit.vswr > 1.0);
     QVERIFY(!hit.text.isEmpty());
+}
+
+void TestSmithGeometry::smithSnapThreshold()
+{
+    std::vector<nanovna::Datapoint> data{
+        {1000000, 0.0, 0.0},
+        {2000000, 0.5, 0.0},
+        {3000000, 0.0, 0.5},
+    };
+    nanovna::SmithView view;
+    view.center_x = 0.0;
+    view.center_y = 0.0;
+    view.radius_px = 100.0;
+    const nanovna::PixelPoint pixel = nanovna::gammaToPixel(data[1].z(), view);
+
+    const nanovna::HoverHit near_hit =
+        nanovna::snapSmithTrace(data, view, pixel.x + 10.0, pixel.y - 8.0);
+    QVERIFY(near_hit.valid);
+    QCOMPARE(near_hit.index, 1);
+    QCOMPARE(near_hit.freq_hz, 2000000);
+    QVERIFY(near_hit.text.contains(QStringLiteral("VSWR")));
+
+    const nanovna::HoverHit far_hit =
+        nanovna::snapSmithTrace(data, view, pixel.x + 80.0, pixel.y + 80.0);
+    QVERIFY(!far_hit.valid);
+    QVERIFY(std::hypot(80.0, 80.0) > nanovna::kTraceSnapThresholdPx);
+
+    std::vector<nanovna::Datapoint> outside_unit{
+        {1000000, 1.2, 0.0},
+        {2000000, 0.5, 0.0},
+    };
+    const nanovna::PixelPoint outside_pixel = nanovna::gammaToPixel(outside_unit[0].z(), view);
+    const nanovna::HoverHit outside_hit =
+        nanovna::snapSmithTrace(outside_unit, view, outside_pixel.x, outside_pixel.y);
+    QVERIFY(!outside_hit.valid || outside_hit.index != 0);
 }
 
 namespace {

@@ -19,10 +19,13 @@
 
 #pragma once
 
+#include "ui/charts/MarkerStep.hpp"
+
 #include <QGroupBox>
 #include <vector>
 
 class QCheckBox;
+class QEvent;
 class QLabel;
 class QLineEdit;
 class QVBoxLayout;
@@ -40,6 +43,12 @@ public:
     explicit MarkerControlWidget(VnaController *controller, QWidget *parent = nullptr);
 
     void refresh();
+    [[nodiscard]] int activeMarkerId() const noexcept { return active_marker_id_; }
+    void setActiveMarkerId(int id);
+    bool nudgeMarkers(int percent, int direction, bool all_enabled);
+
+signals:
+    void activeMarkerChanged(int id);
 
 private:
     struct MarkerRow {
@@ -59,11 +68,18 @@ private:
     void notifyMarkersChanged();
     [[nodiscard]] bool rowsMatchModel() const;
     [[nodiscard]] MarkerRow *rowForId(int id);
+    void ensureActiveMarker();
+    void applyActiveHighlight();
+    [[nodiscard]] SweepFrequencySpan currentSweepSpan() const;
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
     VnaController *controller_ = nullptr;
     QVBoxLayout *rows_layout_ = nullptr;
     QLabel *delta_label_ = nullptr;
     std::vector<MarkerRow> rows_;
+    int active_marker_id_ = 0;
     bool updating_ = false;
 };
 

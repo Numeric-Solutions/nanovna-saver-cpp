@@ -157,3 +157,22 @@ set_tests_properties(test_ui_polish PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 60
 )
+
+qt_add_executable(test_hover_markers test_hover_markers.cpp)
+target_link_libraries(test_hover_markers
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_hover_markers
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_hover_markers)
+add_test(NAME test_hover_markers COMMAND test_hover_markers)
+set_tests_properties(test_hover_markers PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 60
+)

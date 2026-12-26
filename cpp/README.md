@@ -293,6 +293,15 @@ Keyboard shortcuts:
 - `Ctrl+E` — Export CSV
 - `Space` — Freeze / Pause, unless focus is in a `QLineEdit`, `QSpinBox`,
   `QComboBox`, or button
+- `H` — Cycle persistent hover mode (`Off` → `Hover` → `Hover + Crosshairs`)
+- Hold `C` — Momentary hover readout without crosshairs
+- Hold `X` — Momentary hover readout with crosshairs
+- `Alt+Left` / `Alt+Right` — Step the active marker by 1% of the sweep span
+- `Alt+Up` / `Alt+Down` — Step the active marker by 5% of the sweep span
+- `Alt+Shift+Arrows` — Step every enabled marker
+- Chart-focused `Arrows` / `Shift+Arrows` — Same marker steps while a chart
+  has keyboard focus. Plain `Left` / `Right` still move the cursor in a
+  marker frequency field.
 
 Sweep settings (`start`, `stop`, `segments`, `points`, `mode`, `avgCount`,
 `truncCount`) and up to eight recent `.s1p` / `.s2p` files persist in
@@ -317,6 +326,13 @@ Both**. Interactive controls carry one-line tooltips.
 - `test_ui_polish` — file-extension helper, Smith grid modes, plot-type
   switching with `QSettings` sync, and tooltip presence
 - `test_smith_geometry` also covers Smith grid-mode layer flags
+- `test_hover_markers` — hover/crosshair menus, momentary `C`/`X`/`H`,
+  `QSettings` persistence, and marker arrow shortcuts
+
+Hover readout snaps to the nearest trace point when the cursor is within
+28 px of the trace, draws a highlight dot, and pins the values in the
+top-left of the plot. Crosshairs are 1 px hairlines. View and chart
+context menus expose **Show Hover Readout** and **Show Crosshairs**.
 
 ## License
 

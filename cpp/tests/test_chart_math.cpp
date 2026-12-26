@@ -22,8 +22,10 @@
 #include "ui/charts/ChartData.hpp"
 #include "ui/charts/ChartTheme.hpp"
 #include "ui/charts/ChartViewport.hpp"
+#include "ui/charts/HoverMode.hpp"
 #include "ui/charts/HoverReadout.hpp"
 #include "ui/charts/MarkerModel.hpp"
+#include "ui/charts/MarkerStep.hpp"
 
 #include <QtTest>
 
@@ -60,6 +62,10 @@ private slots:
     void axisTicksNice125();
     void axisTicksDegenerate();
     void hoverNearestCartesian();
+    void cartesianSnapThreshold();
+    void hoverModeStateMachine();
+    void hoverModeMomentaryKeys();
+    void markerStepMath();
     void markerLookupAndDelta();
     void logMagTransforms();
     void swrTransforms();
@@ -211,6 +217,176 @@ void TestChartMath::hoverNearestCartesian()
     const nanovna::HoverHit freq_hit =
         nanovna::nearestFrequencyPoint(series, data, viewport, pixel.x);
     QCOMPARE(freq_hit.index, 4);
+}
+
+void TestChartMath::cartesianSnapThreshold()
+{
+    const auto data = sampleSweep();
+    const auto series = nanovna::logMagSeries(data, nanovna::LogMagUnit::Decibel);
+    nanovna::ChartViewport viewport;
+    viewport.setPlotRect({0.0, 0.0, 200.0, 100.0});
+    viewport.setHomeBounds(nanovna::seriesBounds(series, 0.0));
+    viewport.reset();
+    const nanovna::PixelPoint pixel = viewport.dataToPixel(series[4].x, series[4].y);
+
+    const nanovna::HoverHit on_trace =
+        nanovna::snapCartesianTrace(series, data, viewport, pixel.x, pixel.y);
+    QVERIFY(on_trace.valid);
+    QCOMPARE(on_trace.index, 4);
+    QCOMPARE(on_trace.freq_hz, data[4].freq_hz);
+    QCOMPARE(on_trace.y, series[4].y);
+
+    const nanovna::HoverHit near_trace =
+        nanovna::snapCartesianTrace(series, data, viewport, pixel.x, pixel.y + 20.0);
+    QVERIFY(near_trace.valid);
+    QCOMPARE(near_trace.index, 4);
+    QCOMPARE(near_trace.freq_hz, data[4].freq_hz);
+
+    const nanovna::HoverHit far_trace =
+        nanovna::snapCartesianTrace(series, data, viewport, pixel.x, pixel.y + 40.0);
+    QVERIFY(!far_trace.valid);
+    QVERIFY(std::hypot(0.0, 40.0) > nanovna::kTraceSnapThresholdPx);
+
+    std::vector<nanovna::ChartPoint> sparse{
+        {1.0e6, -10.0, 1000000},
+        {2.0e6, -10.0, 2000000},
+    };
+    nanovna::ChartViewport wide;
+    wide.setPlotRect({0.0, 0.0, 400.0, 100.0});
+    wide.setHomeBounds({1.0e6, 2.0e6, -20.0, 0.0});
+    wide.reset();
+    const nanovna::PixelPoint left = wide.dataToPixel(sparse[0].x, sparse[0].y);
+    const nanovna::PixelPoint right = wide.dataToPixel(sparse[1].x, sparse[1].y);
+    const double mid_x = 0.5 * (left.x + right.x);
+    const double mid_y = 0.5 * (left.y + right.y);
+    QVERIFY(nanovna::cartesianTraceDistancePx(sparse, wide, mid_x, mid_y + 10.0)
+            < nanovna::kTraceSnapThresholdPx);
+    const nanovna::HoverHit segment_only =
+        nanovna::snapCartesianTrace(sparse, {}, wide, mid_x, mid_y + 10.0);
+    QVERIFY(!segment_only.valid);
+
+    viewport.setDataBounds({series[6].x, series.back().x, viewport.yMin(), viewport.yMax()});
+    const nanovna::PixelPoint clipped = viewport.dataToPixel(series[0].x, series[0].y);
+    QVERIFY(!viewport.containsPixel(clipped.x, clipped.y));
+    const nanovna::HoverHit outside =
+        nanovna::snapCartesianTrace(series, data, viewport, clipped.x, clipped.y);
+    QVERIFY(!outside.valid);
+}
+
+void TestChartMath::hoverModeStateMachine()
+{
+    nanovna::HoverModeController mode;
+    QCOMPARE(mode.persistentMode(), nanovna::HoverDisplayMode::HoverAndCrosshairs);
+
+    mode.setCrosshairsEnabled(true);
+    QVERIFY(mode.persistentHoverEnabled());
+    QVERIFY(mode.persistentCrosshairsEnabled());
+
+    mode.setHoverEnabled(false);
+    QVERIFY(!mode.persistentHoverEnabled());
+    QVERIFY(!mode.persistentCrosshairsEnabled());
+    QCOMPARE(mode.persistentMode(), nanovna::HoverDisplayMode::Off);
+
+    mode.setHoverEnabled(true);
+    QVERIFY(mode.persistentHoverEnabled());
+    QVERIFY(!mode.persistentCrosshairsEnabled());
+    mode.setCrosshairsEnabled(true);
+    QVERIFY(mode.persistentHoverEnabled());
+    QVERIFY(mode.persistentCrosshairsEnabled());
+    mode.setCrosshairsEnabled(false);
+    QVERIFY(mode.persistentHoverEnabled());
+    QVERIFY(!mode.persistentCrosshairsEnabled());
+
+    mode.setPersistentMode(nanovna::HoverDisplayMode::Off);
+    mode.cyclePersistent();
+    QCOMPARE(mode.persistentMode(), nanovna::HoverDisplayMode::Hover);
+    mode.cyclePersistent();
+    QCOMPARE(mode.persistentMode(), nanovna::HoverDisplayMode::HoverAndCrosshairs);
+    mode.cyclePersistent();
+    QCOMPARE(mode.persistentMode(), nanovna::HoverDisplayMode::Off);
+
+    QCOMPARE(nanovna::sanitizeHoverMode(false, true), nanovna::HoverDisplayMode::HoverAndCrosshairs);
+    QCOMPARE(nanovna::sanitizeHoverMode(false, false), nanovna::HoverDisplayMode::Off);
+}
+
+void TestChartMath::hoverModeMomentaryKeys()
+{
+    nanovna::HoverModeController mode;
+    mode.setPersistentMode(nanovna::HoverDisplayMode::Off);
+
+    QVERIFY(mode.handleLetterKey('C', true, false, false, false));
+    QCOMPARE(mode.effectiveMode(), nanovna::HoverDisplayMode::Hover);
+    QVERIFY(mode.hoverEnabled());
+    QVERIFY(!mode.crosshairsEnabled());
+    QVERIFY(mode.handleLetterKey('C', true, true, false, false));
+    QCOMPARE(mode.effectiveMode(), nanovna::HoverDisplayMode::Hover);
+    QVERIFY(mode.handleLetterKey('C', false, true, false, false));
+    QCOMPARE(mode.effectiveMode(), nanovna::HoverDisplayMode::Hover);
+    QVERIFY(mode.handleLetterKey('C', false, false, false, false));
+    QCOMPARE(mode.effectiveMode(), nanovna::HoverDisplayMode::Off);
+
+    QVERIFY(mode.handleLetterKey('X', true, false, false, false));
+    QCOMPARE(mode.effectiveMode(), nanovna::HoverDisplayMode::HoverAndCrosshairs);
+    QVERIFY(mode.crosshairsEnabled());
+    mode.resetMomentary();
+    QCOMPARE(mode.effectiveMode(), nanovna::HoverDisplayMode::Off);
+    QVERIFY(!mode.momentaryActive());
+
+    QVERIFY(!mode.handleLetterKey('C', true, false, true, false));
+    QVERIFY(!mode.handleLetterKey('X', true, false, false, true));
+    QVERIFY(!mode.momentaryActive());
+
+    QVERIFY(mode.handleLetterKey('C', true, false, false, false));
+    QVERIFY(mode.momentaryActive());
+    QVERIFY(mode.handleLetterKey('C', false, false, true, false));
+    QVERIFY(!mode.momentaryActive());
+    QVERIFY(mode.handleLetterKey('X', true, false, false, false));
+    QVERIFY(mode.handleLetterKey('X', false, false, false, true));
+    QVERIFY(!mode.momentaryActive());
+    QVERIFY(mode.handleLetterKey('C', true, false, false, false));
+    mode.resetMomentary();
+    QVERIFY(!mode.momentaryActive());
+
+    QVERIFY(mode.handleLetterKey('H', true, false, false, false));
+    QCOMPARE(mode.persistentMode(), nanovna::HoverDisplayMode::Hover);
+    QVERIFY(mode.handleLetterKey('H', true, true, false, false));
+    QCOMPARE(mode.persistentMode(), nanovna::HoverDisplayMode::Hover);
+}
+
+void TestChartMath::markerStepMath()
+{
+    QCOMPARE(nanovna::markerStepHz(1000000, 2000000, 1), std::int64_t{10000});
+    QCOMPARE(nanovna::markerStepHz(1000000, 2000000, 5), std::int64_t{50000});
+    QCOMPARE(nanovna::markerStepHz(50, 50, 1), std::int64_t{0});
+    QCOMPARE(nanovna::markerStepHz(1, 2, 1), std::int64_t{1});
+
+    const std::int64_t ghz_stop = 6300000000LL;
+    const std::int64_t ghz_step = nanovna::markerStepHz(50000, ghz_stop, 5);
+    QCOMPARE(ghz_step, ((ghz_stop - 50000) * 5) / 100);
+    QVERIFY(ghz_step > 0);
+
+    QCOMPARE(nanovna::stepMarkerFrequency(1000000, 1000000, 2000000, 1, -1), std::int64_t{1000000});
+    QCOMPARE(nanovna::stepMarkerFrequency(2000000, 1000000, 2000000, 1, 1), std::int64_t{2000000});
+    QCOMPARE(nanovna::stepMarkerFrequency(1500000, 1000000, 2000000, 1, 1), std::int64_t{1510000});
+
+    nanovna::MarkerModel markers;
+    const int m1 = markers.addMarker(1500000, QColor(0xff, 0xc1, 0x07), QStringLiteral("M1"));
+    const int m2 = markers.addMarker(1600000, QColor(0x26, 0xc6, 0xda), QStringLiteral("M2"));
+    markers.setVisible(m2, false);
+    QVERIFY(nanovna::stepActiveMarker(&markers, m1, 1000000, 2000000, 1, 1));
+    QCOMPARE(markers.marker(m1)->freq_hz, std::int64_t{1510000});
+    QVERIFY(nanovna::stepEnabledMarkers(&markers, 1000000, 2000000, 5, -1));
+    QCOMPARE(markers.marker(m1)->freq_hz, std::int64_t{1460000});
+    QCOMPARE(markers.marker(m2)->freq_hz, std::int64_t{1600000});
+
+    const nanovna::SweepFrequencySpan empty =
+        nanovna::sweepFrequencySpan({}, 0, 0);
+    QVERIFY(!empty.valid);
+    const nanovna::SweepFrequencySpan fallback =
+        nanovna::sweepFrequencySpan({}, 50000, 6300000000LL);
+    QVERIFY(fallback.valid);
+    QCOMPARE(fallback.max_hz, std::int64_t{6300000000LL});
+    QVERIFY(!nanovna::stepActiveMarker(&markers, m1, 0, 0, 1, 1));
 }
 
 void TestChartMath::markerLookupAndDelta()

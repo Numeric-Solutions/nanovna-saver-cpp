@@ -22,6 +22,7 @@
 #include "core/Formatting.hpp"
 #include "ui/charts/AxisTicks.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -37,6 +38,48 @@ void fillRf(HoverHit *hit, const Datapoint &point, double ref_impedance)
     hit->vswr = point.vswr();
     const double mag = std::abs(point.z());
     hit->return_loss_db = mag > 0.0 ? -20.0 * std::log10(mag) : std::numeric_limits<double>::infinity();
+}
+
+[[nodiscard]] bool finitePixel(const PixelPoint &pixel)
+{
+    return std::isfinite(pixel.x) && std::isfinite(pixel.y);
+}
+
+[[nodiscard]] double distancePointToSegment(double px, double py, double ax, double ay, double bx,
+                                            double by)
+{
+    const double vx = bx - ax;
+    const double vy = by - ay;
+    const double length2 = vx * vx + vy * vy;
+    if (!(length2 > 0.0) || !std::isfinite(length2)) {
+        return std::hypot(px - ax, py - ay);
+    }
+    double t = ((px - ax) * vx + (py - ay) * vy) / length2;
+    t = std::clamp(t, 0.0, 1.0);
+    return std::hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+template <typename PixelAt>
+double polylineDistancePx(std::size_t count, PixelAt pixel_at, double pixel_x, double pixel_y)
+{
+    double best = std::numeric_limits<double>::infinity();
+    PixelPoint previous{};
+    bool have_previous = false;
+    for (std::size_t i = 0; i < count; ++i) {
+        const PixelPoint pixel = pixel_at(i);
+        if (!finitePixel(pixel)) {
+            have_previous = false;
+            continue;
+        }
+        best = std::min(best, std::hypot(pixel.x - pixel_x, pixel.y - pixel_y));
+        if (have_previous) {
+            best = std::min(best, distancePointToSegment(pixel_x, pixel_y, previous.x, previous.y,
+                                                         pixel.x, pixel.y));
+        }
+        previous = pixel;
+        have_previous = true;
+    }
+    return best;
 }
 
 }  // namespace
@@ -59,6 +102,8 @@ HoverHit nearestCartesianPoint(const std::vector<ChartPoint> &series,
             hit.x = series[i].x;
             hit.y = series[i].y;
             hit.pixel_distance = dist;
+            hit.pixel_x = pixel.x;
+            hit.pixel_y = pixel.y;
             hit.freq_hz = series[i].freq_hz;
             if (i < data.size()) {
                 fillRf(&hit, data[i], kDefaultRefImpedance);
@@ -90,6 +135,9 @@ HoverHit nearestFrequencyPoint(const std::vector<ChartPoint> &series,
             hit.x = series[i].x;
             hit.y = series[i].y;
             hit.pixel_distance = dist;
+            const PixelPoint pixel = viewport.dataToPixel(series[i].x, series[i].y);
+            hit.pixel_x = pixel.x;
+            hit.pixel_y = pixel.y;
             hit.freq_hz = series[i].freq_hz;
             if (i < data.size()) {
                 fillRf(&hit, data[i], kDefaultRefImpedance);
@@ -117,12 +165,101 @@ HoverHit nearestSmithPoint(const std::vector<Datapoint> &data, const SmithView &
             hit.x = data[i].re;
             hit.y = data[i].im;
             hit.pixel_distance = dist;
+            hit.pixel_x = pixel.x;
+            hit.pixel_y = pixel.y;
             fillRf(&hit, data[i], ref_impedance);
         }
     }
     if (hit.valid) {
         hit.text = formatSmithReadout(hit);
     }
+    return hit;
+}
+
+double cartesianTraceDistancePx(const std::vector<ChartPoint> &series, const ChartViewport &viewport,
+                                double pixel_x, double pixel_y)
+{
+    return polylineDistancePx(
+        series.size(),
+        [&](std::size_t i) { return viewport.dataToPixel(series[i].x, series[i].y); }, pixel_x,
+        pixel_y);
+}
+
+double smithTraceDistancePx(const std::vector<Datapoint> &data, const SmithView &view, double pixel_x,
+                            double pixel_y)
+{
+    return polylineDistancePx(
+        data.size(), [&](std::size_t i) { return gammaToPixel(data[i].z(), view); }, pixel_x, pixel_y);
+}
+
+HoverHit snapCartesianTrace(const std::vector<ChartPoint> &series, const std::vector<Datapoint> &data,
+                            const ChartViewport &viewport, double pixel_x, double pixel_y,
+                            double threshold_px)
+{
+    HoverHit hit;
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < series.size(); ++i) {
+        if (!std::isfinite(series[i].x) || !std::isfinite(series[i].y)) {
+            continue;
+        }
+        const PixelPoint pixel = viewport.dataToPixel(series[i].x, series[i].y);
+        if (!finitePixel(pixel) || !viewport.containsPixel(pixel.x, pixel.y)) {
+            continue;
+        }
+        const double dist = std::hypot(pixel.x - pixel_x, pixel.y - pixel_y);
+        if (dist < best) {
+            best = dist;
+            hit.valid = true;
+            hit.index = static_cast<int>(i);
+            hit.x = series[i].x;
+            hit.y = series[i].y;
+            hit.pixel_distance = dist;
+            hit.pixel_x = pixel.x;
+            hit.pixel_y = pixel.y;
+            hit.freq_hz = series[i].freq_hz;
+            if (i < data.size()) {
+                fillRf(&hit, data[i], kDefaultRefImpedance);
+            }
+        }
+    }
+    if (!hit.valid || !std::isfinite(hit.pixel_distance) || hit.pixel_distance > threshold_px) {
+        return {};
+    }
+    hit.text = formatHoverReadout(hit);
+    return hit;
+}
+
+HoverHit snapSmithTrace(const std::vector<Datapoint> &data, const SmithView &view, double pixel_x,
+                        double pixel_y, double threshold_px, double ref_impedance)
+{
+    HoverHit hit;
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < data.size(); ++i) {
+        const Complex gamma = data[i].z();
+        if (!std::isfinite(gamma.real()) || !std::isfinite(gamma.imag()) || std::abs(gamma) > 1.0) {
+            continue;
+        }
+        const PixelPoint pixel = gammaToPixel(gamma, view);
+        if (!finitePixel(pixel)) {
+            continue;
+        }
+        const double dist = std::hypot(pixel.x - pixel_x, pixel.y - pixel_y);
+        if (dist < best) {
+            best = dist;
+            hit.valid = true;
+            hit.index = static_cast<int>(i);
+            hit.x = data[i].re;
+            hit.y = data[i].im;
+            hit.pixel_distance = dist;
+            hit.pixel_x = pixel.x;
+            hit.pixel_y = pixel.y;
+            fillRf(&hit, data[i], ref_impedance);
+        }
+    }
+    if (!hit.valid || !std::isfinite(hit.pixel_distance) || hit.pixel_distance > threshold_px) {
+        return {};
+    }
+    hit.text = formatSmithReadout(hit);
     return hit;
 }
 

@@ -41,8 +41,16 @@ struct PersistedSweepSettings {
     int trunc_count = 0;
 };
 
+struct PersistedHoverSettings {
+    bool show_hover_readout = true;
+    bool show_crosshairs = true;
+};
+
 void saveSweepSettings(QSettings &settings, const PersistedSweepSettings &sweep);
 [[nodiscard]] PersistedSweepSettings loadSweepSettings(const QSettings &settings);
+
+void saveHoverSettings(QSettings &settings, const PersistedHoverSettings &hover);
+[[nodiscard]] PersistedHoverSettings loadHoverSettings(const QSettings &settings);
 
 void rememberRecentFile(QSettings &settings, const QString &path);
 void forgetRecentFile(QSettings &settings, const QString &path);

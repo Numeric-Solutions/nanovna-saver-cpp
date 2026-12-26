@@ -22,9 +22,12 @@
 #include "core/Formatting.hpp"
 #include "session/MarkerSearch.hpp"
 #include "session/VnaController.hpp"
+#include "ui/charts/MarkerStep.hpp"
 
 #include <QCheckBox>
+#include <QEvent>
 #include <QHBoxLayout>
+#include <QPalette>
 #include <QLabel>
 #include <QLayoutItem>
 #include <QLineEdit>
@@ -100,7 +103,115 @@ MarkerControlWidget::MarkerControlWidget(VnaController *controller, QWidget *par
         });
     }
     syncRows();
+    ensureActiveMarker();
     refresh();
+}
+
+void MarkerControlWidget::setActiveMarkerId(int id)
+{
+    if (controller_ == nullptr) {
+        active_marker_id_ = 0;
+        return;
+    }
+    if (!controller_->markers().marker(id).has_value()) {
+        ensureActiveMarker();
+        return;
+    }
+    if (active_marker_id_ == id) {
+        applyActiveHighlight();
+        return;
+    }
+    active_marker_id_ = id;
+    applyActiveHighlight();
+    emit activeMarkerChanged(active_marker_id_);
+}
+
+bool MarkerControlWidget::nudgeMarkers(int percent, int direction, bool all_enabled)
+{
+    if (controller_ == nullptr) {
+        return false;
+    }
+    const SweepFrequencySpan span = currentSweepSpan();
+    if (!span.valid) {
+        return false;
+    }
+    ensureActiveMarker();
+    bool changed = false;
+    if (all_enabled) {
+        changed = stepEnabledMarkers(&controller_->markers(), span.min_hz, span.max_hz, percent,
+                                     direction);
+    } else {
+        changed = stepActiveMarker(&controller_->markers(), active_marker_id_, span.min_hz, span.max_hz,
+                                   percent, direction);
+    }
+    if (changed) {
+        notifyMarkersChanged();
+    }
+    return changed;
+}
+
+bool MarkerControlWidget::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::FocusIn) {
+        for (const MarkerRow &row : rows_) {
+            if (watched == row.container || watched == row.enable || watched == row.frequency
+                || watched == row.readout) {
+                setActiveMarkerId(row.id);
+                break;
+            }
+        }
+    }
+    return QGroupBox::eventFilter(watched, event);
+}
+
+void MarkerControlWidget::ensureActiveMarker()
+{
+    if (controller_ == nullptr) {
+        active_marker_id_ = 0;
+        return;
+    }
+    const auto current = controller_->markers().marker(active_marker_id_);
+    if (current.has_value() && current->visible) {
+        applyActiveHighlight();
+        return;
+    }
+    active_marker_id_ = defaultActiveMarkerId(controller_->markers());
+    applyActiveHighlight();
+}
+
+void MarkerControlWidget::applyActiveHighlight()
+{
+    const QColor text = palette().color(QPalette::WindowText);
+    const QString active_style =
+        QStringLiteral("background-color: rgba(255, 193, 7, 56); color: %1;").arg(text.name());
+    for (MarkerRow &row : rows_) {
+        if (row.container == nullptr) {
+            continue;
+        }
+        if (row.id == active_marker_id_) {
+            row.container->setStyleSheet(active_style);
+            if (row.enable != nullptr) {
+                row.enable->setStyleSheet(QStringLiteral("color: %1;").arg(text.name()));
+            }
+            if (row.frequency != nullptr) {
+                row.frequency->setStyleSheet(QString());
+            }
+        } else {
+            row.container->setStyleSheet(QString());
+            if (row.enable != nullptr) {
+                row.enable->setStyleSheet(QString());
+            }
+        }
+    }
+}
+
+SweepFrequencySpan MarkerControlWidget::currentSweepSpan() const
+{
+    if (controller_ == nullptr) {
+        return {};
+    }
+    const SweepSettings settings = controller_->sweepSettings();
+    return sweepFrequencySpan(controller_->liveS11(), settings.startHz(), settings.endHz());
 }
 
 bool MarkerControlWidget::rowsMatchModel() const
@@ -142,6 +253,7 @@ void MarkerControlWidget::syncRows()
     } else {
         updateRowsInPlace();
     }
+    ensureActiveMarker();
     updating_ = false;
 }
 
@@ -184,8 +296,13 @@ void MarkerControlWidget::rebuildRows()
         connect(row.enable, &QCheckBox::toggled, this,
                 [this, id](bool visible) { applyVisible(id, visible); });
         connect(row.frequency, &QLineEdit::editingFinished, this, [this, id]() { applyFrequency(id); });
+        row.container->installEventFilter(this);
+        row.enable->installEventFilter(this);
+        row.frequency->installEventFilter(this);
+        row.readout->installEventFilter(this);
         rows_.push_back(row);
     }
+    ensureActiveMarker();
 }
 
 void MarkerControlWidget::updateRowsInPlace()
@@ -214,7 +331,13 @@ void MarkerControlWidget::applyVisible(int id, bool visible)
     if (controller_ == nullptr || updating_) {
         return;
     }
+    if (visible) {
+        setActiveMarkerId(id);
+    }
     controller_->markers().setVisible(id, visible);
+    if (!visible && active_marker_id_ == id) {
+        active_marker_id_ = defaultActiveMarkerId(controller_->markers());
+    }
     notifyMarkersChanged();
 }
 
@@ -284,6 +407,7 @@ void MarkerControlWidget::refresh()
         }
         label->setText(formatMarkerReadout(marker.name, markerReadout(s11, s21, marker.freq_hz)));
     }
+    applyActiveHighlight();
     const auto &markers = controller_->markers().markers();
     if (markers.size() >= 2) {
         const bool first_visible = markers[0].visible;
