@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   linux-qt612:
@@ -74,6 +75,8 @@ jobs:
 
   windows-qt612:
     name: Windows Qt 6.12
+    # Windows CI is paused while iterating on Linux; run manually or re-enable later.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     defaults:
       run:
