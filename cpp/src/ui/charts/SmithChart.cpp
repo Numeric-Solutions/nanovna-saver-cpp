@@ -116,7 +116,11 @@ void SmithChart::paintChart(QCanvasPainter *painter)
 
 HoverHit SmithChart::hitTest(double pixel_x, double pixel_y) const
 {
-    return snapSmithTrace(live_, view_, pixel_x, pixel_y);
+    HoverHit hit = snapSmithTrace(live_, view_, pixel_x, pixel_y);
+    if (hit.valid && !viewport_.containsPixel(hit.pixel_x, hit.pixel_y)) {
+        return {};
+    }
+    return hit;
 }
 
 void SmithChart::populateContextMenu(QMenu *menu)

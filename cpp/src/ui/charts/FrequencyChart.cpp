@@ -85,6 +85,7 @@ bool FrequencyChart::drawsFrequencyMarkers() const
 void FrequencyChart::resetRangeForUnitChange()
 {
     viewport_.resetForUnitChange();
+    refreshHover();
 }
 
 void FrequencyChart::autoRangeFromSeries()

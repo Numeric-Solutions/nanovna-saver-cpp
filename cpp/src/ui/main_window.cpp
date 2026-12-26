@@ -168,8 +168,7 @@ void MainWindow::keyReleaseEvent(QKeyEvent *event)
 void MainWindow::changeEvent(QEvent *event)
 {
     if (event->type() == QEvent::ActivationChange && !isActiveWindow()) {
-        hover_mode_.resetMomentary();
-        applyHoverMode();
+        resetMomentaryHover();
     }
     QMainWindow::changeEvent(event);
 }
@@ -186,12 +185,38 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             return true;
         }
     }
+    if (event->type() == QEvent::ApplicationDeactivate
+        || event->type() == QEvent::ApplicationStateChange) {
+        if (QApplication::applicationState() != Qt::ApplicationActive) {
+            resetMomentaryHover();
+        }
+    }
     if ((event->type() == QEvent::WindowDeactivate || event->type() == QEvent::FocusOut)
         && watched == this) {
-        hover_mode_.resetMomentary();
-        applyHoverMode();
+        resetMomentaryHover();
+    }
+    if (event->type() == QEvent::FocusIn) {
+        if (auto *widget = qobject_cast<QWidget *>(watched)) {
+            if (qobject_cast<QLineEdit *>(widget) != nullptr
+                || qobject_cast<QAbstractSpinBox *>(widget) != nullptr
+                || qobject_cast<QPlainTextEdit *>(widget) != nullptr
+                || qobject_cast<QTextEdit *>(widget) != nullptr || widget->inherits("QLineEdit")
+                || widget->inherits("QAbstractSpinBox") || widget->inherits("QPlainTextEdit")
+                || widget->inherits("QTextEdit")) {
+                resetMomentaryHover();
+            }
+        }
     }
     return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::resetMomentaryHover()
+{
+    if (!hover_mode_.momentaryActive()) {
+        return;
+    }
+    hover_mode_.resetMomentary();
+    applyHoverMode();
 }
 
 bool MainWindow::focusAcceptsTextInput() const
@@ -222,6 +247,24 @@ bool MainWindow::focusIsTextEditing() const
     }
     return focus->inherits("QLineEdit") || focus->inherits("QAbstractSpinBox")
         || focus->inherits("QPlainTextEdit") || focus->inherits("QTextEdit");
+}
+
+bool MainWindow::focusBlocksHoverLetters() const
+{
+    if (QApplication::activeModalWidget() != nullptr || QApplication::activePopupWidget() != nullptr) {
+        return true;
+    }
+    if (focusIsTextEditing()) {
+        return true;
+    }
+    QWidget *focus = QApplication::focusWidget();
+    if (focus == nullptr) {
+        return false;
+    }
+    if (qobject_cast<QComboBox *>(focus) != nullptr || qobject_cast<QMenu *>(focus) != nullptr) {
+        return true;
+    }
+    return focus->inherits("QComboBox") || focus->inherits("QMenu");
 }
 
 void MainWindow::applyHoverMode()
@@ -299,7 +342,7 @@ bool MainWindow::handleHoverLetter(QKeyEvent *event, bool pressed)
     default:
         return false;
     }
-    if (!hover_mode_.handleLetterKey(letter, pressed, event->isAutoRepeat(), focusIsTextEditing(),
+    if (!hover_mode_.handleLetterKey(letter, pressed, event->isAutoRepeat(), focusBlocksHoverLetters(),
                                      ctrl_or_meta)) {
         return false;
     }
@@ -631,6 +674,11 @@ void MainWindow::rebuildChartGrid()
         grid_->addWidget(cell, i / columns, i % columns);
     }
     applySweepToCharts();
+    for (Pane &pane : panes_) {
+        if (pane.chart != nullptr) {
+            pane.chart->refreshHoverFromCursor();
+        }
+    }
 }
 
 void MainWindow::replacePaneChart(int index, ChartKind kind)
@@ -661,6 +709,7 @@ void MainWindow::replacePaneChart(int index, ChartKind kind)
             cell_layout->addWidget(pane.chart, 1);
         }
         feedChart(pane.chart, kind);
+        pane.chart->refreshHoverFromCursor();
     }
     persistSettings();
 }

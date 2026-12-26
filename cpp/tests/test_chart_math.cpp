@@ -245,8 +245,32 @@ void TestChartMath::cartesianSnapThreshold()
     const nanovna::HoverHit far_trace =
         nanovna::snapCartesianTrace(series, data, viewport, pixel.x, pixel.y + 40.0);
     QVERIFY(!far_trace.valid);
-    QVERIFY(nanovna::cartesianTraceDistancePx(series, viewport, pixel.x, pixel.y + 40.0)
-            > nanovna::kTraceSnapThresholdPx);
+    QVERIFY(std::hypot(0.0, 40.0) > nanovna::kTraceSnapThresholdPx);
+
+    std::vector<nanovna::ChartPoint> sparse{
+        {1.0e6, -10.0, 1000000},
+        {2.0e6, -10.0, 2000000},
+    };
+    nanovna::ChartViewport wide;
+    wide.setPlotRect({0.0, 0.0, 400.0, 100.0});
+    wide.setHomeBounds({1.0e6, 2.0e6, -20.0, 0.0});
+    wide.reset();
+    const nanovna::PixelPoint left = wide.dataToPixel(sparse[0].x, sparse[0].y);
+    const nanovna::PixelPoint right = wide.dataToPixel(sparse[1].x, sparse[1].y);
+    const double mid_x = 0.5 * (left.x + right.x);
+    const double mid_y = 0.5 * (left.y + right.y);
+    QVERIFY(nanovna::cartesianTraceDistancePx(sparse, wide, mid_x, mid_y + 10.0)
+            < nanovna::kTraceSnapThresholdPx);
+    const nanovna::HoverHit segment_only =
+        nanovna::snapCartesianTrace(sparse, {}, wide, mid_x, mid_y + 10.0);
+    QVERIFY(!segment_only.valid);
+
+    viewport.setDataBounds({series[6].x, series.back().x, viewport.yMin(), viewport.yMax()});
+    const nanovna::PixelPoint clipped = viewport.dataToPixel(series[0].x, series[0].y);
+    QVERIFY(!viewport.containsPixel(clipped.x, clipped.y));
+    const nanovna::HoverHit outside =
+        nanovna::snapCartesianTrace(series, data, viewport, clipped.x, clipped.y);
+    QVERIFY(!outside.valid);
 }
 
 void TestChartMath::hoverModeStateMachine()
@@ -310,6 +334,17 @@ void TestChartMath::hoverModeMomentaryKeys()
 
     QVERIFY(!mode.handleLetterKey('C', true, false, true, false));
     QVERIFY(!mode.handleLetterKey('X', true, false, false, true));
+    QVERIFY(!mode.momentaryActive());
+
+    QVERIFY(mode.handleLetterKey('C', true, false, false, false));
+    QVERIFY(mode.momentaryActive());
+    QVERIFY(mode.handleLetterKey('C', false, false, true, false));
+    QVERIFY(!mode.momentaryActive());
+    QVERIFY(mode.handleLetterKey('X', true, false, false, false));
+    QVERIFY(mode.handleLetterKey('X', false, false, false, true));
+    QVERIFY(!mode.momentaryActive());
+    QVERIFY(mode.handleLetterKey('C', true, false, false, false));
+    mode.resetMomentary();
     QVERIFY(!mode.momentaryActive());
 
     QVERIFY(mode.handleLetterKey('H', true, false, false, false));

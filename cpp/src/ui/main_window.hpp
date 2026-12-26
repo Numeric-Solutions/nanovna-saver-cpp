@@ -110,6 +110,8 @@ private:
     void rememberRecent(const QString &path);
     [[nodiscard]] bool focusAcceptsTextInput() const;
     [[nodiscard]] bool focusIsTextEditing() const;
+    [[nodiscard]] bool focusBlocksHoverLetters() const;
+    void resetMomentaryHover();
     void applyHoverMode();
     void persistHoverMode();
     void syncHoverActions();

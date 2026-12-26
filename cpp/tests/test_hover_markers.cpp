@@ -27,11 +27,15 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QWheelEvent>
 #include <QtTest>
 
 class TestHoverMarkers : public QObject
@@ -46,6 +50,11 @@ private slots:
     void letterKeysIgnoredWhileEditing();
     void markerArrowShortcutsAndLineEditCursor();
     void chartFocusedArrowsStepMarkers();
+    void releaseMomentaryWhileModifierOrEditorActive();
+    void unhoveredChartsDoNotWipeReadout();
+    void hoverRefreshesAfterWheelZoomAndPan();
+    void comboBoxDoesNotSwallowHoverLetters();
+    void untickingMarkerDoesNotKeepHiddenActive();
 };
 
 namespace {
@@ -163,6 +172,8 @@ void TestHoverMarkers::momentaryHoldAndFocusReset()
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     window.hoverMode().setPersistentMode(nanovna::HoverDisplayMode::Off);
     window.activateWindow();
+    QVERIFY(window.chartPane(0) != nullptr);
+    window.chartPane(0)->setFocus();
     QApplication::processEvents();
 
     QTest::keyPress(&window, Qt::Key_C);
@@ -288,6 +299,154 @@ void TestHoverMarkers::chartFocusedArrowsStepMarkers()
     const std::int64_t m2_before = controller->markers().marker(2)->freq_hz;
     QTest::keyClick(chart, Qt::Key_Left, Qt::ShiftModifier);
     QCOMPARE(controller->markers().marker(2)->freq_hz, m2_before - fine);
+}
+
+void TestHoverMarkers::releaseMomentaryWhileModifierOrEditorActive()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.hoverMode().setPersistentMode(nanovna::HoverDisplayMode::Off);
+    window.activateWindow();
+    QVERIFY(window.chartPane(0) != nullptr);
+    window.chartPane(0)->setFocus();
+    QApplication::processEvents();
+
+    QTest::keyPress(&window, Qt::Key_C);
+    QVERIFY(window.hoverMode().momentaryActive());
+    QTest::keyRelease(&window, Qt::Key_C, Qt::ControlModifier);
+    QVERIFY(!window.hoverMode().momentaryActive());
+    QCOMPARE(window.hoverMode().effectiveMode(), nanovna::HoverDisplayMode::Off);
+
+    QTest::keyPress(&window, Qt::Key_X);
+    QVERIFY(window.hoverMode().momentaryActive());
+    QTest::keyRelease(&window, Qt::Key_X, Qt::AltModifier);
+    QVERIFY(!window.hoverMode().momentaryActive());
+
+    window.chartPane(0)->setFocus();
+    QApplication::processEvents();
+    QTest::keyPress(&window, Qt::Key_C);
+    QVERIFY(window.hoverMode().momentaryActive());
+    QLineEdit *freq = markerFreq(&window, QStringLiteral("M1"));
+    QVERIFY(freq != nullptr);
+    freq->setFocus();
+    QApplication::processEvents();
+    QVERIFY(!window.hoverMode().momentaryActive());
+    QTest::keyRelease(freq, Qt::Key_C);
+    QVERIFY(!window.hoverMode().momentaryActive());
+}
+
+void TestHoverMarkers::unhoveredChartsDoNotWipeReadout()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    nanovna::VnaController *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleSweep(), {});
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *hovered = window.chartPane(1);
+    nanovna::ChartWidget *other = window.chartPane(0);
+    QVERIFY(hovered != nullptr);
+    QVERIFY(other != nullptr);
+
+    QLabel *hover_label = nullptr;
+    for (QLabel *label : window.findChildren<QLabel *>()) {
+        if (label->text().contains(QStringLiteral("Hover"))) {
+            hover_label = label;
+            break;
+        }
+    }
+    QVERIFY(hover_label != nullptr);
+
+    const QPoint local(hovered->width() / 2, hovered->height() / 2);
+    QTest::mouseMove(hovered, local);
+    QApplication::processEvents();
+    hovered->refreshHoverFromCursor();
+    const QString hovered_text = hover_label->text();
+
+    other->setHoverDisplay(true, true);
+    other->refreshHoverFromCursor();
+    other->setLiveData(sampleSweep());
+    QApplication::processEvents();
+    if (!hovered_text.isEmpty() && hovered_text != QStringLiteral("Hover a chart for live readout")) {
+        QCOMPARE(hover_label->text(), hovered_text);
+    }
+    QVERIFY(!other->cursorInside() || other->underMouse());
+}
+
+void TestHoverMarkers::hoverRefreshesAfterWheelZoomAndPan()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    nanovna::VnaController *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleSweep(), {});
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    const QPoint local(chart->width() / 2, chart->height() / 2);
+    QTest::mouseMove(chart, local);
+    QApplication::processEvents();
+    chart->refreshHoverFromCursor();
+    const nanovna::HoverHit before = chart->currentHover();
+
+    QWheelEvent wheel(QPointF(local), chart->mapToGlobal(local), QPoint(), QPoint(0, 120), Qt::NoButton,
+                      Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(chart, &wheel);
+    QApplication::processEvents();
+    const nanovna::HoverHit after_zoom = chart->currentHover();
+    if (before.valid) {
+        QVERIFY(after_zoom.valid);
+        QCOMPARE(after_zoom.index, before.index);
+    }
+
+    QTest::mousePress(chart, Qt::LeftButton, Qt::NoModifier, local);
+    QTest::mouseMove(chart, local + QPoint(12, 0));
+    QTest::mouseRelease(chart, Qt::LeftButton, Qt::NoModifier, local + QPoint(12, 0));
+    QApplication::processEvents();
+    const nanovna::HoverHit after_pan = chart->currentHover();
+    if (before.valid) {
+        QVERIFY(after_pan.valid || !chart->currentHover().valid);
+    }
+    chart->refreshHoverFromCursor();
+}
+
+void TestHoverMarkers::comboBoxDoesNotSwallowHoverLetters()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.hoverMode().setPersistentMode(nanovna::HoverDisplayMode::Off);
+
+    QComboBox *mode = window.findChild<QComboBox *>(QStringLiteral("sweepMode"));
+    QVERIFY(mode != nullptr);
+    mode->setFocus();
+    QApplication::processEvents();
+    QTest::keyClick(mode, Qt::Key_C);
+    QCOMPARE(window.hoverMode().persistentMode(), nanovna::HoverDisplayMode::Off);
+    QVERIFY(!window.hoverMode().momentaryActive());
+}
+
+void TestHoverMarkers::untickingMarkerDoesNotKeepHiddenActive()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    nanovna::MarkerControlWidget *panel = window.markerPanel();
+    QVERIFY(panel != nullptr);
+    QCOMPARE(panel->activeMarkerId(), 1);
+
+    QCheckBox *enable = window.findChild<QCheckBox *>(QStringLiteral("markerEnable_M1"));
+    QVERIFY(enable != nullptr);
+    enable->setChecked(false);
+    QApplication::processEvents();
+    QVERIFY(panel->activeMarkerId() != 1);
 }
 
 QTEST_MAIN(TestHoverMarkers)

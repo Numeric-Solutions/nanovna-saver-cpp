@@ -27,6 +27,7 @@
 #include <QCheckBox>
 #include <QEvent>
 #include <QHBoxLayout>
+#include <QPalette>
 #include <QLabel>
 #include <QLayoutItem>
 #include <QLineEdit>
@@ -169,7 +170,8 @@ void MarkerControlWidget::ensureActiveMarker()
         active_marker_id_ = 0;
         return;
     }
-    if (controller_->markers().marker(active_marker_id_).has_value()) {
+    const auto current = controller_->markers().marker(active_marker_id_);
+    if (current.has_value() && current->visible) {
         applyActiveHighlight();
         return;
     }
@@ -179,14 +181,26 @@ void MarkerControlWidget::ensureActiveMarker()
 
 void MarkerControlWidget::applyActiveHighlight()
 {
+    const QColor text = palette().color(QPalette::WindowText);
+    const QString active_style =
+        QStringLiteral("background-color: rgba(255, 193, 7, 56); color: %1;").arg(text.name());
     for (MarkerRow &row : rows_) {
         if (row.container == nullptr) {
             continue;
         }
         if (row.id == active_marker_id_) {
-            row.container->setStyleSheet(QStringLiteral("background: rgba(255, 193, 7, 40);"));
+            row.container->setStyleSheet(active_style);
+            if (row.enable != nullptr) {
+                row.enable->setStyleSheet(QStringLiteral("color: %1;").arg(text.name()));
+            }
+            if (row.frequency != nullptr) {
+                row.frequency->setStyleSheet(QString());
+            }
         } else {
             row.container->setStyleSheet(QString());
+            if (row.enable != nullptr) {
+                row.enable->setStyleSheet(QString());
+            }
         }
     }
 }
@@ -317,8 +331,13 @@ void MarkerControlWidget::applyVisible(int id, bool visible)
     if (controller_ == nullptr || updating_) {
         return;
     }
-    setActiveMarkerId(id);
+    if (visible) {
+        setActiveMarkerId(id);
+    }
     controller_->markers().setVisible(id, visible);
+    if (!visible && active_marker_id_ == id) {
+        active_marker_id_ = defaultActiveMarkerId(controller_->markers());
+    }
     notifyMarkersChanged();
 }
 
@@ -388,6 +407,7 @@ void MarkerControlWidget::refresh()
         }
         label->setText(formatMarkerReadout(marker.name, markerReadout(s11, s21, marker.freq_hz)));
     }
+    applyActiveHighlight();
     const auto &markers = controller_->markers().markers();
     if (markers.size() >= 2) {
         const bool first_visible = markers[0].visible;

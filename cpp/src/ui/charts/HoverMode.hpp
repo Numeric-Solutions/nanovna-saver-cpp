@@ -85,7 +85,8 @@ public:
     void resetMomentary();
 
     // Returns true when the key event is consumed. Auto-repeat is ignored.
-    // Text-editing focus and Ctrl/Meta modifiers leave the event unused.
+    // Text-editing focus and Ctrl/Meta modifiers leave KeyPress unused, but a
+    // KeyRelease for a currently held C/X is always processed.
     bool handleLetterKey(char letter, bool pressed, bool auto_repeat, bool text_editing,
                          bool ctrl_or_meta);
 

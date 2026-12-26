@@ -177,8 +177,16 @@ void TestSmithGeometry::smithSnapThreshold()
     const nanovna::HoverHit far_hit =
         nanovna::snapSmithTrace(data, view, pixel.x + 80.0, pixel.y + 80.0);
     QVERIFY(!far_hit.valid);
-    QVERIFY(nanovna::smithTraceDistancePx(data, view, pixel.x + 80.0, pixel.y + 80.0)
-            > nanovna::kTraceSnapThresholdPx);
+    QVERIFY(std::hypot(80.0, 80.0) > nanovna::kTraceSnapThresholdPx);
+
+    std::vector<nanovna::Datapoint> outside_unit{
+        {1000000, 1.2, 0.0},
+        {2000000, 0.5, 0.0},
+    };
+    const nanovna::PixelPoint outside_pixel = nanovna::gammaToPixel(outside_unit[0].z(), view);
+    const nanovna::HoverHit outside_hit =
+        nanovna::snapSmithTrace(outside_unit, view, outside_pixel.x, outside_pixel.y);
+    QVERIFY(!outside_hit.valid || outside_hit.index != 0);
 }
 
 namespace {

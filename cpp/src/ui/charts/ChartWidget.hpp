@@ -33,6 +33,7 @@
 class QAction;
 class QCanvasPainter;
 class QContextMenuEvent;
+class QEnterEvent;
 class QKeyEvent;
 class QMenu;
 class QMouseEvent;
@@ -89,6 +90,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     void leaveEvent(QEvent *event) override;
+    void enterEvent(QEnterEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
@@ -111,6 +113,7 @@ protected:
                       const QColor &color, double width) const;
     void requestRepaint();
     void refreshHover();
+    void syncHoverFromCursor();
 
     ChartTheme theme_ = ChartTheme::dark();
     ChartViewport viewport_;
@@ -122,6 +125,7 @@ protected:
     HoverHit hover_{};
     QPointF hover_pos_{};
     bool hover_active_ = false;
+    bool hover_reported_ = false;
     bool show_hover_readout_ = true;
     bool show_crosshairs_ = true;
     bool menu_hover_readout_ = true;

@@ -196,30 +196,70 @@ HoverHit snapCartesianTrace(const std::vector<ChartPoint> &series, const std::ve
                             const ChartViewport &viewport, double pixel_x, double pixel_y,
                             double threshold_px)
 {
-    HoverHit hit = nearestCartesianPoint(series, data, viewport, pixel_x, pixel_y);
-    if (!hit.valid) {
-        return hit;
+    HoverHit hit;
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < series.size(); ++i) {
+        if (!std::isfinite(series[i].x) || !std::isfinite(series[i].y)) {
+            continue;
+        }
+        const PixelPoint pixel = viewport.dataToPixel(series[i].x, series[i].y);
+        if (!finitePixel(pixel) || !viewport.containsPixel(pixel.x, pixel.y)) {
+            continue;
+        }
+        const double dist = std::hypot(pixel.x - pixel_x, pixel.y - pixel_y);
+        if (dist < best) {
+            best = dist;
+            hit.valid = true;
+            hit.index = static_cast<int>(i);
+            hit.x = series[i].x;
+            hit.y = series[i].y;
+            hit.pixel_distance = dist;
+            hit.pixel_x = pixel.x;
+            hit.pixel_y = pixel.y;
+            hit.freq_hz = series[i].freq_hz;
+            if (i < data.size()) {
+                fillRf(&hit, data[i], kDefaultRefImpedance);
+            }
+        }
     }
-    const double trace_distance = cartesianTraceDistancePx(series, viewport, pixel_x, pixel_y);
-    hit.pixel_distance = trace_distance;
-    if (!std::isfinite(trace_distance) || trace_distance > threshold_px) {
+    if (!hit.valid || !std::isfinite(hit.pixel_distance) || hit.pixel_distance > threshold_px) {
         return {};
     }
+    hit.text = formatHoverReadout(hit);
     return hit;
 }
 
 HoverHit snapSmithTrace(const std::vector<Datapoint> &data, const SmithView &view, double pixel_x,
                         double pixel_y, double threshold_px, double ref_impedance)
 {
-    HoverHit hit = nearestSmithPoint(data, view, pixel_x, pixel_y, ref_impedance);
-    if (!hit.valid) {
-        return hit;
+    HoverHit hit;
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < data.size(); ++i) {
+        const Complex gamma = data[i].z();
+        if (!std::isfinite(gamma.real()) || !std::isfinite(gamma.imag()) || std::abs(gamma) > 1.0) {
+            continue;
+        }
+        const PixelPoint pixel = gammaToPixel(gamma, view);
+        if (!finitePixel(pixel)) {
+            continue;
+        }
+        const double dist = std::hypot(pixel.x - pixel_x, pixel.y - pixel_y);
+        if (dist < best) {
+            best = dist;
+            hit.valid = true;
+            hit.index = static_cast<int>(i);
+            hit.x = data[i].re;
+            hit.y = data[i].im;
+            hit.pixel_distance = dist;
+            hit.pixel_x = pixel.x;
+            hit.pixel_y = pixel.y;
+            fillRf(&hit, data[i], ref_impedance);
+        }
     }
-    const double trace_distance = smithTraceDistancePx(data, view, pixel_x, pixel_y);
-    hit.pixel_distance = trace_distance;
-    if (!std::isfinite(trace_distance) || trace_distance > threshold_px) {
+    if (!hit.valid || !std::isfinite(hit.pixel_distance) || hit.pixel_distance > threshold_px) {
         return {};
     }
+    hit.text = formatSmithReadout(hit);
     return hit;
 }
 

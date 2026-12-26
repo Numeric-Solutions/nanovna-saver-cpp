@@ -100,11 +100,24 @@ void HoverModeController::resetMomentary()
 bool HoverModeController::handleLetterKey(char letter, bool pressed, bool auto_repeat,
                                           bool text_editing, bool ctrl_or_meta)
 {
-    if (text_editing || ctrl_or_meta) {
-        return false;
-    }
     const char key = (letter >= 'a' && letter <= 'z') ? static_cast<char>(letter - 'a' + 'A') : letter;
     if (key != 'C' && key != 'X' && key != 'H') {
+        return false;
+    }
+    // Always finish a held momentary key, even if modifiers changed or focus
+    // moved into a text editor before KeyRelease.
+    if (!pressed && ((key == 'C' && c_held_) || (key == 'X' && x_held_))) {
+        if (auto_repeat) {
+            return true;
+        }
+        if (key == 'C') {
+            releaseMomentaryHover();
+        } else {
+            releaseMomentaryCrosshairs();
+        }
+        return true;
+    }
+    if (text_editing || ctrl_or_meta) {
         return false;
     }
     if (auto_repeat) {

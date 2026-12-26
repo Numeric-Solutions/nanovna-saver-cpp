@@ -27,10 +27,13 @@
 #include <QActionGroup>
 #include <QCanvasPainter>
 #include <QContextMenuEvent>
+#include <QCursor>
+#include <QEnterEvent>
 #include <QFont>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QResizeEvent>
 #include <QStringList>
 #include <QWheelEvent>
 
@@ -76,6 +79,7 @@ void ChartWidget::resetZoom()
 {
     viewport_.reset();
     rebuildSeries();
+    refreshHover();
     requestRepaint();
 }
 
@@ -266,11 +270,13 @@ void ChartWidget::drawCrosshair(QCanvasPainter *painter) const
     hair.setAlpha(std::min(hair.alpha(), 96));
     painter->setStrokeStyle(hair);
     painter->setLineWidth(1.0);
+    const double hair_x = std::floor(hover_pos_.x()) + 0.5;
+    const double hair_y = std::floor(hover_pos_.y()) + 0.5;
     painter->beginPath();
-    painter->moveTo(hover_pos_.x(), plot.y);
-    painter->lineTo(hover_pos_.x(), plot.y + plot.height);
-    painter->moveTo(plot.x, hover_pos_.y());
-    painter->lineTo(plot.x + plot.width, hover_pos_.y());
+    painter->moveTo(hair_x, plot.y);
+    painter->lineTo(hair_x, plot.y + plot.height);
+    painter->moveTo(plot.x, hair_y);
+    painter->lineTo(plot.x + plot.width, hair_y);
     painter->stroke();
 }
 
@@ -416,13 +422,30 @@ void ChartWidget::requestRepaint()
     update();
 }
 
-void ChartWidget::refreshHover()
+void ChartWidget::syncHoverFromCursor()
 {
-    if (!hover_active_) {
-        hover_ = {};
-        emit hoverChanged(QString());
+    if (!underMouse()) {
         return;
     }
+    const QPoint local = mapFromGlobal(QCursor::pos());
+    hover_pos_ = QPointF(local);
+    const PlotRect plot = viewport_.plotRect();
+    hover_active_ = local.x() >= plot.x && local.x() <= plot.x + plot.width && local.y() >= plot.y
+        && local.y() <= plot.y + plot.height;
+}
+
+void ChartWidget::refreshHover()
+{
+    syncHoverFromCursor();
+    if (!hover_active_) {
+        hover_ = {};
+        if (hover_reported_) {
+            hover_reported_ = false;
+            emit hoverChanged(QString());
+        }
+        return;
+    }
+    hover_reported_ = true;
     if (!show_hover_readout_) {
         hover_ = {};
         emit hoverChanged(QString());
@@ -442,6 +465,7 @@ void ChartWidget::mouseMoveEvent(QMouseEvent *event)
     if (panning_) {
         applyPan(pos.x() - drag_last_.x(), pos.y() - drag_last_.y());
         drag_last_ = pos;
+        refreshHover();
         requestRepaint();
         event->accept();
         return;
@@ -483,11 +507,16 @@ void ChartWidget::mouseReleaseEvent(QMouseEvent *event)
         if (std::hypot(box_end_.x() - box_start_.x(), box_end_.y() - box_start_.y()) > 6.0) {
             applyBoxZoom(box_start_.x(), box_start_.y(), box_end_.x(), box_end_.y());
         }
+        refreshHover();
         requestRepaint();
         event->accept();
         return;
     }
-    panning_ = false;
+    if (panning_) {
+        panning_ = false;
+        refreshHover();
+        requestRepaint();
+    }
     QCanvasPainterWidget::mouseReleaseEvent(event);
 }
 
@@ -510,6 +539,9 @@ void ChartWidget::wheelEvent(QWheelEvent *event)
     }
     const double factor = wheelZoomFactor(delta);
     applyZoomAround(event->position().x(), event->position().y(), factor);
+    hover_pos_ = event->position();
+    hover_active_ = true;
+    refreshHover();
     requestRepaint();
     event->accept();
 }
@@ -518,9 +550,21 @@ void ChartWidget::leaveEvent(QEvent *event)
 {
     hover_active_ = false;
     hover_ = {};
-    emit hoverChanged(QString());
+    if (hover_reported_) {
+        hover_reported_ = false;
+        emit hoverChanged(QString());
+    }
     requestRepaint();
     QCanvasPainterWidget::leaveEvent(event);
+}
+
+void ChartWidget::enterEvent(QEnterEvent *event)
+{
+    hover_pos_ = event->position();
+    hover_active_ = true;
+    refreshHover();
+    requestRepaint();
+    QCanvasPainterWidget::enterEvent(event);
 }
 
 void ChartWidget::keyPressEvent(QKeyEvent *event)
@@ -562,6 +606,7 @@ void ChartWidget::resizeEvent(QResizeEvent *event)
 {
     QCanvasPainterWidget::resizeEvent(event);
     updateLayout();
+    refreshHover();
 }
 
 void ChartWidget::contextMenuEvent(QContextMenuEvent *event)
@@ -569,6 +614,7 @@ void ChartWidget::contextMenuEvent(QContextMenuEvent *event)
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     populateContextMenu(menu);
+    connect(menu, &QMenu::aboutToHide, this, &ChartWidget::refreshHoverFromCursor);
     menu->popup(event->globalPos());
     event->accept();
 }
