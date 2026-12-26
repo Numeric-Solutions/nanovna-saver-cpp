@@ -21,6 +21,7 @@
 #include "session/AnalysisReport.hpp"
 #include "session/DisplayLayout.hpp"
 #include "session/MarkerSearch.hpp"
+#include "session/SessionSettings.hpp"
 #include "session/SweepRange.hpp"
 #include "ui/charts/MarkerModel.hpp"
 
@@ -42,6 +43,8 @@ private slots:
     void deltaMarkerFormatting();
     void layoutSettingsSerialization();
     void analysisReportsProduceText();
+    void sweepSettingsRoundTrip();
+    void recentFilesRoundTrip();
 };
 
 void TestUiModels::startStopCenterSpanSync()
@@ -146,6 +149,49 @@ void TestUiModels::layoutSettingsSerialization()
     const nanovna::DisplayLayout loaded = nanovna::loadDisplayLayout(settings);
     QCOMPARE(loaded.grid, layout.grid);
     QCOMPARE(loaded.theme, layout.theme);
+}
+
+void TestUiModels::sweepSettingsRoundTrip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("sweep.ini")), QSettings::IniFormat);
+    nanovna::PersistedSweepSettings sweep;
+    sweep.start_hz = 50000;
+    sweep.stop_hz = 900000000;
+    sweep.segments = 4;
+    sweep.points = 201;
+    sweep.mode = nanovna::SweepMode::Average;
+    sweep.avg_count = 7;
+    sweep.trunc_count = 2;
+    nanovna::saveSweepSettings(settings, sweep);
+    settings.sync();
+    const nanovna::PersistedSweepSettings loaded = nanovna::loadSweepSettings(settings);
+    QCOMPARE(loaded.start_hz, sweep.start_hz);
+    QCOMPARE(loaded.stop_hz, sweep.stop_hz);
+    QCOMPARE(loaded.segments, sweep.segments);
+    QCOMPARE(loaded.points, sweep.points);
+    QCOMPARE(loaded.mode, sweep.mode);
+    QCOMPARE(loaded.avg_count, sweep.avg_count);
+    QCOMPARE(loaded.trunc_count, sweep.trunc_count);
+}
+
+void TestUiModels::recentFilesRoundTrip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("recent.ini")), QSettings::IniFormat);
+    for (int i = 0; i < 10; ++i) {
+        nanovna::rememberRecentFile(settings, dir.filePath(QStringLiteral("file%1.s1p").arg(i)));
+    }
+    QStringList recent = nanovna::loadRecentFiles(settings);
+    QCOMPARE(recent.size(), nanovna::kMaxRecentFiles);
+    QVERIFY(recent.front().endsWith(QStringLiteral("file9.s1p")));
+    nanovna::rememberRecentFile(settings, dir.filePath(QStringLiteral("file9.s1p")));
+    recent = nanovna::loadRecentFiles(settings);
+    QCOMPARE(recent.size(), nanovna::kMaxRecentFiles);
+    nanovna::clearRecentFiles(settings);
+    QVERIFY(nanovna::loadRecentFiles(settings).isEmpty());
 }
 
 void TestUiModels::analysisReportsProduceText()

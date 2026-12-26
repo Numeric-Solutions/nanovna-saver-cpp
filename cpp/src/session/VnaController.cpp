@@ -67,19 +67,25 @@ void VnaController::ensureThread()
     connect(worker_, &HardwareWorker::connected, this, [this](const DeviceInfo &info) {
         device_ = info;
         connected_ = true;
+        connecting_ = false;
+        emit connectingChanged(false);
         emit connectionChanged(true);
         emit deviceInfoChanged();
         emit statusMessage(QStringLiteral("Connected to %1").arg(info.name));
     });
     connect(worker_, &HardwareWorker::disconnected, this, [this]() {
         connected_ = false;
+        connecting_ = false;
         device_ = DeviceInfo{};
+        emit connectingChanged(false);
         emit connectionChanged(false);
         emit deviceInfoChanged();
         emit statusMessage(QStringLiteral("Disconnected"));
     });
     connect(worker_, &HardwareWorker::connectFailed, this, [this](const QString &message) {
         connected_ = false;
+        connecting_ = false;
+        emit connectingChanged(false);
         emit connectionChanged(false);
         emit errorOccurred(message);
     });
@@ -220,8 +226,14 @@ void VnaController::rescanPorts()
 
 void VnaController::connectReplay(const QString &touchstone_path)
 {
+    if (connecting_) {
+        return;
+    }
     ensureThread();
     stopSweep();
+    connecting_ = true;
+    emit connectingChanged(true);
+    emit statusMessage(QStringLiteral("Connecting…"));
     QMetaObject::invokeMethod(
         worker_, [this, touchstone_path]() { worker_->connectReplay(touchstone_path); },
         Qt::QueuedConnection);
@@ -229,8 +241,14 @@ void VnaController::connectReplay(const QString &touchstone_path)
 
 void VnaController::connectSerial(const QString &port_name)
 {
+    if (connecting_) {
+        return;
+    }
     ensureThread();
     stopSweep();
+    connecting_ = true;
+    emit connectingChanged(true);
+    emit statusMessage(QStringLiteral("Connecting…"));
     QMetaObject::invokeMethod(
         worker_, [this, port_name]() { worker_->connectSerial(port_name); }, Qt::QueuedConnection);
 }
@@ -244,6 +262,7 @@ void VnaController::disconnectDevice()
     waitForWorkerIdle();
     QMetaObject::invokeMethod(worker_, "disconnectDevice", Qt::BlockingQueuedConnection);
     connected_ = false;
+    connecting_ = false;
     device_ = DeviceInfo{};
     pending_points_ = 0;
     pending_bandwidth_hz_ = 0;

@@ -18,7 +18,7 @@ built. See [`../AGENTS.md`](../AGENTS.md) for the phased roadmap.
 ```
 cpp/
   CMakeLists.txt
-  src/                 C++ sources (core, ui, main)
+  src/                 C++ sources (core, hardware, session, ui, main)
   tests/               QtTest binaries
   tests/golden/        Python-generated JSON reference vectors
   third_party/pocketfft/  vendored PocketFFT (BSD-3-Clause)
@@ -28,7 +28,8 @@ cpp/
 Libraries:
 
 - `nanovna_core` — headless math, SI formatting, Touchstone, SOL/SOLT
-  calibration, TDR, and analysis (`Qt6::Core` only)
+  calibration, TDR, analysis, and CSV / Igor exporters (`Qt6::Core`, plus
+  optional `HDF5::HDF5` for `.h5xp`)
 - `nanovna_hardware` — headless transport, VNA drivers, `ReplayVNA`, and
   async `SweepWorker` (`nanovna_core`, `Qt6::Core`, `Qt6::SerialPort` only)
 - `nanovna_chart_math` — headless chart viewport, ticks, markers, hover
@@ -69,6 +70,8 @@ GPL-3.0-compatible. Cable-length peak picking follows the Python reference:
   - Test
   - ShaderTools (Canvas Painter runtime dependency)
 - Ninja (recommended)
+- Optional: HDF5 C library (`libhdf5-dev` on Debian/Ubuntu) for Igor Pro
+  `.h5xp` export. Disable with `-DNANOVNA_ENABLE_IGOR_H5XP=OFF`.
 
 Linux development packages typically needed to compile Qt Widgets and
 Canvas Painter:
@@ -82,6 +85,12 @@ sudo apt-get install -y ninja-build pkg-config \
 
 ## Build and test (Linux)
 
+Install the optional HDF5 development package if you want `.h5xp` export:
+
+```bash
+sudo apt-get install -y libhdf5-dev
+```
+
 Point CMake at a Qt 6.12+ prefix if it is not on the default search path:
 
 ```bash
@@ -92,11 +101,36 @@ cmake --build cpp/build
 QT_QPA_PLATFORM=offscreen ctest --test-dir cpp/build --output-on-failure
 ```
 
+Build without HDF5:
+
+```bash
+cmake -S cpp -B cpp/build-noh5 -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH=/path/to/Qt/6.12.1/gcc_64 \
+  -DNANOVNA_ENABLE_IGOR_H5XP=OFF
+```
+
 Run the desktop application (needs a display; GPU / QRhi charts):
 
 ```bash
 ./cpp/build/nanovna-saver-cpp
 ```
+
+## Build and test (Windows)
+
+Use a Visual Studio 2022 x64 developer prompt, Qt 6.12.1 `msvc2022_64`,
+and Ninja:
+
+```bat
+cmake -S cpp -B cpp/build -G Ninja ^
+  -DCMAKE_BUILD_TYPE=Release ^
+  -DCMAKE_PREFIX_PATH=C:\Qt\6.12.1\msvc2022_64 ^
+  -DNANOVNA_ENABLE_IGOR_H5XP=OFF
+cmake --build cpp/build --config Release
+ctest --test-dir cpp/build --output-on-failure -C Release
+```
+
+GitHub Actions runs the same Qt 6.12.1 Windows job on every pull request.
 
 ## Golden reference vectors
 
@@ -225,12 +259,55 @@ Phase 4 CTest suites (headless, `ReplayVNA`, no GPU widget):
 
 - `test_vna_controller` — Replay connect, single and continuous sweep,
   Freeze / Pause / Resume, calibration capture / apply / clear, reference
-  set / clear, Touchstone round-trip, disconnect, and destruction while
-  sweeping
+  set / clear, Touchstone round-trip, disconnect, Connecting… duplicate
+  suppression, and destruction while sweeping
 - `test_ui_models` — Start/Stop ↔ Center/Span 64-bit sync, marker peak
-  search, delta-marker formatting, and layout/settings serialization
+  search, delta-marker formatting, layout/settings serialization, sweep
+  settings persistence, and recent-files round-trip
+
+## Phase 5 Windows, exports, and UX polish
+
+Phase 5 adds a Windows Qt 6.12 CI job, first-class exporters, and
+oscilloscope-style desktop polish.
+
+Headless exporters live in `src/core/Export.*` and write through
+`QSaveFile` or a temporary file plus atomic replace. Numbers use
+`std::to_chars` and never depend on `QLocale`.
+
+| Format | Notes |
+| --- | --- |
+| CSV `.csv` | `Frequency_Hz,S11_Re,S11_Im,S11_dB,S11_Phase_deg,S11_VSWR,S11_R_Ohm,S11_X_Ohm`, plus S21 columns when 2-port data is present |
+| Igor Pro text `.itx` | `IGOR` header, `WAVES/D` and complex `WAVES/C/D`, `X SetScale` units, `X Note` sweep metadata |
+| Igor Pro HDF5 `.h5xp` | Optional; `/root` waves with `IGORWaveType`, `IGORComplexWave`, interleaved complex `float64` layout |
+| Chart grid PNG `.png` | Snapshot of the current chart grid |
+
+`isIgorH5xpSupported()` reports whether HDF5 support was compiled in.
+
+Keyboard shortcuts:
+
+- `F5` — Single Sweep
+- `Esc` — Stop
+- `Ctrl+0` — Reset All Zooms
+- `Ctrl+O` — Open Touchstone
+- `Ctrl+S` — Save Touchstone
+- `Ctrl+E` — Export CSV
+- `Space` — Freeze / Pause, unless focus is in a `QLineEdit`, `QSpinBox`,
+  `QComboBox`, or button
+
+Sweep settings (`start`, `stop`, `segments`, `points`, `mode`, `avgCount`,
+`truncCount`) and up to eight recent `.s1p` / `.s2p` files persist in
+`QSettings`. File → Recent Files includes Clear Recent. Serial connect
+shows **Connecting…** and ignores duplicate Connect clicks. Help → About
+shows the app version, GPL-3.0-or-later license, Qt runtime version,
+PocketFFT BSD-3-Clause attribution, and HDF5 export status.
+
+Phase 5 CTest suite:
+
+- `test_export` — CSV / ITX / optional H5XP content, locale independence,
+  NaN/Inf, empty-sweep errors, and non-truncating saves
 
 ## License
+
 
 
 GPL-3.0-or-later. See [`../licenses/LICENSE.txt`](../licenses/LICENSE.txt).

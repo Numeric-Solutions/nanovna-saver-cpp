@@ -19,9 +19,22 @@ find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets SerialPort CanvasPainter Test 
 
 qt_standard_project_setup()
 
+option(NANOVNA_ENABLE_IGOR_H5XP "Enable Igor Pro HDF5 .h5xp export" ON)
+set(NANOVNA_IGOR_H5XP_ACTIVE OFF)
+if(NANOVNA_ENABLE_IGOR_H5XP)
+    find_package(HDF5 COMPONENTS C)
+    if(HDF5_FOUND)
+        set(NANOVNA_IGOR_H5XP_ACTIVE ON)
+        message(STATUS "Igor Pro .h5xp export enabled (HDF5 C library)")
+    else()
+        message(FATAL_ERROR "NANOVNA_ENABLE_IGOR_H5XP=ON but the HDF5 C library was not found")
+    endif()
+endif()
+
 function(nanovna_set_warnings target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 /permissive- /WX)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /WX /utf-8)
+        target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     else()
         target_compile_options(${target} PRIVATE
             -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
@@ -47,6 +60,8 @@ add_library(nanovna_core STATIC
     src/core/TDR.hpp
     src/core/Analysis.cpp
     src/core/Analysis.hpp
+    src/core/Export.cpp
+    src/core/Export.hpp
 )
 add_library(nanovna::core ALIAS nanovna_core)
 target_include_directories(nanovna_core
@@ -60,6 +75,18 @@ target_link_libraries(nanovna_core
     PUBLIC
         Qt6::Core
 )
+if(NANOVNA_IGOR_H5XP_ACTIVE)
+    if(TARGET HDF5::HDF5)
+        target_link_libraries(nanovna_core PUBLIC HDF5::HDF5)
+    else()
+        target_include_directories(nanovna_core SYSTEM PUBLIC ${HDF5_INCLUDE_DIRS})
+        target_link_libraries(nanovna_core PUBLIC ${HDF5_C_LIBRARIES})
+    endif()
+    target_compile_definitions(nanovna_core PUBLIC NANOVNA_ENABLE_IGOR_H5XP=1)
+    if(HDF5_IS_SHARED)
+        target_compile_definitions(nanovna_core PRIVATE H5_BUILT_AS_DYNAMIC_LIB)
+    endif()
+endif()
 target_compile_features(nanovna_core PUBLIC cxx_std_20)
 nanovna_set_warnings(nanovna_core)
 
@@ -145,6 +172,8 @@ add_library(nanovna_session STATIC
     src/session/DisplayLayout.hpp
     src/session/AnalysisReport.cpp
     src/session/AnalysisReport.hpp
+    src/session/SessionSettings.cpp
+    src/session/SessionSettings.hpp
     src/session/VnaController.cpp
     src/session/VnaController.hpp
     src/session/HardwareWorker.cpp
@@ -180,6 +209,8 @@ add_library(nanovna_ui STATIC
     src/ui/dialogs/AnalysisDialog.hpp
     src/ui/dialogs/DisplaySettingsDialog.cpp
     src/ui/dialogs/DisplaySettingsDialog.hpp
+    src/ui/dialogs/AboutDialog.cpp
+    src/ui/dialogs/AboutDialog.hpp
     src/ui/charts/ChartWidget.cpp
     src/ui/charts/ChartWidget.hpp
     src/ui/charts/FrequencyChart.cpp

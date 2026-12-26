@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include "session/SessionSettings.hpp"
 #include "session/SweepRange.hpp"
 
 #include <QGroupBox>
@@ -43,12 +44,16 @@ public:
 
     void refresh();
     [[nodiscard]] SweepRange currentRange() const;
+    void startSweep();
+    void stopSweep();
+    void toggleFreezePause();
+    void applyPersisted(const PersistedSweepSettings &settings);
+    [[nodiscard]] PersistedSweepSettings persistedSettings() const;
 
 private:
     void syncFromStartStop();
     void syncFromCenterSpan();
     void applyRangeToController();
-    void startSweep();
     void updateButtons();
 
     VnaController *controller_ = nullptr;

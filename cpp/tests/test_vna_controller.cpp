@@ -34,6 +34,7 @@ class TestVnaController : public QObject
 
 private slots:
     void connectReplayAndSingleSweep();
+    void connectingStateBlocksDuplicateConnect();
     void continuousFreezePauseResume();
     void calibrationCaptureApplyClear();
     void calibrationSaveReloadFidelity();
@@ -81,6 +82,18 @@ void insertIdealSol(nanovna::VnaController &controller)
 }
 
 }  // namespace
+
+void TestVnaController::connectingStateBlocksDuplicateConnect()
+{
+    nanovna::VnaController controller;
+    QVERIFY(!controller.isConnecting());
+    controller.connectReplay();
+    QVERIFY(controller.isConnecting());
+    controller.connectReplay();
+    QVERIFY(waitConnected(controller));
+    QVERIFY(!controller.isConnecting());
+    QVERIFY(controller.isConnected());
+}
 
 void TestVnaController::connectReplayAndSingleSweep()
 {

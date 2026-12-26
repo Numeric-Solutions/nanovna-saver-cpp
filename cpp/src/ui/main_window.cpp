@@ -19,6 +19,8 @@
 
 #include "ui/main_window.hpp"
 
+#include "core/Export.hpp"
+#include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/charts/ChartTheme.hpp"
 #include "ui/charts/ChartWidget.hpp"
@@ -28,6 +30,7 @@
 #include "ui/charts/SWRChart.hpp"
 #include "ui/charts/SmithChart.hpp"
 #include "ui/charts/TDRChart.hpp"
+#include "ui/dialogs/AboutDialog.hpp"
 #include "ui/dialogs/AnalysisDialog.hpp"
 #include "ui/dialogs/CalibrationDialog.hpp"
 #include "ui/dialogs/DisplaySettingsDialog.hpp"
@@ -35,17 +38,27 @@
 #include "ui/panels/SerialControlWidget.hpp"
 #include "ui/panels/SweepControlWidget.hpp"
 
+#include <QAbstractButton>
+#include <QAbstractSpinBox>
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QDialog>
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPalette>
 #include <QPixmap>
+#include <QSaveFile>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSplitter>
@@ -63,6 +76,7 @@ MainWindow::MainWindow(QWidget *parent)
     resize(1440, 900);
     restoreSettings();
     buildUi();
+    applyPersistedSweep();
     buildMenus();
     applyTheme();
     rebuildChartGrid();
@@ -96,6 +110,33 @@ void MainWindow::closeEvent(QCloseEvent *event)
         controller_->shutdown();
     }
     QMainWindow::closeEvent(event);
+}
+
+void MainWindow::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Space && !event->isAutoRepeat() && !focusAcceptsTextInput()) {
+        if (sweep_panel_ != nullptr) {
+            sweep_panel_->toggleFreezePause();
+        }
+        event->accept();
+        return;
+    }
+    QMainWindow::keyPressEvent(event);
+}
+
+bool MainWindow::focusAcceptsTextInput() const
+{
+    QWidget *focus = QApplication::focusWidget();
+    if (focus == nullptr) {
+        return false;
+    }
+    if (qobject_cast<QLineEdit *>(focus) != nullptr || qobject_cast<QAbstractSpinBox *>(focus) != nullptr
+        || qobject_cast<QComboBox *>(focus) != nullptr
+        || qobject_cast<QAbstractButton *>(focus) != nullptr) {
+        return true;
+    }
+    return focus->inherits("QLineEdit") || focus->inherits("QAbstractSpinBox")
+        || focus->inherits("QComboBox") || focus->inherits("QAbstractButton");
 }
 
 void MainWindow::buildUi()
@@ -140,6 +181,13 @@ void MainWindow::buildUi()
     connect(controller_, &VnaController::referenceChanged, this, &MainWindow::applySweepToCharts);
     connect(controller_, &VnaController::markersChanged, this, &MainWindow::applySweepToCharts);
     connect(controller_, &VnaController::connectionChanged, this, [this](bool) { updateStatus(); });
+    connect(controller_, &VnaController::connectingChanged, this, [this](bool connecting) {
+        if (connecting) {
+            status_connection_->setText(QStringLiteral("Connecting…"));
+        } else {
+            updateStatus();
+        }
+    });
     connect(controller_, &VnaController::calibrationChanged, this, [this]() { updateStatus(); });
     connect(controller_, &VnaController::sweepStarted, this, [this]() { updateStatus(); });
     connect(controller_, &VnaController::sweepFinished, this, [this]() { updateStatus(); });
@@ -155,10 +203,24 @@ void MainWindow::buildUi()
 void MainWindow::buildMenus()
 {
     auto *file_menu = menuBar()->addMenu(QStringLiteral("&File"));
-    file_menu->addAction(QStringLiteral("Open sweep…"), this, &MainWindow::openSweepFile);
+    auto *open_action = file_menu->addAction(QStringLiteral("Open sweep…"), this, &MainWindow::openSweepFile);
+    open_action->setShortcut(QKeySequence::Open);
     file_menu->addAction(QStringLiteral("Open reference…"), this, &MainWindow::openReferenceFile);
+    recent_menu_ = file_menu->addMenu(QStringLiteral("Recent Files"));
+    rebuildRecentFilesMenu();
+    auto *save_action =
+        file_menu->addAction(QStringLiteral("Save Touchstone…"), this, &MainWindow::saveCurrentTouchstone);
+    save_action->setShortcut(QKeySequence::Save);
     file_menu->addAction(QStringLiteral("Save .s1p…"), this, [this]() { saveSweepFile(1); });
     file_menu->addAction(QStringLiteral("Save .s2p…"), this, [this]() { saveSweepFile(2); });
+    auto *export_menu = file_menu->addMenu(QStringLiteral("Export"));
+    auto *csv_action = export_menu->addAction(QStringLiteral("CSV (.csv)…"), this, &MainWindow::exportCsvFile);
+    csv_action->setShortcut(QKeySequence(QStringLiteral("Ctrl+E")));
+    export_menu->addAction(QStringLiteral("Igor Pro Text (.itx)…"), this, &MainWindow::exportIgorItxFile);
+    auto *h5xp_action =
+        export_menu->addAction(QStringLiteral("Igor Pro HDF5 (.h5xp)…"), this, &MainWindow::exportIgorH5xpFile);
+    h5xp_action->setEnabled(isIgorH5xpSupported());
+    export_menu->addAction(QStringLiteral("Chart Grid PNG (.png)…"), this, &MainWindow::exportChartGridPng);
     file_menu->addSeparator();
     file_menu->addAction(QStringLiteral("Set current sweep as reference"), controller_,
                          &VnaController::setCurrentAsReference);
@@ -207,10 +269,30 @@ void MainWindow::buildMenus()
         rebuildChartGrid();
         persistSettings();
     });
+    view_menu->addSeparator();
+    auto *reset_zoom = view_menu->addAction(QStringLiteral("Reset All Zooms"), this, &MainWindow::resetAllZooms);
+    reset_zoom->setShortcut(QKeySequence(QStringLiteral("Ctrl+0")));
+
+    auto *sweep_menu = menuBar()->addMenu(QStringLiteral("&Sweep"));
+    auto *single = sweep_menu->addAction(QStringLiteral("Single Sweep"), this, [this]() {
+        if (sweep_panel_ != nullptr) {
+            sweep_panel_->startSweep();
+        }
+    });
+    single->setShortcut(QKeySequence(Qt::Key_F5));
+    auto *stop = sweep_menu->addAction(QStringLiteral("Stop"), this, [this]() {
+        if (sweep_panel_ != nullptr) {
+            sweep_panel_->stopSweep();
+        }
+    });
+    stop->setShortcut(QKeySequence(Qt::Key_Escape));
+
+    auto *help_menu = menuBar()->addMenu(QStringLiteral("&Help"));
+    help_menu->addAction(QStringLiteral("About"), this, &MainWindow::showAbout);
 
     auto *toolbar = addToolBar(QStringLiteral("Main"));
     toolbar->addAction(QStringLiteral("Open"), this, &MainWindow::openSweepFile);
-    toolbar->addAction(QStringLiteral("Save"), this, [this]() { saveSweepFile(2); });
+    toolbar->addAction(QStringLiteral("Save"), this, &MainWindow::saveCurrentTouchstone);
     toolbar->addAction(QStringLiteral("Calibration"), this, &MainWindow::showCalibration);
     toolbar->addAction(QStringLiteral("Analysis"), this, &MainWindow::showAnalysis);
     toolbar->addAction(QStringLiteral("Display"), this, &MainWindow::showDisplaySettings);
@@ -335,7 +417,9 @@ void MainWindow::applyLayout(const DisplayLayout &layout)
 
 void MainWindow::updateStatus()
 {
-    if (controller_->isConnected()) {
+    if (controller_->isConnecting()) {
+        status_connection_->setText(QStringLiteral("Connecting…"));
+    } else if (controller_->isConnected()) {
         status_connection_->setText(QStringLiteral("Connected: %1").arg(controller_->deviceInfo().name));
     } else {
         status_connection_->setText(QStringLiteral("Disconnected"));
@@ -352,6 +436,13 @@ void MainWindow::persistSettings()
     QSettings settings;
     saveDisplayLayout(settings, layout_);
     settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
+    if (sweep_panel_ != nullptr) {
+        PersistedSweepSettings sweep = sweep_panel_->persistedSettings();
+        if (serial_panel_ != nullptr) {
+            sweep.points = serial_panel_->points();
+        }
+        saveSweepSettings(settings, sweep);
+    }
 }
 
 void MainWindow::restoreSettings()
@@ -364,16 +455,54 @@ void MainWindow::restoreSettings()
     }
 }
 
+void MainWindow::applyPersistedSweep()
+{
+    QSettings settings;
+    const PersistedSweepSettings sweep = loadSweepSettings(settings);
+    if (sweep_panel_ != nullptr) {
+        sweep_panel_->applyPersisted(sweep);
+    }
+    if (serial_panel_ != nullptr) {
+        serial_panel_->setPoints(sweep.points);
+    }
+    if (controller_ != nullptr) {
+        controller_->setSweepRange(sweep.start_hz, sweep.stop_hz, sweep.segments, sweep.points);
+        controller_->setSweepMode(sweep.mode, sweep.avg_count, sweep.trunc_count);
+    }
+}
+
 void MainWindow::rememberRecent(const QString &path)
 {
     QSettings settings;
-    QStringList recent = settings.value(QStringLiteral("files/recent")).toStringList();
-    recent.removeAll(path);
-    recent.prepend(path);
-    while (recent.size() > 8) {
-        recent.removeLast();
+    rememberRecentFile(settings, path);
+    rebuildRecentFilesMenu();
+}
+
+void MainWindow::rebuildRecentFilesMenu()
+{
+    if (recent_menu_ == nullptr) {
+        return;
     }
-    settings.setValue(QStringLiteral("files/recent"), recent);
+    recent_menu_->clear();
+    QSettings settings;
+    const QStringList recent = loadRecentFiles(settings);
+    if (recent.isEmpty()) {
+        auto *empty = recent_menu_->addAction(QStringLiteral("(empty)"));
+        empty->setEnabled(false);
+    } else {
+        for (const QString &path : recent) {
+            recent_menu_->addAction(QFileInfo(path).fileName(), this, [this, path]() { openSweepPath(path); });
+        }
+    }
+    recent_menu_->addSeparator();
+    recent_menu_->addAction(QStringLiteral("Clear Recent"), this, &MainWindow::clearRecentFiles);
+}
+
+void MainWindow::clearRecentFiles()
+{
+    QSettings settings;
+    nanovna::clearRecentFiles(settings);
+    rebuildRecentFilesMenu();
 }
 
 void MainWindow::openSweepFile()
@@ -383,6 +512,11 @@ void MainWindow::openSweepFile()
     if (path.isEmpty()) {
         return;
     }
+    openSweepPath(path);
+}
+
+void MainWindow::openSweepPath(const QString &path)
+{
     QString error;
     if (!controller_->loadTouchstoneAsLive(path, &error)) {
         QMessageBox::warning(this, QStringLiteral("Open sweep"), error);
@@ -420,14 +554,92 @@ void MainWindow::saveSweepFile(int ports)
     }
 }
 
+void MainWindow::saveCurrentTouchstone()
+{
+    const int ports = controller_->liveS21().empty() ? 1 : 2;
+    saveSweepFile(ports);
+}
+
 void MainWindow::saveScreenshot()
 {
-    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save screenshot"), {},
+    exportChartGridPng();
+}
+
+void MainWindow::exportCsvFile()
+{
+    const QString path =
+        QFileDialog::getSaveFileName(this, QStringLiteral("Export CSV"), {}, QStringLiteral("CSV (*.csv)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    SweepExportData sweep;
+    sweep.s11 = controller_->liveS11();
+    sweep.s21 = controller_->liveS21();
+    QString error;
+    if (!exportCsv(path, sweep, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Export CSV"), error);
+    }
+}
+
+void MainWindow::exportIgorItxFile()
+{
+    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Igor Pro Text"), {},
+                                                      QStringLiteral("Igor Pro Text (*.itx)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    SweepExportData sweep;
+    sweep.s11 = controller_->liveS11();
+    sweep.s21 = controller_->liveS21();
+    QString error;
+    if (!exportIgorItx(path, sweep, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Export Igor Pro Text"), error);
+    }
+}
+
+void MainWindow::exportIgorH5xpFile()
+{
+    if (!isIgorH5xpSupported()) {
+        QMessageBox::information(this, QStringLiteral("Export Igor Pro HDF5"),
+                                 QStringLiteral("HDF5 .h5xp export was not compiled in."));
+        return;
+    }
+    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Igor Pro HDF5"), {},
+                                                      QStringLiteral("Igor Pro HDF5 (*.h5xp)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    SweepExportData sweep;
+    sweep.s11 = controller_->liveS11();
+    sweep.s21 = controller_->liveS21();
+    QString error;
+    if (!exportIgorH5xp(path, sweep, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Export Igor Pro HDF5"), error);
+    }
+}
+
+void MainWindow::exportChartGridPng()
+{
+    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Chart Grid PNG"), {},
                                                       QStringLiteral("PNG (*.png)"));
     if (path.isEmpty()) {
         return;
     }
-    grab().save(path);
+    const QPixmap pixmap = grid_host_ != nullptr ? grid_host_->grab() : grab();
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || !pixmap.save(&file, "PNG") || !file.commit()) {
+        QMessageBox::warning(this, QStringLiteral("Export Chart Grid PNG"),
+                             QStringLiteral("Failed to write %1").arg(path));
+    }
+}
+
+void MainWindow::resetAllZooms()
+{
+    for (Pane &pane : panes_) {
+        if (pane.chart != nullptr) {
+            pane.chart->resetZoom();
+        }
+    }
 }
 
 void MainWindow::showCalibration()
@@ -456,6 +668,15 @@ void MainWindow::showDisplaySettings()
         applyLayout(dialog.layoutSettings());
         persistSettings();
     }
+}
+
+void MainWindow::showAbout()
+{
+    if (about_dialog_ == nullptr) {
+        about_dialog_ = new AboutDialog(this);
+    }
+    about_dialog_->show();
+    about_dialog_->raise();
 }
 
 }  // namespace nanovna

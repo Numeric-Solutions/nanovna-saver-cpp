@@ -27,11 +27,14 @@
 #include <memory>
 
 class QGridLayout;
+class QKeyEvent;
 class QLabel;
+class QMenu;
 class QWidget;
 
 namespace nanovna {
 
+class AboutDialog;
 class AnalysisDialog;
 class CalibrationDialog;
 class ChartWidget;
@@ -53,6 +56,7 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
 
 private:
     struct Pane {
@@ -72,14 +76,26 @@ private:
     void updateStatus();
     void persistSettings();
     void restoreSettings();
+    void applyPersistedSweep();
     void openSweepFile();
+    void openSweepPath(const QString &path);
     void openReferenceFile();
     void saveSweepFile(int ports);
+    void saveCurrentTouchstone();
     void saveScreenshot();
+    void exportCsvFile();
+    void exportIgorItxFile();
+    void exportIgorH5xpFile();
+    void exportChartGridPng();
+    void rebuildRecentFilesMenu();
+    void clearRecentFiles();
+    void resetAllZooms();
     void showCalibration();
     void showAnalysis();
     void showDisplaySettings();
+    void showAbout();
     void rememberRecent(const QString &path);
+    [[nodiscard]] bool focusAcceptsTextInput() const;
 
     VnaController *controller_ = nullptr;
     SerialControlWidget *serial_panel_ = nullptr;
@@ -87,6 +103,8 @@ private:
     MarkerControlWidget *marker_panel_ = nullptr;
     CalibrationDialog *calibration_dialog_ = nullptr;
     AnalysisDialog *analysis_dialog_ = nullptr;
+    AboutDialog *about_dialog_ = nullptr;
+    QMenu *recent_menu_ = nullptr;
     QGridLayout *grid_ = nullptr;
     QWidget *grid_host_ = nullptr;
     QLabel *hover_label_ = nullptr;

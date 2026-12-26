@@ -38,6 +38,8 @@ public:
     explicit SerialControlWidget(VnaController *controller, QWidget *parent = nullptr);
 
     void refresh();
+    void setPoints(int points);
+    [[nodiscard]] int points() const;
 
 private:
     void rebuildPorts();

@@ -78,6 +78,7 @@ public:
     void connectSerial(const QString &port_name);
     void disconnectDevice();
     [[nodiscard]] bool isConnected() const noexcept { return connected_; }
+    [[nodiscard]] bool isConnecting() const noexcept { return connecting_; }
     [[nodiscard]] const DeviceInfo &deviceInfo() const noexcept { return device_; }
 
     void setSweepRange(std::int64_t start_hz, std::int64_t stop_hz, int segments, int points);
@@ -132,6 +133,7 @@ public:
 
 signals:
     void portsChanged();
+    void connectingChanged(bool connecting);
     void connectionChanged(bool connected);
     void deviceInfoChanged();
     void sweepStarted();
@@ -182,6 +184,7 @@ private:
     int pending_points_ = 0;
     int pending_bandwidth_hz_ = 0;
     bool connected_ = false;
+    bool connecting_ = false;
     bool frozen_ = false;
     bool paused_ = false;
     bool shutdown_ = false;
