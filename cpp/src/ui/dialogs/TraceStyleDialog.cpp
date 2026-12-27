@@ -27,18 +27,15 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QGroupBox>
-#include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
-#include <QLineEdit>
 #include <QListWidget>
+#include <QPalette>
 #include <QPixmap>
 #include <QPushButton>
 #include <QSplitter>
 #include <QVBoxLayout>
 #include <QValidator>
-
-#include <algorithm>
 
 namespace nanovna {
 namespace {
@@ -88,6 +85,13 @@ protected:
         if (trailing_decimal) {
             return QValidator::Intermediate;
         }
+        const qsizetype dot = numeric.indexOf(decimal);
+        if (dot >= 0) {
+            const qsizetype frac_digits = numeric.size() - dot - decimal.size();
+            if (frac_digits > static_cast<qsizetype>(decimals())) {
+                return QValidator::Invalid;
+            }
+        }
         if (value < minimum()) {
             // Keep "0" / "0." editable so typing 0.5 is not clamped mid-keystroke.
             if (value >= 0.0) {
@@ -103,7 +107,11 @@ QIcon colorSwatchIcon(const QColor &color)
 {
     QPixmap pixmap(12, 12);
     pixmap.fill(color.isValid() ? color : QColor(0x99, 0xc1, 0xf1));
-    return QIcon(pixmap);
+    QIcon icon;
+    icon.addPixmap(pixmap, QIcon::Normal);
+    icon.addPixmap(pixmap, QIcon::Selected);
+    icon.addPixmap(pixmap, QIcon::Active);
+    return icon;
 }
 
 int comboIndexForData(const QComboBox *combo, int value)
@@ -126,7 +134,7 @@ TraceStyleDialog::TraceStyleDialog(TraceStyleSet styles, ChartThemeMode theme, Q
 {
     setObjectName(QStringLiteral("traceStyleDialog"));
     setWindowTitle(QStringLiteral("Trace Style"));
-    setMinimumSize(560, 420);
+    setMinimumSize(560, 460);
     buildUi();
     setStyles(styles);
 }
@@ -214,6 +222,14 @@ void TraceStyleDialog::buildUi()
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 2);
     root->addWidget(splitter);
+
+    auto *scope = new QLabel(QStringLiteral("Trace styles apply to all charts."), this);
+    scope->setObjectName(QStringLiteral("traceStyleScopeNote"));
+    scope->setWordWrap(true);
+    QPalette scope_palette = scope->palette();
+    scope_palette.setColor(QPalette::WindowText, scope_palette.color(QPalette::PlaceholderText));
+    scope->setPalette(scope_palette);
+    root->addWidget(scope);
 
     auto *buttons = new QDialogButtonBox(this);
     QPushButton *reset = buttons->addButton(QStringLiteral("Reset to Defaults"), QDialogButtonBox::ResetRole);
@@ -354,19 +370,6 @@ int TraceStyleDialog::indexOfSlot(TraceStyleSlot slot) const
     return -1;
 }
 
-void TraceStyleDialog::selectSlot(TraceStyleSlot slot)
-{
-    selected_slot_ = slot;
-    const int row = indexOfSlot(slot);
-    if (trace_list_ != nullptr && row >= 0 && trace_list_->currentRow() != row) {
-        const bool previous_applying = applying_;
-        applying_ = true;
-        trace_list_->setCurrentRow(row);
-        applying_ = previous_applying;
-    }
-    loadEditors(traceStyleForSlot(current_, selected_slot_));
-}
-
 void TraceStyleDialog::onTraceSelectionChanged()
 {
     if (applying_ || trace_list_ == nullptr) {
@@ -396,11 +399,6 @@ void TraceStyleDialog::setTraceEntries(const std::vector<TraceStyleListEntry> &e
         loadEditors(traceStyleForSlot(current_, selected_slot_));
         applying_ = previous_applying;
     }
-}
-
-void TraceStyleDialog::setGlobalTraceEntries()
-{
-    setTraceEntries(globalTraceStyleEntries());
 }
 
 void TraceStyleDialog::setStyles(const TraceStyleSet &styles)

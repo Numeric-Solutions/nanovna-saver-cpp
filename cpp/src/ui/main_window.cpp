@@ -729,6 +729,7 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
             }
             pane_overlays_[static_cast<std::size_t>(pane_index)] = stored;
             persistPaneOverlays();
+            refreshOpenTraceStyleTraceList();
             if (pane_chart->hasCartesianAxes()) {
                 const ChartAxisRange live = pane_chart->cartesianAxisRange();
                 if (signal_changed) {
@@ -821,6 +822,7 @@ void MainWindow::replacePaneChart(int index, ChartKind kind)
     if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
         refreshAxisSettingsDialogCharts();
     }
+    refreshOpenTraceStyleTraceList();
     persistSettings();
 }
 
@@ -1423,9 +1425,36 @@ void MainWindow::showTraceStyleDialogForChart(ChartWidget *chart)
     presentTraceStyleDialog(chart);
 }
 
+int MainWindow::paneIndexForChart(const ChartWidget *chart) const
+{
+    if (chart == nullptr) {
+        return -1;
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (panes_[static_cast<std::size_t>(i)].chart == chart) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void MainWindow::refreshOpenTraceStyleTraceList()
+{
+    if (trace_style_dialog_ == nullptr || !trace_style_dialog_->isVisible()
+        || trace_style_pane_index_ < 0) {
+        return;
+    }
+    ChartWidget *chart = panes_[static_cast<std::size_t>(trace_style_pane_index_)].chart;
+    if (chart == nullptr) {
+        return;
+    }
+    trace_style_dialog_->setTraceEntries(chart->traceStyleEntries());
+}
+
 void MainWindow::presentTraceStyleDialog(ChartWidget *chart)
 {
     const auto entries = chart != nullptr ? chart->traceStyleEntries() : globalTraceStyleEntries();
+    trace_style_pane_index_ = paneIndexForChart(chart);
     if (trace_style_dialog_ != nullptr && trace_style_dialog_->isVisible()) {
         trace_style_dialog_->setTraceEntries(entries);
         trace_style_dialog_->raise();

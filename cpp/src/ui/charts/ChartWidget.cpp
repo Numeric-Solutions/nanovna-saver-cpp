@@ -62,6 +62,7 @@ void ChartWidget::setTheme(const ChartTheme &theme)
 void ChartWidget::setTraceStyles(const TraceStyleSet &styles)
 {
     trace_styles_ = styles;
+    refreshHover();
     requestRepaint();
 }
 
@@ -316,7 +317,7 @@ void ChartWidget::populateContextMenu(QMenu *menu)
 
     menu->addSeparator();
     QAction *style = menu->addAction(QStringLiteral("Trace Style…"));
-    style->setToolTip(QStringLiteral("Edit primary and reference trace colors, lines, and markers"));
+    style->setToolTip(QStringLiteral("Edit trace colors, lines, markers, and visibility"));
     connect(style, &QAction::triggered, this, [this]() { emit traceStyleRequested(); });
     QAction *pop = menu->addAction(popped_out_ ? QStringLiteral("Dock Back to Main Window")
                                                : QStringLiteral("Pop Out Chart"));
@@ -448,7 +449,7 @@ void ChartWidget::drawReadoutPill(QCanvasPainter *painter) const
 void ChartWidget::drawMarkersCartesian(QCanvasPainter *painter,
                                        const std::vector<ChartPoint> &series) const
 {
-    if (series.empty()) {
+    if (series.empty() || trace_styles_.primary.hidden) {
         return;
     }
     for (const ChartMarker &marker : markers_.markers()) {
@@ -561,8 +562,9 @@ void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<Pi
     if (shape == PointMarkerShape::None && !sanitized.connected) {
         shape = PointMarkerShape::Point;
     }
-    if (cartesianTraceNeedsFallbackDot(finite_points, sanitized)) {
-        shape = PointMarkerShape::Circle;
+    const bool fallback_dot = cartesianTraceNeedsFallbackDot(finite_points, sanitized);
+    if (fallback_dot) {
+        shape = PointMarkerShape::Point;
     }
     if (shape == PointMarkerShape::None) {
         return;
@@ -570,7 +572,7 @@ void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<Pi
 
     const double size = clampTraceMarkerSize(sanitized.markerSize);
     const double half = size * 0.5;
-    const double cull = half + 1.0;
+    const double cull = std::max(half, fallback_dot ? 2.0 : 0.0) + 1.0;
     const QColor color = sanitized.resolvedMarkerColor();
     painter->setFillStyle(color);
     painter->setStrokeStyle(color);
@@ -597,7 +599,7 @@ void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<Pi
     painter->beginPath();
     switch (shape) {
     case PointMarkerShape::Point: {
-        const double radius = std::max(0.5, half);
+        const double radius = fallback_dot ? std::max(2.0, half) : half;
         for (const PixelPoint &pixel : visible) {
             painter->circle(pixel.x, pixel.y, radius);
         }
@@ -605,10 +607,11 @@ void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<Pi
         break;
     }
     case PointMarkerShape::Circle:
+        painter->setLineWidth(std::max(1.0, sanitized.lineWidth * 0.6));
         for (const PixelPoint &pixel : visible) {
             painter->circle(pixel.x, pixel.y, half);
         }
-        painter->fill();
+        painter->stroke();
         break;
     case PointMarkerShape::Square:
         for (const PixelPoint &pixel : visible) {

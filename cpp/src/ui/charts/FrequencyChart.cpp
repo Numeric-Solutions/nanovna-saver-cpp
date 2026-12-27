@@ -558,16 +558,18 @@ HoverHit FrequencyChart::hitTest(double pixel_x, double pixel_y) const
 QString FrequencyChart::formatOverlayReadout(const HoverHit &hit) const
 {
     QString text = formatFrequencySpace(static_cast<double>(hit.freq_hz));
-    const double primary_y = seriesValueAt(live_series_, hit.index);
-    text += QStringLiteral("  ");
-    text += primaryLegendName();
-    text += QLatin1Char(' ');
-    if (std::isfinite(primary_y)) {
-        text += formatYAxis(primary_y, y_axis_title_);
-    } else {
-        text += QStringLiteral("—");
+    if (!trace_styles_.primary.hidden) {
+        const double primary_y = seriesValueAt(live_series_, hit.index);
+        text += QStringLiteral("  ");
+        text += primaryLegendName();
+        text += QLatin1Char(' ');
+        if (std::isfinite(primary_y)) {
+            text += formatYAxis(primary_y, y_axis_title_);
+        } else {
+            text += QStringLiteral("—");
+        }
     }
-    if (usesSecondaryLeftTrace()) {
+    if (usesSecondaryLeftTrace() && !trace_styles_.overlay.hidden) {
         const double secondary_y = seriesValueAt(secondary_series_, hit.index);
         text += QStringLiteral("  ");
         text += secondaryLegendName();
@@ -578,7 +580,7 @@ QString FrequencyChart::formatOverlayReadout(const HoverHit &hit) const
             text += QStringLiteral("—");
         }
     }
-    if (overlayDataAvailable()) {
+    if (overlayDataAvailable() && !overlayDrawStyle().hidden) {
         const double overlay_y = seriesValueAt(overlay_series_, hit.index);
         text += QStringLiteral("  ");
         text += overlaySignalName(overlay_.signal);

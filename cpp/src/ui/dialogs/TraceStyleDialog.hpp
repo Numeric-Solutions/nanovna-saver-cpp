@@ -46,7 +46,6 @@ public:
     void setThemeMode(ChartThemeMode theme);
     void applyThemeChange(ChartThemeMode theme);
     void setTraceEntries(const std::vector<TraceStyleListEntry> &entries);
-    void setGlobalTraceEntries();
     [[nodiscard]] TraceStyleSet styles() const;
     [[nodiscard]] TraceStyleSet originalStyles() const noexcept { return original_; }
     [[nodiscard]] std::vector<TraceStyleListEntry> traceEntries() const { return entries_; }
@@ -73,7 +72,6 @@ private:
     void connectLiveApply();
     void syncMarkerColorEnabled();
     void refreshTraceList();
-    void selectSlot(TraceStyleSlot slot);
     void onTraceSelectionChanged();
     [[nodiscard]] int indexOfSlot(TraceStyleSlot slot) const;
 

@@ -154,6 +154,8 @@ private:
     void persistTraceStyles();
     void persistPaneOverlays();
     void presentTraceStyleDialog(ChartWidget *chart);
+    void refreshOpenTraceStyleTraceList();
+    [[nodiscard]] int paneIndexForChart(const ChartWidget *chart) const;
     void previewTraceStyles(const TraceStyleSet &styles);
     void commitTraceStyles(const TraceStyleSet &styles);
     void revertUnconfirmedTracePreview();
@@ -178,6 +180,7 @@ private:
     AnalysisDialog *analysis_dialog_ = nullptr;
     AboutDialog *about_dialog_ = nullptr;
     TraceStyleDialog *trace_style_dialog_ = nullptr;
+    int trace_style_pane_index_ = -1;
     AxisSettingsDialog *axis_settings_dialog_ = nullptr;
     QMenu *recent_menu_ = nullptr;
     QAction *hover_readout_action_ = nullptr;

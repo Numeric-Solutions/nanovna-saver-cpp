@@ -61,6 +61,7 @@ private slots:
     void popOutPreservesOverlayAndRightY();
     void traceStyleDialogHasOverlayTrace();
     void smithHoverUsesNearestTraceAndCorrectLabels();
+    void hiddenSmithTraceOmitsS11Readout();
     void emptyPrimaryLeftOverlayDoesNotGrowRange();
     void reImOverlayUsesDistinctColorAndLegendData();
     void hoverSnapsImAndLeftOverlay();
@@ -445,6 +446,44 @@ void TestOverlayUi::smithHoverUsesNearestTraceAndCorrectLabels()
     QCOMPARE(chart.currentHover().freq_hz, s11.freq_hz);
     QVERIFY(text.contains(nanovna::formatMagnitude(std::abs(s11.z()))));
     QVERIFY(text.contains(nanovna::formatMagnitude(std::abs(sampleS21().front().z()))));
+}
+
+void TestOverlayUi::hiddenSmithTraceOmitsS11Readout()
+{
+    nanovna::SmithChart chart;
+    chart.setPortSweeps(sampleS11(), sampleS21(), {}, {});
+    chart.setLiveData(sampleS11());
+    chart.setOverlayS21(true);
+    chart.setTraceStyles(nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark));
+    prepareChart(&chart);
+
+    const nanovna::PlotRect plot = chart.plotRect();
+    nanovna::SmithView view;
+    view.center_x = plot.x + plot.width * 0.5;
+    view.center_y = plot.y + plot.height * 0.5;
+    view.radius_px = 0.46 * std::min(plot.width, plot.height);
+    const nanovna::PixelPoint s21_pixel = nanovna::gammaToPixel(sampleS21().front().z(), view);
+    QTest::mouseMove(&chart, QPoint(static_cast<int>(std::lround(s21_pixel.x)),
+                                   static_cast<int>(std::lround(s21_pixel.y))));
+    QApplication::processEvents();
+    QVERIFY(chart.currentHover().valid);
+    QVERIFY(chart.currentHover().text.contains(QStringLiteral("S11 Γ")));
+    QVERIFY(chart.currentHover().text.contains(QStringLiteral("VSWR")));
+
+    nanovna::TraceStyleSet hidden = chart.traceStyles();
+    hidden.primary.hidden = true;
+    chart.setTraceStyles(hidden);
+    QApplication::processEvents();
+    QVERIFY(!chart.currentHover().valid || !chart.currentHover().text.contains(QStringLiteral("S11")));
+
+    QTest::mouseMove(&chart, QPoint(static_cast<int>(std::lround(s21_pixel.x)),
+                                   static_cast<int>(std::lround(s21_pixel.y))));
+    QApplication::processEvents();
+    QVERIFY(chart.currentHover().valid);
+    QVERIFY(!chart.currentHover().text.contains(QStringLiteral("S11")));
+    QVERIFY(!chart.currentHover().text.contains(QStringLiteral("VSWR")));
+    QVERIFY(!chart.currentHover().text.contains(QStringLiteral(" RL ")));
+    QVERIFY(chart.currentHover().text.contains(QStringLiteral("S21 Γ")));
 }
 
 void TestOverlayUi::emptyPrimaryLeftOverlayDoesNotGrowRange()
