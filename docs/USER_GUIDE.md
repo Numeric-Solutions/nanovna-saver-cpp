@@ -140,13 +140,19 @@ Right-click empty plot space, an axis, or any point farther than about
 The same context menu also has **Reset zoom**, **Toggle units**,
 **Show Hover Readout**, **Show Crosshairs**, **Trace Style…**,
 **Marker Style…**, and **Pop Out Chart** (or **Dock Back to Main Window**
-when the pane is already floating).
+when the pane is already floating). If one trace on that chart is hidden,
+the menu adds **Show &lt;Trace&gt;** next to **Trace Style…**. If two or
+more traces are hidden, it adds **Show Hidden Traces** with each hidden
+trace and **Show All Hidden Traces**. These items restore visibility
+immediately and store the change.
 
 Right-click directly on a visible trace to open the Igor-style trace menu
 for that curve. The title shows the trace name, for example `S11 LogMag`,
 `S11 Real (Left Y)`, `S11 Phase (Right Y)`, `Reference`, or `S21`.
 **Modify &lt;Trace&gt;…** opens **Trace Style…** with that trace selected.
 **Hide &lt;Trace&gt;** hides it immediately and stores the change.
+Right-click empty plot space or an axis to show a hidden trace again
+from the same chart menu.
 **Move to Opposite Axis** appears for a Cartesian overlay and switches
 that overlay between Left Y and Right Y on that chart pane.
 

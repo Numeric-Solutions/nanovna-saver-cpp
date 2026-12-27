@@ -18,9 +18,12 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "session/SessionSettings.hpp"
+#include "ui/charts/FrequencyChart.hpp"
 #include "ui/charts/LogMagChart.hpp"
 #include "ui/charts/PhaseChart.hpp"
+#include "ui/charts/RealImagChart.hpp"
 #include "ui/charts/SmithChart.hpp"
+#include "ui/charts/TDRChart.hpp"
 #include "ui/charts/TraceHit.hpp"
 #include "ui/dialogs/ColorPaletteGrid.hpp"
 #include "ui/dialogs/GnomeColorPicker.hpp"
@@ -44,6 +47,7 @@
 #include <QtTest>
 
 #include <cmath>
+#include <initializer_list>
 
 class TestTraceContextMenu : public QObject
 {
@@ -65,6 +69,9 @@ private slots:
     void clippedAndInvisibleTracesReturnNoHit();
     void rightClickHideUpdatesHover();
     void twoToneBorderFollowsThemeAndCoversEdges();
+    void emptyPlotMenuOmitsShowWhenAllTracesVisible();
+    void singleHiddenTraceShowsDirectUnhideAction();
+    void multipleHiddenTracesShowSubmenuAndUnhideAll();
 };
 
 namespace {
@@ -95,6 +102,39 @@ QMenu *submenuNamed(QMenu *menu, const QString &title)
 {
     QAction *action = actionNamed(menu, title);
     return action == nullptr ? nullptr : action->menu();
+}
+
+bool menuHasShowHiddenEntry(QMenu *menu)
+{
+    if (menu == nullptr) {
+        return false;
+    }
+    if (submenuNamed(menu, QStringLiteral("Show Hidden Traces")) != nullptr) {
+        return true;
+    }
+    for (QAction *action : menu->actions()) {
+        if (action->objectName() == QLatin1String("chartContextShowHiddenTrace")
+            || action->objectName() == QLatin1String("chartContextShowAllHiddenTraces")
+            || action->text().startsWith(QLatin1String("Show Hidden Traces"))) {
+            return true;
+        }
+        if (action->text().startsWith(QLatin1String("Show "))
+            && action->text() != QLatin1String("Show Hover Readout")
+            && action->text() != QLatin1String("Show Crosshairs")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void hideSlots(nanovna::MainWindow *window,
+               std::initializer_list<nanovna::TraceStyleSlot> hidden_slots)
+{
+    nanovna::TraceStyleSet styles = window->currentTraceStyles();
+    for (const nanovna::TraceStyleSlot slot : hidden_slots) {
+        nanovna::traceStyleForSlot(styles, slot).hidden = true;
+    }
+    window->setTraceStyles(styles);
 }
 
 void prepareChart(nanovna::ChartWidget *chart)
@@ -526,6 +566,200 @@ void TestTraceContextMenu::rightClickHideUpdatesHover()
     QApplication::sendEvent(chart, &move);
     QApplication::processEvents();
     QVERIFY(!chart->currentHover().valid);
+}
+
+void TestTraceContextMenu::emptyPlotMenuOmitsShowWhenAllTracesVisible()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    const int panes[] = {0, 1, 3};
+    for (const int pane : panes) {
+        nanovna::ChartWidget *chart = window.chartPane(pane);
+        QVERIFY(chart != nullptr);
+        QMenu menu;
+        chart->fillContextMenu(&menu);
+        QVERIFY(submenuNamed(&menu, QStringLiteral("Plot Type")) != nullptr);
+        QVERIFY(actionNamed(&menu, QStringLiteral("Trace Style…")) != nullptr);
+        QVERIFY(!menuHasShowHiddenEntry(&menu));
+        QVERIFY(actionNamed(&menu, QStringLiteral("Show Hidden Traces")) == nullptr);
+        QVERIFY(submenuNamed(&menu, QStringLiteral("Show Hidden Traces")) == nullptr);
+    }
+}
+
+void TestTraceContextMenu::singleHiddenTraceShowsDirectUnhideAction()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    chart->setLiveData(sampleSweep());
+    QApplication::processEvents();
+
+    nanovna::TraceStyleDialog *dialog = window.traceStyleDialog();
+    QVERIFY(dialog != nullptr);
+    dialog->selectSlot(nanovna::TraceStyleSlot::Primary);
+    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"));
+    QVERIFY(width != nullptr);
+    const double committed_width = window.currentTraceStyles().primary.lineWidth;
+    width->setValue(5.0);
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, 5.0);
+
+    QMenu hide_menu;
+    chart->fillTraceContextMenu(&hide_menu, nanovna::TraceStyleSlot::Primary);
+    QAction *hide = nullptr;
+    for (QAction *action : hide_menu.actions()) {
+        if (action->objectName() == QLatin1String("traceContextHide")) {
+            hide = action;
+            break;
+        }
+    }
+    QVERIFY(hide != nullptr);
+    hide->trigger();
+    QApplication::processEvents();
+    QVERIFY(window.currentTraceStyles().primary.hidden);
+    QVERIFY(chart->traceStyles().primary.hidden);
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, 5.0);
+    QCOMPARE(nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).primary.lineWidth,
+             committed_width);
+
+    QMenu menu;
+    chart->fillContextMenu(&menu);
+    QVERIFY(submenuNamed(&menu, QStringLiteral("Show Hidden Traces")) == nullptr);
+    QAction *show = actionNamed(&menu, QStringLiteral("Show S11 LogMag"));
+    QVERIFY(show != nullptr);
+    QCOMPARE(show->objectName(), QStringLiteral("chartContextShowHiddenTrace"));
+    show->trigger();
+    QApplication::processEvents();
+
+    QVERIFY(!window.currentTraceStyles().primary.hidden);
+    QVERIFY(!chart->traceStyles().primary.hidden);
+    QVERIFY(!nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).primary.hidden);
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, 5.0);
+    QCOMPARE(nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).primary.lineWidth,
+             committed_width);
+
+    auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleCancel"));
+    QVERIFY(cancel != nullptr);
+    cancel->click();
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, committed_width);
+    QVERIFY(!window.currentTraceStyles().primary.hidden);
+    QCOMPARE(nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).primary.lineWidth,
+             committed_width);
+
+    nanovna::ChartWidget *tdr = window.chartPane(3);
+    QVERIFY(qobject_cast<nanovna::TDRChart *>(tdr) != nullptr);
+    hideSlots(&window, {nanovna::TraceStyleSlot::Reference});
+    QMenu tdr_menu;
+    tdr->fillContextMenu(&tdr_menu);
+    QVERIFY(actionNamed(&tdr_menu, QStringLiteral("Show Reference")) != nullptr);
+    QVERIFY(submenuNamed(&tdr_menu, QStringLiteral("Show Hidden Traces")) == nullptr);
+}
+
+void TestTraceContextMenu::multipleHiddenTracesShowSubmenuAndUnhideAll()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    window.setChartPaneKind(1, nanovna::ChartKind::RealImagS11);
+    QApplication::processEvents();
+    nanovna::ChartWidget *reim = window.chartPane(1);
+    QVERIFY(qobject_cast<nanovna::RealImagChart *>(reim) != nullptr);
+    auto *freq = qobject_cast<nanovna::FrequencyChart *>(reim);
+    QVERIFY(freq != nullptr);
+    reim->setPortSweeps(sampleSweep(), sampleSweep(), {}, {});
+    reim->setLiveData(sampleSweep());
+    freq->setOverlaySignal(nanovna::OverlaySignal::S11Phase);
+    freq->setOverlayAxis(nanovna::OverlayAxis::RightY);
+    QApplication::processEvents();
+    QVERIFY(freq->hasRightYAxis());
+
+    hideSlots(&window, {nanovna::TraceStyleSlot::Overlay, nanovna::TraceStyleSlot::Tertiary});
+    QMenu reim_menu;
+    reim->fillContextMenu(&reim_menu);
+    QVERIFY(actionNamed(&reim_menu, QStringLiteral("Show S11 Imag (Left Y)")) == nullptr);
+    QMenu *reim_hidden = submenuNamed(&reim_menu, QStringLiteral("Show Hidden Traces"));
+    QVERIFY(reim_hidden != nullptr);
+    QVERIFY(actionNamed(reim_hidden, QStringLiteral("Show S11 Imag (Left Y)")) != nullptr);
+    QVERIFY(actionNamed(reim_hidden, QStringLiteral("Show S11 Phase (Right Y)")) != nullptr);
+    QAction *reim_all = actionNamed(reim_hidden, QStringLiteral("Show All Hidden Traces"));
+    QVERIFY(reim_all != nullptr);
+    reim_all->trigger();
+    QApplication::processEvents();
+    QVERIFY(!window.currentTraceStyles().overlay.hidden);
+    QVERIFY(!window.currentTraceStyles().tertiary.hidden);
+    QVERIFY(!nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).overlay.hidden);
+    QVERIFY(!nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).tertiary.hidden);
+
+    nanovna::ChartWidget *smith = window.chartPane(0);
+    auto *smith_chart = qobject_cast<nanovna::SmithChart *>(smith);
+    QVERIFY(smith_chart != nullptr);
+    smith->setPortSweeps(sampleSweep(), sampleSweep(), {}, {});
+    smith->setLiveData(sampleSweep());
+    smith_chart->setOverlayS21(true);
+    QApplication::processEvents();
+
+    hideSlots(&window, {nanovna::TraceStyleSlot::Primary, nanovna::TraceStyleSlot::Overlay});
+    QMenu smith_menu;
+    smith->fillContextMenu(&smith_menu);
+    QMenu *smith_hidden = submenuNamed(&smith_menu, QStringLiteral("Show Hidden Traces"));
+    QVERIFY(smith_hidden != nullptr);
+    QVERIFY(actionNamed(smith_hidden, QStringLiteral("Show S11")) != nullptr);
+    QVERIFY(actionNamed(smith_hidden, QStringLiteral("Show S21")) != nullptr);
+    QAction *smith_all = actionNamed(smith_hidden, QStringLiteral("Show All Hidden Traces"));
+    QVERIFY(smith_all != nullptr);
+    smith_all->trigger();
+    QApplication::processEvents();
+    QVERIFY(!window.currentTraceStyles().primary.hidden);
+    QVERIFY(!window.currentTraceStyles().overlay.hidden);
+
+    window.setTraceStyles(nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark));
+    window.setChartPaneKind(1, nanovna::ChartKind::LogMagS11);
+    QApplication::processEvents();
+    nanovna::ChartWidget *logmag = window.chartPane(1);
+    QVERIFY(logmag != nullptr);
+    auto *logmag_freq = qobject_cast<nanovna::FrequencyChart *>(logmag);
+    QVERIFY(logmag_freq != nullptr);
+    logmag_freq->setOverlaySignal(nanovna::OverlaySignal::None);
+    logmag->setLiveData(sampleSweep());
+    QApplication::processEvents();
+    hideSlots(&window, {nanovna::TraceStyleSlot::Primary, nanovna::TraceStyleSlot::Reference});
+    window.popOutChartPane(1);
+    QApplication::processEvents();
+    QVERIFY(window.isChartPanePoppedOut(1));
+    nanovna::ChartWidget *popped = window.chartPane(1);
+    QVERIFY(popped != nullptr);
+    QVERIFY(popped->poppedOut());
+    QMenu pop_menu;
+    popped->fillContextMenu(&pop_menu);
+    QMenu *pop_hidden = submenuNamed(&pop_menu, QStringLiteral("Show Hidden Traces"));
+    QVERIFY(pop_hidden != nullptr);
+    QVERIFY(actionNamed(pop_hidden, QStringLiteral("Show S11 LogMag")) != nullptr);
+    QVERIFY(actionNamed(pop_hidden, QStringLiteral("Show Reference")) != nullptr);
+    QAction *pop_all = actionNamed(pop_hidden, QStringLiteral("Show All Hidden Traces"));
+    QVERIFY(pop_all != nullptr);
+    pop_all->trigger();
+    QApplication::processEvents();
+    QVERIFY(!window.currentTraceStyles().primary.hidden);
+    QVERIFY(!window.currentTraceStyles().reference.hidden);
+    QVERIFY(!popped->traceStyles().primary.hidden);
+    QVERIFY(!popped->traceStyles().reference.hidden);
+    QVERIFY(!nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).primary.hidden);
+    QVERIFY(!nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).reference.hidden);
 }
 
 void TestTraceContextMenu::twoToneBorderFollowsThemeAndCoversEdges()
