@@ -20,6 +20,10 @@
 #pragma once
 
 #include <QDialog>
+#include <QString>
+#include <QUrl>
+
+class QLabel;
 
 namespace nanovna {
 
@@ -29,6 +33,13 @@ class AboutDialog : public QDialog
 
 public:
     explicit AboutDialog(QWidget *parent = nullptr);
+
+    [[nodiscard]] static QUrl repositoryUrl();
+    [[nodiscard]] static QUrl userGuideUrl();
+    [[nodiscard]] QString aboutHtml() const;
+
+private:
+    QLabel *body_ = nullptr;
 };
 
 }  // namespace nanovna

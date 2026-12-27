@@ -1,0 +1,355 @@
+# NanoVNA Saver C++ User Guide
+
+This guide describes the **C++20 / Qt 6.12** desktop application in
+[Numeric-Solutions/nanovna-saver-cpp](https://github.com/Numeric-Solutions/nanovna-saver-cpp).
+Menu names, shortcuts, and dialog labels below match the current UI source.
+
+- Project overview and build: [`../README.md`](../README.md)
+- C++ build details: [`../cpp/README.md`](../cpp/README.md)
+- Upstream Python project: [NanoVNA-Saver/nanovna-saver](https://github.com/NanoVNA-Saver/nanovna-saver)
+
+The Python tree under `src/NanoVNASaver/` is the numerical reference and is
+not the application documented here.
+
+## Getting started
+
+### Connect a VNA
+
+1. Plug in the instrument and click **Rescan** in **Serial port control**.
+2. Choose a discovered port, or choose **ReplayVNA (Demo)** for offline use.
+3. Click **Connect**. The button shows **Connecting…** and ignores a second
+   click until the attempt finishes. When connected it becomes **Disconnect**.
+
+Supported families:
+
+| Family | Protocol |
+| --- | --- |
+| NanoVNA / NanoVNA-H / NanoVNA-H4 | V1 ASCII |
+| NanoVNA-V2 / NanoRFE VNA6000 | V2 binary |
+| LiteVNA 64 / LiteVNA 67 | LiteVNA binary (50 kHz–6.3 GHz) |
+
+**LibreVNA is not supported.** After connect, the panel shows the device
+name, firmware, frequency limits, point count, and IF bandwidth.
+
+**Points** (11–4096, default 101) and **Bandwidth** (Hz) apply while
+connected.
+
+### Open a Touchstone file or ReplayVNA
+
+- **File → Open sweep…** (`Ctrl+O`) loads a `.s1p` or `.s2p` file as the
+  live sweep.
+- **File → Open reference…** loads a Touchstone file as the reference trace.
+- **File → Recent Files** lists up to eight recent Touchstone paths.
+  **Clear Recent** empties the list.
+- **Load Replay Touchstone…** loads a file into ReplayVNA. If ReplayVNA is
+  not already connected, this also connects it.
+
+ReplayVNA is the offline / demo backend. It can replay a Touchstone file or
+run a synthetic sweep without USB hardware.
+
+### Sweeps
+
+**Sweep control** fields:
+
+- **Start** / **Stop** / **Center** / **Span** — SI frequencies such as
+  `3.6 MHz`. Editing Start/Stop updates Center/Span and vice versa.
+- **Segments** — 1–64 stitched segments for more than one device page of
+  points.
+- **Mode** — **Single**, **Continuous**, or **Averaged**.
+- **Averages** — 1–64 sweeps to average.
+- **Truncates** — discard this many values furthest from the average at
+  each frequency.
+
+Buttons and shortcuts:
+
+| Control | Action |
+| --- | --- |
+| **Sweep** | Start a sweep in the selected mode |
+| **Stop** / `Esc` | Stop the current sweep |
+| `F5` or **Sweep → Single Sweep** | Force a single sweep |
+| **Freeze / Pause** / `Space` | Pause acquisition and display updates. `Space` works unless focus is in a line edit, spin box, combo box, or button. The button reads **Resume** while frozen. |
+
+A progress bar tracks the sweep. Sweep settings persist in `QSettings`.
+
+## Calibration
+
+Open **Calibration → Calibration…** or the toolbar **Calibration** button.
+
+Capture or load each standard:
+
+- **Capture Short** / **Open** / **Load** / **Isolation** / **Through** /
+  **Thru reflect** — store the current sweep
+- **Load file** — load a Touchstone file as that standard
+
+1-port SOL uses Short, Open, and Load. 2-port SOLT also uses Isolation,
+Through, and Thru reflect.
+
+**Standard parameters** default to ideal Short / Open / Load. Uncheck
+**Ideal short**, **Ideal open**, or **Ideal load** to use the L/C/R
+coefficients. Delays are in picoseconds:
+
+- Short delay, Open delay, Load delay, Through delay
+
+Then:
+
+- **Apply** — compute and apply calibration (stop the sweep first)
+- **Reset** — clear captured standards and calibration
+- **Save .cal** / **Load .cal** — calibration files; `.cal` is appended when
+  the chosen path has no suffix
+
+The status bar shows **1-port SOL** or **2-port SOLT** after a successful
+apply.
+
+## Charts and layouts
+
+The default window is a **2×2** grid: Smith, S11 LogMag, SWR, and TDR, with
+the Dark theme.
+
+Change layout from **View**:
+
+- **Layout 1×1**, **Layout 1×2**, **Layout 2×1**, **Layout 2×2**
+- **Display settings…** — chart layout, Dark/Light theme, and plot type for
+  Chart 1–4
+- Toolbar **Display** opens the same dialog
+
+Right-click any chart for **Plot Type**:
+
+- Smith
+- S11 LogMag
+- S21 LogMag
+- S11 SWR
+- S11 Phase
+- S21 Phase
+- S11 Group Delay
+- S21 Group Delay
+- TDR
+- S11 Real / Imag
+- S21 Real / Imag
+
+The same context menu also has **Reset zoom**, **Toggle units**,
+**Show Hover Readout**, **Show Crosshairs**, **Trace Style…**, and
+**Pop Out Chart** (or **Dock Back to Main Window** when the pane is already
+floating).
+
+Chart-specific items:
+
+| Chart | Extra context-menu items |
+| --- | --- |
+| Smith | **Grid → Impedance / Admittance / Both**, **Overlay S21** |
+| S11 / S21 LogMag | **Units: dB**, **Units: linear** |
+| S11 / S21 Phase | **Unwrap phase**, **Units: degrees**, **Units: radians** |
+| S11 / S21 Group Delay | **Units: s**, **Units: ns**, **Units: ps** |
+| SWR | **SWR refs 1.5 / 2.0 / 3.0** |
+| TDR | **X: meters**, **X: feet**, **X: nanoseconds**, **Y: impedance Ω**, **Y: reflection Γ** |
+
+Cartesian charts draw a 90° rotated Y-axis unit label, centered in the left
+margin. Frequency charts use **Frequency** on the X-axis.
+
+**S11 Real / Imag** and **S21 Real / Imag** draw Re and Im as two traces on
+the left Y-axis (legend **Re** and **Im**).
+
+### Pop-out charts
+
+**Pop Out Chart** opens that pane in a floating window titled
+`<chart> — NanoVNA Saver`. The grid slot shows that the chart is open in a
+floating window and a **Dock Back** button. Closing the floating window
+docks the chart back. **Dock Back to Main Window** on the chart menu does
+the same.
+
+## Signal overlays and Right Y-axis
+
+Frequency charts (LogMag, SWR, Phase, Group Delay, Real / Imag) add:
+
+**Overlay Signal**
+
+- None
+- S11 LogMag
+- S21 LogMag
+- S11 SWR
+- S11 Phase
+- S21 Phase
+- S11 Group Delay
+- S21 Group Delay
+- S11 Real (Γ)
+- S11 Imag (Γ)
+- S21 Real (Γ)
+- S21 Imag (Γ)
+
+**Overlay Axis**
+
+- **Auto (Match Units)** — left Y-axis when the overlay unit matches the
+  primary trace, otherwise the Right Y-axis
+- **Left Y-Axis**
+- **Right Y-Axis**
+
+The overlay shares the frequency X-axis. When the Right Y-axis is active,
+the legend marks traces with **(L)** or **(R)**. Smith and TDR charts do
+not offer frequency overlays. Smith uses **Overlay S21** instead.
+
+Overlay choices persist per pane in `QSettings`.
+
+## Interactive navigation, hover, and crosshairs
+
+| Gesture | Result |
+| --- | --- |
+| Drag with the left button on the plot | Pan |
+| `Ctrl` + drag on the plot | Box zoom |
+| Mouse wheel | Zoom around the cursor |
+| Double-click the plot | Reset that chart's zoom |
+| **View → Reset All Zooms** / `Ctrl+0` | Reset every chart |
+| Chart **Reset zoom** | Reset that chart |
+
+On Cartesian charts, hover the X-axis, left Y-axis, or Right Y-axis to get
+SAS JMP-style 3-zone cursors:
+
+- **Lower third** (left on X, bottom on Y) — stretch, keeping the opposite
+  end fixed
+- **Middle third** — pan the axis
+- **Upper third** (right on X, top on Y) — stretch, keeping the opposite
+  end fixed
+
+Double-click an axis to open **Axis Settings…** on the matching tab
+(**X-Axis**, **Y-Axis**, or **Right Y-Axis**).
+
+### Hover readout and crosshairs
+
+By default both **Show Hover Readout** and **Show Crosshairs** are on.
+The readout snaps to the nearest trace point within 28 px, draws a
+highlight, and pins values at the top-left of the plot. Crosshairs are
+1 px hairlines. The bar above the chart grid repeats the live readout.
+
+| Key | Action |
+| --- | --- |
+| `H` | Cycle persistent mode: Off → Hover → Hover + Crosshairs |
+| Hold `C` | Momentary hover readout without crosshairs |
+| Hold `X` | Momentary hover readout with crosshairs |
+
+`C` / `X` / `H` are ignored while typing in a text field, while a combo box
+or menu has focus, or while Ctrl / Alt / Meta is held. **View** and the
+chart context menu keep the same two checkable items.
+
+## Markers and keyboard shortcuts
+
+The **Markers** panel starts with **M1** at 10 MHz and **M2** at 20 MHz.
+**Add** inserts a marker at the last marker frequency. **Remove** deletes
+the last marker. Each row has an enable checkbox, a frequency field, and a
+live RF readout. **Min S11**, **Max S21**, and **Min SWR** snap the first
+marker. **Δ = M2 − M1** shows the delta when both markers exist and are
+enabled. Click a marker row to make it the active marker (highlighted).
+
+### Shortcut reference
+
+| Shortcut | Action |
+| --- | --- |
+| `F5` | Single Sweep |
+| `Esc` | Stop |
+| `Ctrl+0` | Reset All Zooms |
+| `Ctrl+O` | Open sweep (Touchstone) |
+| `Ctrl+S` | Save Touchstone |
+| `Ctrl+E` | Export CSV |
+| `Space` | Freeze / Pause, unless focus is in a line edit, spin box, combo box, or button |
+| `H` | Cycle persistent hover mode |
+| Hold `C` | Momentary hover readout |
+| Hold `X` | Momentary hover + crosshairs |
+| `Alt+Left` / `Alt+Right` | Step the active marker by 1% of the sweep span |
+| `Alt+Up` / `Alt+Down` | Step the active marker by 5% of the sweep span |
+| `Alt+Shift+Arrows` | Step every enabled marker by the same 1% / 5% |
+| Chart-focused `Left` / `Right` | Step the active marker by 1% |
+| Chart-focused `Up` / `Down` | Step the active marker by 5% |
+| Chart-focused `Shift+Arrows` | Step every enabled marker |
+
+Plain `Left` / `Right` still move the cursor in a marker frequency field.
+Chart-focused arrows apply only while a chart has keyboard focus.
+
+## Styling and configuration
+
+### Trace Style…
+
+Open **View → Trace Style…** or **Trace Style…** on a chart. Tabs:
+
+- **Primary Trace**
+- **Reference Trace**
+- **Overlay / Secondary Trace**
+
+Each tab edits line color, line width, line style (**Solid**, **Dashed**,
+**Dotted**, **None**), **Connect points**, marker shape (**None**,
+**Circle**, **Square**, **Triangle**, **Cross**, **Diamond**), marker size,
+marker color, and **Match line color**.
+
+Clicking a color swatch opens the **GNOME HIG colors** picker: an Adwaita
+9×5 palette (45 swatches) plus **Custom…**. Defaults use the Numeric
+Solutions muted palette and follow the Dark / Light theme.
+
+**Apply**, **Ok**, **Cancel**, and **Reset to Defaults** behave as labeled.
+Confirmed styles persist in `QSettings`.
+
+### Axis Settings…
+
+Open **View → Axis Settings…**, **Axis Settings…** on a Cartesian chart, or
+double-click an axis.
+
+- **Chart** combo selects which Cartesian pane to edit
+- **X-Axis** / **Y-Axis** / **Right Y-Axis** — **Auto Range**, Minimum,
+  Maximum. X also has **Show Vertical Gridlines** and **Show X Minor Ticks**.
+  Y also has **Show Horizontal Gridlines** and **Show Y Minor Ticks**.
+  The Right Y-Axis tab is enabled only when that axis is active
+- **Style / Ticks** — **Minor ticks per major** (1–9, default 4) and
+  **Axis font size** (7–18 pt, default 10 pt)
+
+Minimum / Maximum accept decimals and SI prefixes. **Apply**, **Ok**,
+**Cancel**, and **Reset to Defaults** work as labeled. Axis *style*
+(gridlines, ticks, font) persists; per-chart ranges are live view state.
+
+### Themes, display, and persistence
+
+- **View → Dark theme** / **Light theme**
+- **Display settings…** for layout, theme, and per-pane plot type
+- `QSettings` stores window geometry, layout, theme, hover flags, trace
+  styles, axis style, pane overlays, sweep settings, and recent files
+
+## Analysis tools and data export
+
+**Analysis → Sweep analysis…** (toolbar **Analysis**) runs:
+
+- Peak Search
+- Band Pass
+- Band Stop
+- Low Pass
+- High Pass
+- VSWR
+- Resonance
+- Cable Loss
+
+**Run analysis** writes a text report. Filter analyses use the first
+marker frequency when a marker is present.
+
+### Files and export
+
+Save dialogs append the matching suffix when it is missing: `.s1p`, `.s2p`,
+`.cal`, `.csv`, `.itx`, `.h5xp`, `.png`. If appending the suffix would
+overwrite an existing file, the application asks first.
+
+| Menu | Format |
+| --- | --- |
+| **File → Save Touchstone…** (`Ctrl+S`) | `.s1p` if the live sweep has no S21, otherwise `.s2p` |
+| **File → Save .s1p…** / **Save .s2p…** | Touchstone 1-port or 2-port |
+| **File → Export → CSV (.csv)…** (`Ctrl+E`) | CSV |
+| **File → Export → Igor Pro Text (.itx)…** | Igor Pro text waves |
+| **File → Export → Igor Pro HDF5 (.h5xp)…** | Igor Pro 9+ packed HDF5; disabled when HDF5 was not compiled in |
+| **File → Export → Chart Grid PNG (.png)…** | PNG of the current chart grid |
+| **File → Save screenshot…** | Same chart-grid PNG export |
+
+CSV columns for a 1-port sweep:
+
+`Frequency_Hz,S11_Re,S11_Im,S11_dB,S11_Phase_deg,S11_VSWR,S11_R_Ohm,S11_X_Ohm`
+
+S21 columns are added when 2-port data is present.
+
+**File → Set current sweep as reference** and **Clear reference** control
+the reference traces drawn with the Reference Trace style.
+
+## Help
+
+- **Help → User Guide** opens this document on GitHub.
+- **Help → About** shows the application name, version, license, upstream
+  attribution, and links to the repository and this guide.

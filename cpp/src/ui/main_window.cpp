@@ -58,6 +58,7 @@
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -78,6 +79,7 @@
 #include <QSplitter>
 #include <QStatusBar>
 #include <QToolBar>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace nanovna {
@@ -580,7 +582,12 @@ void MainWindow::buildMenus()
     stop->setShortcut(QKeySequence(Qt::Key_Escape));
 
     auto *help_menu = menuBar()->addMenu(QStringLiteral("&Help"));
-    help_menu->addAction(QStringLiteral("About"), this, &MainWindow::showAbout);
+    auto *user_guide = help_menu->addAction(QStringLiteral("User Guide"), this, &MainWindow::openUserGuide);
+    user_guide->setObjectName(QStringLiteral("helpUserGuide"));
+    user_guide->setToolTip(QStringLiteral("Open the NanoVNA Saver C++ User Guide"));
+    auto *about = help_menu->addAction(QStringLiteral("About"), this, &MainWindow::showAbout);
+    about->setObjectName(QStringLiteral("helpAbout"));
+    about->setToolTip(QStringLiteral("Show application version, license, and project links"));
 
     auto *toolbar = addToolBar(QStringLiteral("Main"));
     toolbar->setObjectName(QStringLiteral("mainToolbar"));
@@ -1191,6 +1198,15 @@ void MainWindow::showAbout()
     }
     about_dialog_->show();
     about_dialog_->raise();
+}
+
+void MainWindow::openUserGuide()
+{
+    const QUrl url = AboutDialog::userGuideUrl();
+    if (!QDesktopServices::openUrl(url)) {
+        QMessageBox::information(this, QStringLiteral("User Guide"),
+                                 QStringLiteral("Open the User Guide at:\n%1").arg(url.toString()));
+    }
 }
 
 bool MainWindow::isChartPanePoppedOut(int index) const
