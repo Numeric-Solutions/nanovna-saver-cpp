@@ -122,7 +122,8 @@ Change layout from **View**:
   Chart 1–4
 - Toolbar **Display** opens the same dialog
 
-Right-click any chart for **Plot Type**:
+Right-click empty plot space, an axis, or any point farther than about
+9 px from a visible trace for **Plot Type**:
 
 - Smith
 - S11 LogMag
@@ -140,6 +141,35 @@ The same context menu also has **Reset zoom**, **Toggle units**,
 **Show Hover Readout**, **Show Crosshairs**, **Trace Style…**,
 **Marker Style…**, and **Pop Out Chart** (or **Dock Back to Main Window**
 when the pane is already floating).
+
+Right-click directly on a visible trace to open the Igor-style trace menu
+for that curve. The title shows the trace name, for example `S11 LogMag`,
+`S11 Real (Left Y)`, `S11 Phase (Right Y)`, `Reference`, or `S21`.
+**Modify &lt;Trace&gt;…** opens **Trace Style…** with that trace selected.
+**Hide &lt;Trace&gt;** hides it immediately and stores the change.
+**Move to Opposite Axis** appears for a Cartesian overlay and switches
+that overlay between Left Y and Right Y.
+
+The trace menu also has:
+
+- **Mode** — **Lines between points**, **Dots**, **Markers**, or
+  **Lines and markers**
+- **Line Style** — **Solid**, **Dashed**, **Dotted** (available when the
+  mode draws lines)
+- **Line Size** — `0.5`–`6.0 px` (available when the mode draws lines)
+- **Markers** — **Open Circle**, **Filled Circle**, **Square**,
+  **Triangle**, **Cross**, **Diamond** (available for **Markers** and
+  **Lines and markers**)
+- **Marker Size** — `0.5`–`12.0 px` (available for **Dots**, **Markers**,
+  and **Lines and markers**)
+- **Color** — nested 9×5 flyouts for **Classic Material**, **GNOME HIG**,
+  **Scientific (Colorblind-Safe)**, and **Lab / Oscilloscope**, plus
+  **Other…** for the full color picker
+
+A swatch click, hide, axis move, or other quick change applies on every
+chart, including pop-outs, and is stored in `QSettings`. If **Trace
+Style…** is already open, its editors stay in sync and **Cancel** still
+reverts only the unconfirmed dialog edits.
 
 Chart-specific items:
 
@@ -322,15 +352,18 @@ and `Reference` on an S11 Real / Imag plot with a Right-Y overlay.
 
 Each selected trace edits color, **Hide trace**, **Connected**, line width
 (`0.5`–`6.0 px`), line style (**Solid**, **Dashed**, **Dotted**, **None**),
-point marker (**None**, **Point**, **Circle**, **Square**, **Triangle**,
-**Cross**, **Diamond**), marker size (`0.5`–`12.0 px`), marker color, and
-**Match line color**.
+point marker (**None**, **Point**, **Open Circle**, **Filled Circle**,
+**Square**, **Triangle**, **Cross**, **Diamond**), marker size
+(`0.5`–`12.0 px`), marker color, and **Match line color**. Saved
+**Circle** values still load as **Open Circle**.
 
 Clicking a color swatch opens the color picker: a **Palette** dropdown
 (**Classic Material**, **GNOME HIG**, **Scientific (Colorblind-Safe)**,
-**Lab / Oscilloscope**), a 9×5 grid of 45 swatches, and **Custom…**. The
-last palette you choose is remembered. Defaults use the Numeric Solutions
-muted palette and follow the Dark / Light theme.
+**Lab / Oscilloscope**), a 9×5 grid of 45 swatches, a **Current** swatch
+with hex readout, and **Custom…**. The selected swatch uses a two-tone
+border so it stays visible on both Dark and Light dialog backgrounds.
+The last palette you choose is remembered. Defaults use the Numeric
+Solutions muted palette and follow the Dark / Light theme.
 
 **Apply**, **Ok**, **Cancel**, and **Reset to Defaults** behave as labeled.
 Confirmed styles persist in `QSettings`. Hidden traces are omitted from

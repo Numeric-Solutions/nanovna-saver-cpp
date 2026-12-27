@@ -24,6 +24,8 @@
 #include "ui/charts/MarkerStep.hpp"
 #include "ui/charts/MarkerStyle.hpp"
 #include "ui/charts/TraceDash.hpp"
+#include "ui/dialogs/ColorPaletteGrid.hpp"
+#include "ui/dialogs/GnomeColorPicker.hpp"
 
 #include <QAction>
 #include <QActionGroup>
@@ -39,9 +41,11 @@
 #include <QResizeEvent>
 #include <QStringList>
 #include <QWheelEvent>
+#include <QWidgetAction>
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace nanovna {
 
@@ -852,6 +856,12 @@ void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<Pi
         }
         painter->stroke();
         break;
+    case PointMarkerShape::FilledCircle:
+        for (const PixelPoint &pixel : visible) {
+            painter->circle(pixel.x, pixel.y, half);
+        }
+        painter->fill();
+        break;
     case PointMarkerShape::Square:
         for (const PixelPoint &pixel : visible) {
             painter->rect(pixel.x - half, pixel.y - half, size, size);
@@ -1153,11 +1163,295 @@ void ChartWidget::resizeEvent(QResizeEvent *event)
     refreshHover();
 }
 
+void ChartWidget::seriesToHitPixels(const std::vector<ChartPoint> &series, bool right_y,
+                                    std::vector<PixelPoint> *pixels, std::vector<char> *valid) const
+{
+    if (pixels == nullptr || valid == nullptr) {
+        return;
+    }
+    pixels->clear();
+    valid->clear();
+    pixels->reserve(series.size());
+    valid->reserve(series.size());
+    for (const ChartPoint &point : series) {
+        const bool ok = std::isfinite(point.x) && std::isfinite(point.y);
+        valid->push_back(ok ? 1 : 0);
+        pixels->push_back(ok ? (right_y ? viewport_.dataToPixelRightY(point.x, point.y)
+                                       : viewport_.dataToPixel(point.x, point.y))
+                             : PixelPoint{});
+    }
+}
+
+std::vector<TraceHitPolyline> ChartWidget::traceHitPolylines() const
+{
+    std::vector<TraceHitPolyline> traces;
+    const auto append = [&](TraceStyleSlot slot, const std::vector<ChartPoint> &series, bool right_y) {
+        const TraceStyle &style = traceStyleForSlot(trace_styles_, slot);
+        if (style.hidden || series.empty()) {
+            return;
+        }
+        TraceHitPolyline poly;
+        poly.slot = slot;
+        poly.visible = true;
+        poly.connected = style.connected && style.lineStyle != LineStyle::None;
+        seriesToHitPixels(series, right_y, &poly.pixels, &poly.valid);
+        traces.push_back(std::move(poly));
+    };
+    append(TraceStyleSlot::Reference, reference_series_, false);
+    append(TraceStyleSlot::Primary, live_series_, false);
+    return traces;
+}
+
+TraceContextHit ChartWidget::hitTestVisibleTrace(double pixel_x, double pixel_y) const
+{
+    return hitTestVisibleTraces(traceHitPolylines(), pixel_x, pixel_y, kTraceContextHitRadiusPx);
+}
+
+bool ChartWidget::canMoveTraceToOppositeAxis(TraceStyleSlot slot) const
+{
+    static_cast<void>(slot);
+    return false;
+}
+
+void ChartWidget::moveTraceToOppositeAxis(TraceStyleSlot slot)
+{
+    static_cast<void>(slot);
+}
+
+QString ChartWidget::traceContextTitle(TraceStyleSlot slot) const
+{
+    for (const TraceStyleListEntry &entry : traceStyleEntries()) {
+        if (entry.slot == slot) {
+            return entry.name;
+        }
+    }
+    switch (slot) {
+    case TraceStyleSlot::Overlay:
+        return QStringLiteral("Secondary / Overlay Trace");
+    case TraceStyleSlot::Tertiary:
+        return QStringLiteral("3rd Trace");
+    case TraceStyleSlot::Reference:
+        return QStringLiteral("Reference");
+    case TraceStyleSlot::Primary:
+        break;
+    }
+    return chartKindPlotTypeName(chart_kind_);
+}
+
+void ChartWidget::applyTraceSlotStyle(TraceStyleSlot slot, const TraceStyle &style)
+{
+    TraceStyle next = sanitizeTraceStyle(style, traceStyleForSlot(trace_styles_, slot));
+    if (next.markerUsesLineColor) {
+        next.markerColor = next.lineColor;
+    }
+    setTraceStyleForSlot(trace_styles_, slot, next);
+    refreshHover();
+    requestRepaint();
+    emit traceStyleSlotEdited(static_cast<int>(slot), trace_styles_);
+}
+
+void ChartWidget::closeContextMenus(QMenu *menu) const
+{
+    QMenu *current = menu;
+    while (current != nullptr) {
+        current->close();
+        current = qobject_cast<QMenu *>(current->parentWidget());
+    }
+}
+
+void ChartWidget::fillTraceContextMenu(QMenu *menu, TraceStyleSlot slot)
+{
+    if (menu == nullptr) {
+        return;
+    }
+    menu->setObjectName(QStringLiteral("traceContextMenu"));
+    const QString title = traceContextTitle(slot);
+    QAction *header = menu->addAction(title);
+    header->setObjectName(QStringLiteral("traceContextTitle"));
+    header->setEnabled(false);
+    QFont header_font = header->font();
+    header_font.setBold(true);
+    header->setFont(header_font);
+
+    QAction *modify = menu->addAction(QStringLiteral("Modify %1…").arg(title));
+    modify->setObjectName(QStringLiteral("traceContextModify"));
+    connect(modify, &QAction::triggered, this, [this, slot]() {
+        emit traceModifyRequested(static_cast<int>(slot));
+    });
+
+    QAction *hide = menu->addAction(QStringLiteral("Hide %1").arg(title));
+    hide->setObjectName(QStringLiteral("traceContextHide"));
+    connect(hide, &QAction::triggered, this, [this, slot]() {
+        TraceStyle style = traceStyleForSlot(trace_styles_, slot);
+        style.hidden = true;
+        applyTraceSlotStyle(slot, style);
+    });
+
+    if (canMoveTraceToOppositeAxis(slot)) {
+        QAction *move_axis = menu->addAction(QStringLiteral("Move to Opposite Axis"));
+        move_axis->setObjectName(QStringLiteral("traceContextMoveAxis"));
+        connect(move_axis, &QAction::triggered, this, [this, slot]() { moveTraceToOppositeAxis(slot); });
+    }
+
+    menu->addSeparator();
+
+    const TraceStyle current = traceStyleForSlot(trace_styles_, slot);
+    const TraceDrawMode mode = traceDrawMode(current);
+
+    QMenu *mode_menu = menu->addMenu(QStringLiteral("Mode"));
+    mode_menu->setObjectName(QStringLiteral("traceContextMode"));
+    auto *mode_group = new QActionGroup(mode_menu);
+    mode_group->setExclusive(true);
+    const TraceDrawMode modes[] = {TraceDrawMode::LinesBetweenPoints, TraceDrawMode::Dots,
+                                   TraceDrawMode::Markers, TraceDrawMode::LinesAndMarkers};
+    for (const TraceDrawMode choice : modes) {
+        QAction *action = mode_menu->addAction(traceDrawModeName(choice));
+        action->setCheckable(true);
+        action->setChecked(choice == mode);
+        mode_group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, slot, choice]() {
+            applyTraceSlotStyle(slot, applyTraceDrawMode(traceStyleForSlot(trace_styles_, slot), choice));
+        });
+    }
+
+    const bool lines_enabled =
+        mode == TraceDrawMode::LinesBetweenPoints || mode == TraceDrawMode::LinesAndMarkers;
+    QMenu *line_style_menu = menu->addMenu(QStringLiteral("Line Style"));
+    line_style_menu->setObjectName(QStringLiteral("traceContextLineStyle"));
+    line_style_menu->setEnabled(lines_enabled);
+    auto *line_style_group = new QActionGroup(line_style_menu);
+    line_style_group->setExclusive(true);
+    const LineStyle line_styles[] = {LineStyle::Solid, LineStyle::Dashed, LineStyle::Dotted};
+    for (const LineStyle line_style : line_styles) {
+        QAction *action = line_style_menu->addAction(lineStyleName(line_style));
+        action->setCheckable(true);
+        action->setChecked(current.lineStyle == line_style);
+        action->setEnabled(lines_enabled);
+        line_style_group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, slot, line_style]() {
+            TraceStyle style = traceStyleForSlot(trace_styles_, slot);
+            style.lineStyle = line_style;
+            applyTraceSlotStyle(slot, style);
+        });
+    }
+
+    QMenu *line_size_menu = menu->addMenu(QStringLiteral("Line Size"));
+    line_size_menu->setObjectName(QStringLiteral("traceContextLineSize"));
+    line_size_menu->setEnabled(lines_enabled);
+    auto *line_size_group = new QActionGroup(line_size_menu);
+    line_size_group->setExclusive(true);
+    const double line_sizes[] = {0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0};
+    for (const double width : line_sizes) {
+        QAction *action = line_size_menu->addAction(QStringLiteral("%1 px").arg(width, 0, 'f', 1));
+        action->setCheckable(true);
+        action->setChecked(std::abs(current.lineWidth - width) < 0.05);
+        action->setEnabled(lines_enabled);
+        line_size_group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, slot, width]() {
+            TraceStyle style = traceStyleForSlot(trace_styles_, slot);
+            style.lineWidth = width;
+            applyTraceSlotStyle(slot, style);
+        });
+    }
+
+    const bool markers_enabled =
+        mode == TraceDrawMode::Markers || mode == TraceDrawMode::LinesAndMarkers;
+    QMenu *markers_menu = menu->addMenu(QStringLiteral("Markers"));
+    markers_menu->setObjectName(QStringLiteral("traceContextMarkers"));
+    markers_menu->setEnabled(markers_enabled);
+    auto *marker_group = new QActionGroup(markers_menu);
+    marker_group->setExclusive(true);
+    const PointMarkerShape marker_shapes[] = {
+        PointMarkerShape::Circle,   PointMarkerShape::FilledCircle, PointMarkerShape::Square,
+        PointMarkerShape::Triangle, PointMarkerShape::Cross,        PointMarkerShape::Diamond,
+    };
+    for (const PointMarkerShape shape : marker_shapes) {
+        QAction *action = markers_menu->addAction(pointMarkerShapeUiName(shape));
+        action->setCheckable(true);
+        action->setChecked(current.markerShape == shape);
+        action->setEnabled(markers_enabled);
+        marker_group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, slot, shape]() {
+            TraceStyle style = traceStyleForSlot(trace_styles_, slot);
+            style.markerShape = shape;
+            applyTraceSlotStyle(slot, style);
+        });
+    }
+
+    const bool marker_size_enabled = mode != TraceDrawMode::LinesBetweenPoints;
+    QMenu *marker_size_menu = menu->addMenu(QStringLiteral("Marker Size"));
+    marker_size_menu->setObjectName(QStringLiteral("traceContextMarkerSize"));
+    marker_size_menu->setEnabled(marker_size_enabled);
+    auto *marker_size_group = new QActionGroup(marker_size_menu);
+    marker_size_group->setExclusive(true);
+    const double marker_sizes[] = {0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 9.0, 12.0};
+    for (const double size : marker_sizes) {
+        QAction *action = marker_size_menu->addAction(QStringLiteral("%1 px").arg(size, 0, 'f', 1));
+        action->setCheckable(true);
+        action->setChecked(std::abs(current.markerSize - size) < 0.05);
+        action->setEnabled(marker_size_enabled);
+        marker_size_group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, slot, size]() {
+            TraceStyle style = traceStyleForSlot(trace_styles_, slot);
+            style.markerSize = size;
+            applyTraceSlotStyle(slot, style);
+        });
+    }
+
+    QMenu *color_menu = menu->addMenu(QStringLiteral("Color"));
+    color_menu->setObjectName(QStringLiteral("traceContextColor"));
+    for (const ColorPaletteId palette_id : colorPaletteIds()) {
+        QMenu *palette_menu = color_menu->addMenu(colorPaletteName(palette_id));
+        palette_menu->setObjectName(QStringLiteral("traceContextPalette_%1").arg(colorPaletteKey(palette_id)));
+        auto *grid = new ColorPaletteGridWidget(palette_menu);
+        grid->setColorPaletteId(palette_id);
+        grid->setSelectedColor(current.lineColor);
+        auto *widget_action = new QWidgetAction(palette_menu);
+        widget_action->setDefaultWidget(grid);
+        palette_menu->addAction(widget_action);
+        connect(grid, &ColorPaletteGridWidget::colorClicked, this,
+                [this, slot, menu](const QColor &color) {
+                    TraceStyle style = traceStyleForSlot(trace_styles_, slot);
+                    style.lineColor = color;
+                    if (style.markerUsesLineColor) {
+                        style.markerColor = color;
+                    }
+                    applyTraceSlotStyle(slot, style);
+                    closeContextMenus(menu);
+                });
+    }
+    color_menu->addSeparator();
+    QAction *other = color_menu->addAction(QStringLiteral("Other…"));
+    other->setObjectName(QStringLiteral("traceContextColorOther"));
+    connect(other, &QAction::triggered, this, [this, slot]() {
+        const TraceStyle style = traceStyleForSlot(trace_styles_, slot);
+        GnomeColorPickerDialog dialog(style.lineColor, window() != nullptr ? window() : this);
+        if (dialog.exec() == QDialog::Accepted) {
+            TraceStyle next = style;
+            next.lineColor = dialog.selectedColor();
+            if (next.markerUsesLineColor) {
+                next.markerColor = next.lineColor;
+            }
+            applyTraceSlotStyle(slot, next);
+        }
+    });
+}
+
 void ChartWidget::contextMenuEvent(QContextMenuEvent *event)
 {
+    updateLayout();
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    populateContextMenu(menu);
+    const QPoint pos = event->pos();
+    const TraceContextHit hit =
+        plotContains(static_cast<double>(pos.x()), static_cast<double>(pos.y()))
+            ? hitTestVisibleTrace(static_cast<double>(pos.x()), static_cast<double>(pos.y()))
+            : TraceContextHit{};
+    if (hit.valid) {
+        fillTraceContextMenu(menu, hit.slot);
+    } else {
+        populateContextMenu(menu);
+    }
     connect(menu, &QMenu::aboutToHide, this, &ChartWidget::refreshHoverFromCursor);
     menu->popup(event->globalPos());
     event->accept();

@@ -166,6 +166,8 @@ add_library(nanovna_chart_math STATIC
     src/ui/charts/ChartData.hpp
     src/ui/charts/OverlaySignal.cpp
     src/ui/charts/OverlaySignal.hpp
+    src/ui/charts/TraceHit.cpp
+    src/ui/charts/TraceHit.hpp
 )
 add_library(nanovna::chart_math ALIAS nanovna_chart_math)
 target_include_directories(nanovna_chart_math
@@ -231,6 +233,8 @@ add_library(nanovna_ui STATIC
     src/ui/dialogs/DisplaySettingsDialog.hpp
     src/ui/dialogs/AboutDialog.cpp
     src/ui/dialogs/AboutDialog.hpp
+    src/ui/dialogs/ColorPaletteGrid.cpp
+    src/ui/dialogs/ColorPaletteGrid.hpp
     src/ui/dialogs/GnomeColorPicker.cpp
     src/ui/dialogs/GnomeColorPicker.hpp
     src/ui/dialogs/TraceStyleDialog.cpp

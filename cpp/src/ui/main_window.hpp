@@ -87,6 +87,7 @@ public:
     TraceStyleDialog *traceStyleDialog();
     void showTraceStyleDialog();
     void showTraceStyleDialogForChart(ChartWidget *chart);
+    void showTraceStyleDialogForChartSlot(ChartWidget *chart, TraceStyleSlot slot);
     MarkerStyleDialog *markerStyleDialog();
     void showMarkerStyleDialog();
     [[nodiscard]] AxisStyleSettings currentAxisStyle() const { return axis_style_; }
@@ -159,6 +160,7 @@ private:
     void persistTraceStyles();
     void persistPaneOverlays();
     void presentTraceStyleDialog(ChartWidget *chart);
+    void handleTraceStyleSlotEdited(int slot, const TraceStyleSet &styles);
     void refreshOpenTraceStyleTraceList();
     [[nodiscard]] int paneIndexForChart(const ChartWidget *chart) const;
     void previewTraceStyles(const TraceStyleSet &styles);

@@ -20,16 +20,14 @@
 #pragma once
 
 #include "ui/charts/TraceStyle.hpp"
+#include "ui/dialogs/ColorPaletteGrid.hpp"
 
 #include <QColor>
 #include <QDialog>
 #include <QPushButton>
-#include <array>
 
 class QComboBox;
-class QGridLayout;
 class QLabel;
-class QToolButton;
 
 namespace nanovna {
 
@@ -42,21 +40,23 @@ public:
 
     [[nodiscard]] QColor selectedColor() const noexcept { return selected_; }
     void setSelectedColor(const QColor &color);
-    [[nodiscard]] ColorPaletteId palette() const noexcept { return palette_; }
-    void setPalette(ColorPaletteId palette);
+    [[nodiscard]] ColorPaletteId colorPaletteId() const noexcept { return palette_; }
+    void setColorPaletteId(ColorPaletteId palette);
+    [[nodiscard]] ColorPaletteGridWidget *paletteGrid() const noexcept { return grid_; }
 
 private:
     void chooseColor(const QColor &color);
     void openCustomDialog();
     void applyPalette(ColorPaletteId palette, bool persist);
-    void refreshPaletteGrid();
-    void refreshSelection();
+    void refreshCurrentPreview();
 
     QColor selected_;
     ColorPaletteId palette_ = kDefaultColorPalette;
     QComboBox *palette_combo_ = nullptr;
     QLabel *palette_caption_ = nullptr;
-    std::array<QToolButton *, kColorPaletteSwatchCount> swatches_{};
+    ColorPaletteGridWidget *grid_ = nullptr;
+    QLabel *current_swatch_ = nullptr;
+    QLabel *current_hex_ = nullptr;
 };
 
 class ColorSwatchButton : public QPushButton

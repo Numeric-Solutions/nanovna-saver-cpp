@@ -46,6 +46,7 @@ private slots:
     void perColorThemeRetarget();
     void enumNameRoundTrip();
     void pointShapeHiddenAndTertiaryDefaults();
+    void filledCircleSerializationAndDrawModes();
 };
 
 void TestTraceStyle::defaultsMatchDaqPalette()
@@ -361,6 +362,21 @@ void TestTraceStyle::enumNameRoundTrip()
              nanovna::PointMarkerShape::Point);
     QVERIFY(ok);
     QCOMPARE(nanovna::pointMarkerShapeName(nanovna::PointMarkerShape::Point), QStringLiteral("Point"));
+    QCOMPARE(nanovna::pointMarkerShapeName(nanovna::PointMarkerShape::Circle), QStringLiteral("Circle"));
+    QCOMPARE(nanovna::pointMarkerShapeUiName(nanovna::PointMarkerShape::Circle),
+             QStringLiteral("Open Circle"));
+    QCOMPARE(nanovna::pointMarkerShapeFromName(QStringLiteral("Circle"), &ok),
+             nanovna::PointMarkerShape::Circle);
+    QVERIFY(ok);
+    QCOMPARE(nanovna::pointMarkerShapeFromName(QStringLiteral("Open Circle"), &ok),
+             nanovna::PointMarkerShape::Circle);
+    QVERIFY(ok);
+    QCOMPARE(nanovna::pointMarkerShapeFromName(QStringLiteral("FilledCircle"), &ok),
+             nanovna::PointMarkerShape::FilledCircle);
+    QVERIFY(ok);
+    QCOMPARE(nanovna::pointMarkerShapeFromName(QStringLiteral("Filled Circle"), &ok),
+             nanovna::PointMarkerShape::FilledCircle);
+    QVERIFY(ok);
     QCOMPARE(nanovna::colorFromHex(QStringLiteral("not-a-color"), QColor(0x11, 0x22, 0x33)),
              QColor(0x11, 0x22, 0x33));
     QCOMPARE(nanovna::colorToHex(QColor(0x99, 0xc1, 0xf1)), QStringLiteral("#99c1f1"));
@@ -395,9 +411,47 @@ void TestTraceStyle::pointShapeHiddenAndTertiaryDefaults()
     QCOMPARE(styles.tertiary.lineWidth, 3.5);
     QCOMPARE(styles.tertiary.markerShape, nanovna::PointMarkerShape::Point);
 
+    nanovna::TraceStyle filled = nanovna::defaultPrimaryTraceStyle(nanovna::ChartThemeMode::Dark);
+    filled.markerShape = nanovna::PointMarkerShape::FilledCircle;
+    const nanovna::TraceStyle filled_clean =
+        nanovna::sanitizeTraceStyle(filled, nanovna::defaultPrimaryTraceStyle(nanovna::ChartThemeMode::Dark));
+    QCOMPARE(filled_clean.markerShape, nanovna::PointMarkerShape::FilledCircle);
+
+    nanovna::TraceStyle invalid = filled;
+    invalid.markerShape = static_cast<nanovna::PointMarkerShape>(99);
+    const nanovna::TraceStyle invalid_clean =
+        nanovna::sanitizeTraceStyle(invalid, nanovna::defaultPrimaryTraceStyle(nanovna::ChartThemeMode::Dark));
+    QCOMPARE(invalid_clean.markerShape, nanovna::PointMarkerShape::None);
+
     const auto entries = nanovna::globalTraceStyleEntries();
     QCOMPARE(static_cast<int>(entries.size()), 4);
     QCOMPARE(entries[2].slot, nanovna::TraceStyleSlot::Tertiary);
+}
+
+void TestTraceStyle::filledCircleSerializationAndDrawModes()
+{
+    nanovna::TraceStyle style = nanovna::defaultPrimaryTraceStyle(nanovna::ChartThemeMode::Dark);
+    QCOMPARE(nanovna::traceDrawMode(style), nanovna::TraceDrawMode::LinesBetweenPoints);
+
+    style = nanovna::applyTraceDrawMode(style, nanovna::TraceDrawMode::Dots);
+    QVERIFY(!style.connected);
+    QCOMPARE(style.markerShape, nanovna::PointMarkerShape::Point);
+    QCOMPARE(nanovna::traceDrawMode(style), nanovna::TraceDrawMode::Dots);
+
+    style.markerShape = nanovna::PointMarkerShape::FilledCircle;
+    style = nanovna::applyTraceDrawMode(style, nanovna::TraceDrawMode::Markers);
+    QVERIFY(!style.connected);
+    QCOMPARE(style.markerShape, nanovna::PointMarkerShape::FilledCircle);
+
+    style = nanovna::applyTraceDrawMode(style, nanovna::TraceDrawMode::LinesAndMarkers);
+    QVERIFY(style.connected);
+    QCOMPARE(style.markerShape, nanovna::PointMarkerShape::FilledCircle);
+
+    style.lineStyle = nanovna::LineStyle::None;
+    style = nanovna::applyTraceDrawMode(style, nanovna::TraceDrawMode::LinesBetweenPoints);
+    QVERIFY(style.connected);
+    QCOMPARE(style.markerShape, nanovna::PointMarkerShape::None);
+    QCOMPARE(style.lineStyle, nanovna::LineStyle::Solid);
 }
 
 QTEST_MAIN(TestTraceStyle)

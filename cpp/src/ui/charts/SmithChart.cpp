@@ -22,6 +22,7 @@
 #include "ui/charts/MarkerHit.hpp"
 #include "ui/charts/MarkerModel.hpp"
 #include "ui/charts/OverlaySignal.hpp"
+#include "ui/charts/TraceHit.hpp"
 
 #include "core/Formatting.hpp"
 
@@ -220,6 +221,36 @@ HoverHit SmithChart::hitTest(double pixel_x, double pixel_y) const
         }
     }
     return hit;
+}
+
+std::vector<TraceHitPolyline> SmithChart::traceHitPolylines() const
+{
+    std::vector<TraceHitPolyline> traces;
+    const auto append_gamma = [&](TraceStyleSlot slot, const std::vector<Datapoint> &sweep) {
+        const TraceStyle &style = traceStyleForSlot(trace_styles_, slot);
+        if (style.hidden || sweep.empty()) {
+            return;
+        }
+        TraceHitPolyline poly;
+        poly.slot = slot;
+        poly.visible = true;
+        poly.connected = style.connected && style.lineStyle != LineStyle::None;
+        poly.pixels.reserve(sweep.size());
+        poly.valid.reserve(sweep.size());
+        for (const Datapoint &point : sweep) {
+            const bool ok = std::isfinite(point.re) && std::isfinite(point.im);
+            poly.valid.push_back(ok ? 1 : 0);
+            poly.pixels.push_back(ok ? gammaToPixel(point.z(), view_) : PixelPoint{});
+        }
+        traces.push_back(std::move(poly));
+    };
+    append_gamma(TraceStyleSlot::Reference, reference_);
+    append_gamma(TraceStyleSlot::Primary, live_);
+    if (overlay_s21_ && !live_s21_.empty()) {
+        append_gamma(TraceStyleSlot::Reference, reference_s21_);
+        append_gamma(TraceStyleSlot::Overlay, live_s21_);
+    }
+    return traces;
 }
 
 void SmithChart::populateContextMenu(QMenu *menu)

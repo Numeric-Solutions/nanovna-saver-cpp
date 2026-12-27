@@ -57,6 +57,9 @@ public:
     [[nodiscard]] const std::vector<ChartPoint> &secondarySeries() const noexcept { return secondary_series_; }
     [[nodiscard]] TraceStyle resolvedOverlayStyle() const;
     [[nodiscard]] std::vector<TraceStyleListEntry> traceStyleEntries() const override;
+    [[nodiscard]] std::vector<TraceHitPolyline> traceHitPolylines() const override;
+    [[nodiscard]] bool canMoveTraceToOppositeAxis(TraceStyleSlot slot) const override;
+    void moveTraceToOppositeAxis(TraceStyleSlot slot) override;
     [[nodiscard]] bool drawsFrequencyMarkers() const override;
     [[nodiscard]] PixelPoint markerAnchorPixel(const ChartMarker &marker) const override;
     [[nodiscard]] bool markerSlotVisible(MarkerTraceSlot slot) const override;

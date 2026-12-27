@@ -718,6 +718,11 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
     connect(chart, &ChartWidget::traceStyleRequested, this, [this, pane_index]() {
         showTraceStyleDialogForChart(panes_[static_cast<std::size_t>(pane_index)].chart);
     });
+    connect(chart, &ChartWidget::traceModifyRequested, this, [this, pane_index](int slot) {
+        showTraceStyleDialogForChartSlot(panes_[static_cast<std::size_t>(pane_index)].chart,
+                                         static_cast<TraceStyleSlot>(slot));
+    });
+    connect(chart, &ChartWidget::traceStyleSlotEdited, this, &MainWindow::handleTraceStyleSlotEdited);
     connect(chart, &ChartWidget::markerStyleRequested, this, &MainWindow::showMarkerStyleDialog);
     connect(chart, &ChartWidget::markerDragRequested, this, &MainWindow::handleMarkerDrag);
     connect(chart, &ChartWidget::markerActivated, this, [this](int id) {
@@ -1476,6 +1481,33 @@ void MainWindow::showTraceStyleDialog()
 void MainWindow::showTraceStyleDialogForChart(ChartWidget *chart)
 {
     presentTraceStyleDialog(chart);
+}
+
+void MainWindow::showTraceStyleDialogForChartSlot(ChartWidget *chart, TraceStyleSlot slot)
+{
+    presentTraceStyleDialog(chart);
+    if (trace_style_dialog_ != nullptr) {
+        trace_style_dialog_->selectSlot(slot);
+    }
+}
+
+void MainWindow::handleTraceStyleSlotEdited(int slot_value, const TraceStyleSet &styles)
+{
+    const auto slot = static_cast<TraceStyleSlot>(slot_value);
+    TraceStyle edited = sanitizeTraceStyle(traceStyleForSlot(styles, slot),
+                                           traceStyleForSlot(committed_trace_styles_, slot));
+    setTraceStyleForSlot(trace_styles_, slot, edited);
+    applyTraceStylesToCharts(false);
+    setTraceStyleForSlot(committed_trace_styles_, slot, edited);
+    persistTraceStyles();
+    if (trace_style_dialog_ != nullptr && trace_style_dialog_->isVisible()) {
+        trace_style_dialog_->syncSlotFromExternal(slot, edited);
+    }
+    for (Pane &pane : panes_) {
+        if (pane.chart != nullptr) {
+            pane.chart->refreshHoverFromCursor();
+        }
+    }
 }
 
 int MainWindow::paneIndexForChart(const ChartWidget *chart) const

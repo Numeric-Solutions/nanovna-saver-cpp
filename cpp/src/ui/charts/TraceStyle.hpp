@@ -68,6 +68,14 @@ enum class PointMarkerShape {
     Triangle,
     Cross,
     Diamond,
+    FilledCircle,
+};
+
+enum class TraceDrawMode {
+    LinesBetweenPoints,
+    Dots,
+    Markers,
+    LinesAndMarkers,
 };
 
 enum class TraceStyleSlot {
@@ -116,7 +124,12 @@ void setTraceStyleForSlot(TraceStyleSet &styles, TraceStyleSlot slot, const Trac
 [[nodiscard]] QString lineStyleName(LineStyle style);
 [[nodiscard]] LineStyle lineStyleFromName(const QString &name, bool *ok = nullptr);
 [[nodiscard]] QString pointMarkerShapeName(PointMarkerShape shape);
+[[nodiscard]] QString pointMarkerShapeUiName(PointMarkerShape shape);
 [[nodiscard]] PointMarkerShape pointMarkerShapeFromName(const QString &name, bool *ok = nullptr);
+[[nodiscard]] bool pointMarkerShapeIsPlotMarker(PointMarkerShape shape) noexcept;
+[[nodiscard]] TraceDrawMode traceDrawMode(const TraceStyle &style) noexcept;
+[[nodiscard]] TraceStyle applyTraceDrawMode(TraceStyle style, TraceDrawMode mode);
+[[nodiscard]] QString traceDrawModeName(TraceDrawMode mode);
 
 [[nodiscard]] double clampTraceLineWidth(double width) noexcept;
 [[nodiscard]] double clampTraceMarkerSize(double size) noexcept;
