@@ -43,7 +43,7 @@ MarkerHit hitTestVisibleMarkers(const std::vector<MarkerAnchorSample> &samples, 
             continue;
         }
         const double dist = std::hypot(sample.pixel.x - pixel_x, sample.pixel.y - pixel_y);
-        if (dist <= radius_px && dist < best) {
+        if (dist <= radius_px && dist <= best) {
             best = dist;
             hit.valid = true;
             hit.id = sample.id;
@@ -114,7 +114,7 @@ bool rubberBandExceedsThreshold(double x1, double y1, double x2, double y2, doub
         || !std::isfinite(threshold_px)) {
         return false;
     }
-    return std::max(std::abs(x2 - x1), std::abs(y2 - y1)) >= threshold_px;
+    return std::abs(x2 - x1) >= threshold_px && std::abs(y2 - y1) >= threshold_px;
 }
 
 std::int64_t snapFrequencyHz(const std::vector<Datapoint> &data, double freq_hz)

@@ -170,6 +170,8 @@ private:
     void commitMarkerStyles(const std::vector<ChartMarker> &markers);
     void revertUnconfirmedMarkerPreview();
     void handleMarkerDrag(int id, qint64 freq_hz, int trace_slot);
+    void syncCommittedMarkerRoster();
+    [[nodiscard]] std::vector<ChartMarker> committedMarkerStylesForPersist() const;
     [[nodiscard]] bool cancelActiveRubberBand();
     void dockAllPoppedOutCharts();
     void closePopoutWindow(int index);

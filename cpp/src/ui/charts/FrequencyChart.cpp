@@ -24,6 +24,7 @@
 #include "ui/charts/ChartData.hpp"
 #include "ui/charts/MarkerHit.hpp"
 #include "ui/charts/MarkerModel.hpp"
+#include "ui/charts/MarkerStyle.hpp"
 
 #include <QAction>
 #include <QActionGroup>
@@ -192,9 +193,12 @@ PixelPoint FrequencyChart::markerAnchorPixel(const ChartMarker &marker) const
     }
     const int index = MarkerModel::nearestIndex(live_, marker.freq_hz);
     if (index < 0 || static_cast<std::size_t>(index) >= series->size()) {
-        return {};
+        return PixelPoint{std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
     }
     const ChartPoint &point = (*series)[static_cast<std::size_t>(index)];
+    if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
+        return PixelPoint{std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
+    }
     return right_y ? viewport_.dataToPixelRightY(point.x, point.y) : viewport_.dataToPixel(point.x, point.y);
 }
 
@@ -222,6 +226,9 @@ MarkerTraceSlot FrequencyChart::nearestMarkerTraceSlot(std::int64_t freq_hz, dou
     add_slot(MarkerTraceSlot::Primary);
     add_slot(MarkerTraceSlot::Secondary);
     add_slot(MarkerTraceSlot::Tertiary);
+    if (visibleMarkerSlotCount() < 2) {
+        return sanitizeMarkerTraceSlot(current);
+    }
     return nearestTraceSlot(traces, pixel_y, current);
 }
 
@@ -823,12 +830,11 @@ void FrequencyChart::mouseMoveEvent(QMouseEvent *event)
     }
 
     hover_axis_region_ = axisRegionAt(pos.x(), pos.y());
+    ChartWidget::mouseMoveEvent(event);
     if (hover_axis_region_ != AxisRegion::None) {
         updateAxisCursor(hover_axis_region_, false);
-    }
-    ChartWidget::mouseMoveEvent(event);
-    if (hover_axis_region_ == AxisRegion::None && hoveredFrequencyMarker().valid) {
-        setCursor(markerDragging() ? Qt::ClosedHandCursor : Qt::OpenHandCursor);
+    } else if (!plotContains(pos.x(), pos.y()) && !hoveredFrequencyMarker().valid) {
+        unsetCursor();
     }
 }
 

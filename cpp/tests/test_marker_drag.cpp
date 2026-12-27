@@ -19,7 +19,9 @@
 
 #include "session/VnaController.hpp"
 #include "ui/charts/ChartWidget.hpp"
+#include "ui/charts/FrequencyChart.hpp"
 #include "ui/charts/MarkerHit.hpp"
+#include "ui/charts/MarkerStyle.hpp"
 #include "ui/charts/RealImagChart.hpp"
 #include "ui/charts/SmithChart.hpp"
 #include "ui/dialogs/MarkerStyleDialog.hpp"
@@ -57,6 +59,14 @@ private slots:
     void escapeCancelsRubberBand();
     void markerStyleDialogPreviewCancelResetAndTheme();
     void closeMainWindowRevertsUnconfirmedMarkerPreview();
+    void jmpAxisCursorPreservedOnHover();
+    void clickingMarkerDoesNotMoveTypedFrequency();
+    void clickingImMarkerOnLogMagKeepsSecondary();
+    void smithNearestPointTransfersS11AndS21();
+    void flatRubberBandDragDoesNotZoom();
+    void stackedAddedMarkerIsGrabbed();
+    void openMarkerStyleDialogTracksAddRemove();
+    void cancelDoesNotResurrectDeletedMarkerStyle();
 };
 
 namespace {
@@ -451,6 +461,236 @@ void TestMarkerDrag::closeMainWindowRevertsUnconfirmedMarkerPreview()
     auto *restored_controller = restored.findChild<nanovna::VnaController *>();
     QVERIFY(restored_controller != nullptr);
     QCOMPARE(restored_controller->markers().marker(1)->size, nanovna::kFrequencyMarkerSizeDefault);
+}
+
+void TestMarkerDrag::jmpAxisCursorPreservedOnHover()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    QApplication::processEvents();
+
+    auto *chart = qobject_cast<nanovna::FrequencyChart *>(window.chartPane(1));
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+    const nanovna::PlotRect plot = chart->plotRect();
+    const QPoint axis(static_cast<int>(plot.x + plot.width * 0.5),
+                      static_cast<int>(plot.y + plot.height + 8.0));
+    QTest::mouseMove(chart, axis);
+    QApplication::processEvents();
+    QVERIFY(chart->cursor().shape() != Qt::ArrowCursor);
+}
+
+void TestMarkerDrag::clickingMarkerDoesNotMoveTypedFrequency()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    controller->markers().setFrequency(1, 10300000);
+    emit controller->markersChanged();
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+    const QPoint pos = markerPos(chart, 1);
+    QTest::mouseClick(chart, Qt::LeftButton, Qt::NoModifier, pos);
+    QApplication::processEvents();
+    QCOMPARE(controller->markers().marker(1)->freq_hz, std::int64_t{10300000});
+}
+
+void TestMarkerDrag::clickingImMarkerOnLogMagKeepsSecondary()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    window.setChartPaneKind(1, nanovna::ChartKind::RealImagS11);
+    QApplication::processEvents();
+    controller->markers().setTraceSlot(1, nanovna::MarkerTraceSlot::Secondary);
+    emit controller->markersChanged();
+    QApplication::processEvents();
+
+    window.setChartPaneKind(1, nanovna::ChartKind::LogMagS11);
+    QApplication::processEvents();
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+    const QPoint pos = markerPos(chart, 1);
+    QTest::mouseClick(chart, Qt::LeftButton, Qt::NoModifier, pos);
+    QApplication::processEvents();
+    QCOMPARE(controller->markers().marker(1)->trace_slot, nanovna::MarkerTraceSlot::Secondary);
+
+    const QPoint to(pos.x() + 24, pos.y());
+    drag(chart, pos, to);
+    QCOMPARE(controller->markers().marker(1)->trace_slot, nanovna::MarkerTraceSlot::Secondary);
+}
+
+void TestMarkerDrag::smithNearestPointTransfersS11AndS21()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    QApplication::processEvents();
+
+    auto *chart = qobject_cast<nanovna::SmithChart *>(window.chartPane(0));
+    QVERIFY(chart != nullptr);
+    chart->setOverlayS21(true);
+    QApplication::processEvents();
+    prepareChart(chart);
+    const QPoint from = markerPos(chart, 1);
+    controller->markers().setTraceSlot(1, nanovna::MarkerTraceSlot::Secondary);
+    emit controller->markersChanged();
+    QApplication::processEvents();
+    prepareChart(chart);
+    const QPoint s21 = markerPos(chart, 1);
+    controller->markers().setTraceSlot(1, nanovna::MarkerTraceSlot::Primary);
+    emit controller->markersChanged();
+    QApplication::processEvents();
+    prepareChart(chart);
+    drag(chart, from, s21);
+    QCOMPARE(controller->markers().marker(1)->trace_slot, nanovna::MarkerTraceSlot::Secondary);
+}
+
+void TestMarkerDrag::flatRubberBandDragDoesNotZoom()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+    const nanovna::PlotRect plot = chart->plotRect();
+    const double x_span = chart->viewport().xSpan();
+    const double y_span = chart->viewport().ySpan();
+    const QPoint start(static_cast<int>(plot.x + 40.0), static_cast<int>(plot.y + plot.height * 0.4));
+    drag(chart, start, QPoint(start.x() + 120, start.y() + 1));
+    QCOMPARE(chart->viewport().xSpan(), x_span);
+    QCOMPARE(chart->viewport().ySpan(), y_span);
+}
+
+void TestMarkerDrag::stackedAddedMarkerIsGrabbed()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    QApplication::processEvents();
+    const auto m2 = controller->markers().marker(2);
+    QVERIFY(m2.has_value());
+    controller->markers().addMarker(m2->freq_hz);
+    emit controller->markersChanged();
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+    const QPoint pos = markerPos(chart, 3);
+    QTest::mouseMove(chart, pos);
+    QApplication::processEvents();
+    QVERIFY(chart->hoveredFrequencyMarker().valid);
+    QCOMPARE(chart->hoveredFrequencyMarker().id, 3);
+}
+
+void TestMarkerDrag::openMarkerStyleDialogTracksAddRemove()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    nanovna::MarkerStyleDialog *dialog = window.markerStyleDialog();
+    QVERIFY(dialog != nullptr);
+    auto *list = dialog->findChild<QListWidget *>(QStringLiteral("markerStyleList"));
+    QVERIFY(list != nullptr);
+    QCOMPARE(list->count(), 2);
+
+    auto *add = window.findChild<QPushButton *>(QStringLiteral("markerAdd"));
+    QVERIFY(add != nullptr);
+    add->click();
+    QApplication::processEvents();
+    QCOMPARE(list->count(), 3);
+
+    auto *remove = window.findChild<QPushButton *>(QStringLiteral("markerRemove"));
+    QVERIFY(remove != nullptr);
+    remove->click();
+    QApplication::processEvents();
+    QCOMPARE(list->count(), 2);
+}
+
+void TestMarkerDrag::cancelDoesNotResurrectDeletedMarkerStyle()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+
+    auto *add = window.findChild<QPushButton *>(QStringLiteral("markerAdd"));
+    QVERIFY(add != nullptr);
+    add->click();
+    QApplication::processEvents();
+    QCOMPARE(controller->markers().markers().size(), std::size_t{3});
+
+    nanovna::MarkerStyleDialog *dialog = window.markerStyleDialog();
+    auto *list = dialog->findChild<QListWidget *>(QStringLiteral("markerStyleList"));
+    QVERIFY(list != nullptr);
+    list->setCurrentRow(2);
+    auto *size = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("markerStyleSize"));
+    QVERIFY(size != nullptr);
+    size->setValue(17.0);
+    QApplication::processEvents();
+    auto *ok = dialog->findChild<QPushButton *>(QStringLiteral("markerStyleOk"));
+    QVERIFY(ok != nullptr);
+    ok->click();
+    QApplication::processEvents();
+    QCOMPARE(controller->markers().marker(3)->size, 17.0);
+
+    auto *remove = window.findChild<QPushButton *>(QStringLiteral("markerRemove"));
+    QVERIFY(remove != nullptr);
+    remove->click();
+    QApplication::processEvents();
+    add->click();
+    QApplication::processEvents();
+    const auto added = controller->markers().markers().back();
+    QCOMPARE(added.size, nanovna::kFrequencyMarkerSizeDefault);
+
+    dialog = window.markerStyleDialog();
+    size = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("markerStyleSize"));
+    size->setValue(16.0);
+    QApplication::processEvents();
+    auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("markerStyleCancel"));
+    QVERIFY(cancel != nullptr);
+    cancel->click();
+    QApplication::processEvents();
+    QCOMPARE(controller->markers().markers().back().size, nanovna::kFrequencyMarkerSizeDefault);
+
+    nanovna::DisplayLayout layout = window.currentDisplayLayout();
+    layout.theme = nanovna::ChartThemeMode::Light;
+    window.setDisplayLayout(layout);
+    QApplication::processEvents();
+    const auto &markers = controller->markers().markers();
+    QCOMPARE(markers.back().color,
+             nanovna::defaultFrequencyMarkerColor(nanovna::ChartThemeMode::Light,
+                                                  static_cast<int>(markers.size() - 1)));
 }
 
 QTEST_MAIN(TestMarkerDrag)

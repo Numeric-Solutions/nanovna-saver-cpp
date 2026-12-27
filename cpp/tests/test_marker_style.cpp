@@ -37,6 +37,7 @@ private slots:
     void visibleHitTestingIgnoresDisabledAndHidden();
     void nearestTraceUsesHysteresis();
     void rubberBandThreshold();
+    void stackedMarkersPreferTopmost();
     void sessionRoundTripAndCorruptFallback();
     void themeRetargetKeepsCustomColors();
 };
@@ -110,8 +111,19 @@ void TestMarkerStyle::nearestTraceUsesHysteresis()
 void TestMarkerStyle::rubberBandThreshold()
 {
     QVERIFY(!nanovna::rubberBandExceedsThreshold(10.0, 10.0, 14.0, 12.0));
-    QVERIFY(nanovna::rubberBandExceedsThreshold(10.0, 10.0, 16.0, 10.0));
-    QVERIFY(nanovna::rubberBandExceedsThreshold(10.0, 10.0, 10.0, 16.0));
+    QVERIFY(!nanovna::rubberBandExceedsThreshold(10.0, 10.0, 16.0, 10.0));
+    QVERIFY(!nanovna::rubberBandExceedsThreshold(10.0, 10.0, 10.0, 16.0));
+    QVERIFY(nanovna::rubberBandExceedsThreshold(10.0, 10.0, 16.0, 16.0));
+}
+
+void TestMarkerStyle::stackedMarkersPreferTopmost()
+{
+    std::vector<nanovna::MarkerAnchorSample> samples;
+    samples.push_back({2, true, true, {100.0, 80.0}});
+    samples.push_back({3, true, true, {100.0, 80.0}});
+    const auto hit = nanovna::hitTestVisibleMarkers(samples, 100.0, 80.0, 12.0);
+    QVERIFY(hit.valid);
+    QCOMPARE(hit.id, 3);
 }
 
 void TestMarkerStyle::sessionRoundTripAndCorruptFallback()

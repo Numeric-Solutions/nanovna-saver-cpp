@@ -495,7 +495,54 @@ MarkerTraceSlot SmithChart::nearestMarkerTraceSlot(std::int64_t freq_hz, double 
     if (!std::isfinite(best_dist)) {
         return resolved_current;
     }
+    if (visibleMarkerSlotCount() < 2) {
+        return sanitizeMarkerTraceSlot(current);
+    }
     return best;
+}
+
+void SmithChart::snapMarkerDrag(double pixel_x, double pixel_y, MarkerTraceSlot current, std::int64_t *freq_hz,
+                                MarkerTraceSlot *slot) const
+{
+    const auto nearest_on = [&](const std::vector<Datapoint> &sweep, std::int64_t *freq, double *dist) {
+        *freq = 0;
+        *dist = std::numeric_limits<double>::infinity();
+        for (const Datapoint &point : sweep) {
+            const PixelPoint pixel = gammaToPixel(point.z(), view_);
+            const double candidate = std::hypot(pixel.x - pixel_x, pixel.y - pixel_y);
+            if (candidate < *dist) {
+                *dist = candidate;
+                *freq = point.freq_hz;
+            }
+        }
+    };
+    std::int64_t primary_freq = 0;
+    std::int64_t secondary_freq = 0;
+    double primary_dist = std::numeric_limits<double>::infinity();
+    double secondary_dist = std::numeric_limits<double>::infinity();
+    if (markerSlotVisible(MarkerTraceSlot::Primary)) {
+        nearest_on(!live_s11_.empty() ? live_s11_ : live_, &primary_freq, &primary_dist);
+    }
+    if (markerSlotVisible(MarkerTraceSlot::Secondary)) {
+        nearest_on(live_s21_, &secondary_freq, &secondary_dist);
+    }
+    MarkerTraceSlot chosen = sanitizeMarkerTraceSlot(current);
+    std::int64_t freq = 0;
+    if (visibleMarkerSlotCount() < 2) {
+        freq = std::isfinite(primary_dist) ? primary_freq : secondary_freq;
+    } else if (secondary_dist < primary_dist) {
+        chosen = MarkerTraceSlot::Secondary;
+        freq = secondary_freq;
+    } else {
+        chosen = MarkerTraceSlot::Primary;
+        freq = primary_freq;
+    }
+    if (freq_hz != nullptr) {
+        *freq_hz = freq;
+    }
+    if (slot != nullptr) {
+        *slot = chosen;
+    }
 }
 
 }  // namespace nanovna

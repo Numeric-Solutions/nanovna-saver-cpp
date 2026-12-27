@@ -30,6 +30,7 @@ namespace nanovna {
 inline constexpr double kMarkerHitRadiusPx = 12.0;
 inline constexpr double kRubberBandThresholdPx = 6.0;
 inline constexpr double kMarkerTraceHysteresisPx = 6.0;
+inline constexpr double kMarkerDragThresholdPx = 4.0;
 
 struct MarkerAnchorSample {
     int id = 0;

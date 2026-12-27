@@ -302,6 +302,55 @@ void MarkerStyleDialog::setMarkers(const std::vector<ChartMarker> &markers)
     }
 }
 
+void MarkerStyleDialog::syncLiveMarkers(const std::vector<ChartMarker> &markers)
+{
+    const auto find_id = [](const std::vector<ChartMarker> &list, int id) -> const ChartMarker * {
+        for (const ChartMarker &marker : list) {
+            if (marker.id == id) {
+                return &marker;
+            }
+        }
+        return nullptr;
+    };
+    std::vector<ChartMarker> next_current;
+    std::vector<ChartMarker> next_original;
+    next_current.reserve(markers.size());
+    next_original.reserve(markers.size());
+    for (const ChartMarker &live : markers) {
+        if (const ChartMarker *existing = find_id(current_, live.id)) {
+            ChartMarker kept = *existing;
+            kept.freq_hz = live.freq_hz;
+            kept.visible = live.visible;
+            kept.name = live.name;
+            kept.trace_slot = live.trace_slot;
+            next_current.push_back(kept);
+        } else {
+            next_current.push_back(live);
+        }
+        if (const ChartMarker *existing = find_id(original_, live.id)) {
+            ChartMarker kept = *existing;
+            kept.freq_hz = live.freq_hz;
+            kept.visible = live.visible;
+            kept.name = live.name;
+            kept.trace_slot = live.trace_slot;
+            next_original.push_back(kept);
+        } else {
+            next_original.push_back(live);
+        }
+    }
+    current_ = std::move(next_current);
+    original_ = std::move(next_original);
+    if (find_id(current_, selected_id_) == nullptr) {
+        selected_id_ = current_.empty() ? 0 : current_.front().id;
+    }
+    refreshMarkerList();
+    const int index = selectedIndex();
+    if (index >= 0) {
+        loadEditors(current_[static_cast<std::size_t>(index)]);
+        refreshPreview();
+    }
+}
+
 void MarkerStyleDialog::setThemeMode(ChartThemeMode theme)
 {
     theme_ = theme;

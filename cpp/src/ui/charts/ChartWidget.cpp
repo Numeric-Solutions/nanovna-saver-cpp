@@ -27,6 +27,7 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QApplication>
 #include <QCanvasPainter>
 #include <QContextMenuEvent>
 #include <QCursor>
@@ -149,6 +150,7 @@ void ChartWidget::setOverlaySettings(const PaneOverlaySettings &settings)
 
 void ChartWidget::resetZoom()
 {
+    cancelRubberBand();
     viewport_.reset();
     rebuildSeries();
     refreshHover();
@@ -487,7 +489,38 @@ bool ChartWidget::markerAnchorDrawable(const ChartMarker &marker) const
         return false;
     }
     const PixelPoint pixel = markerAnchorPixel(marker);
-    return std::isfinite(pixel.x) && std::isfinite(pixel.y);
+    return std::isfinite(pixel.x) && std::isfinite(pixel.y) && plotContains(pixel.x, pixel.y);
+}
+
+int ChartWidget::visibleMarkerSlotCount() const
+{
+    int count = 0;
+    if (markerSlotVisible(MarkerTraceSlot::Primary)) {
+        ++count;
+    }
+    if (markerSlotVisible(MarkerTraceSlot::Secondary)) {
+        ++count;
+    }
+    if (markerSlotVisible(MarkerTraceSlot::Tertiary)) {
+        ++count;
+    }
+    return count;
+}
+
+void ChartWidget::snapMarkerDrag(double pixel_x, double pixel_y, MarkerTraceSlot current,
+                                 std::int64_t *freq_hz, MarkerTraceSlot *slot) const
+{
+    const std::int64_t freq = frequencyAtPixel(pixel_x, pixel_y);
+    if (freq_hz != nullptr) {
+        *freq_hz = freq;
+    }
+    if (slot != nullptr) {
+        if (visibleMarkerSlotCount() < 2) {
+            *slot = sanitizeMarkerTraceSlot(current);
+        } else {
+            *slot = nearestMarkerTraceSlot(freq > 0 ? freq : 0, pixel_x, pixel_y, current);
+        }
+    }
 }
 
 std::int64_t ChartWidget::frequencyAtPixel(double pixel_x, double pixel_y) const
@@ -637,10 +670,14 @@ void ChartWidget::updateMarkerHoverCursor()
         setCursor(Qt::ClosedHandCursor);
         return;
     }
+    if (!plotContains(hover_pos_.x(), hover_pos_.y())) {
+        hover_marker_id_ = 0;
+        return;
+    }
     const MarkerHit hit = hoveredFrequencyMarker();
     hover_marker_id_ = hit.valid ? hit.id : 0;
     if (hit.valid) {
-        setCursor(Qt::OpenHandCursor);
+        setCursor(marker_pressed_ ? Qt::ClosedHandCursor : Qt::OpenHandCursor);
         return;
     }
     unsetCursor();
@@ -655,14 +692,18 @@ void ChartWidget::applyMarkerDrag(double pixel_x, double pixel_y)
     if (!current.has_value()) {
         return;
     }
-    const std::int64_t freq = frequencyAtPixel(pixel_x, pixel_y);
-    const MarkerTraceSlot slot =
-        nearestMarkerTraceSlot(freq > 0 ? freq : current->freq_hz, pixel_x, pixel_y, current->trace_slot);
-    if (freq > 0) {
-        markers_.setFrequency(drag_marker_id_, freq);
+    std::int64_t freq = current->freq_hz;
+    MarkerTraceSlot slot = current->trace_slot;
+    snapMarkerDrag(pixel_x, pixel_y, current->trace_slot, &freq, &slot);
+    if (freq <= 0) {
+        freq = current->freq_hz;
     }
+    if (freq == current->freq_hz && slot == current->trace_slot) {
+        return;
+    }
+    markers_.setFrequency(drag_marker_id_, freq);
     markers_.setTraceSlot(drag_marker_id_, slot);
-    emit markerDragRequested(drag_marker_id_, freq > 0 ? freq : current->freq_hz, static_cast<int>(slot));
+    emit markerDragRequested(drag_marker_id_, freq, static_cast<int>(slot));
 }
 
 void ChartWidget::cancelRubberBand()
@@ -892,14 +933,23 @@ void ChartWidget::mouseMoveEvent(QMouseEvent *event)
 {
     const QPointF pos = event->position();
     hover_pos_ = pos;
-    if ((panning_ || boxing_ || marker_dragging_) && !(event->buttons() & Qt::LeftButton)) {
+    if ((panning_ || boxing_ || marker_pressed_ || marker_dragging_) && !(event->buttons() & Qt::LeftButton)) {
         panning_ = false;
         boxing_ = false;
+        marker_pressed_ = false;
         marker_dragging_ = false;
         drag_marker_id_ = 0;
     }
-    if (marker_dragging_) {
-        applyMarkerDrag(pos.x(), pos.y());
+    if (marker_pressed_ || marker_dragging_) {
+        const double threshold =
+            std::max(kMarkerDragThresholdPx, static_cast<double>(QApplication::startDragDistance()));
+        if (!marker_dragging_
+            && std::hypot(pos.x() - marker_press_pos_.x(), pos.y() - marker_press_pos_.y()) >= threshold) {
+            marker_dragging_ = true;
+        }
+        if (marker_dragging_) {
+            applyMarkerDrag(pos.x(), pos.y());
+        }
         setCursor(Qt::ClosedHandCursor);
         refreshHover();
         requestRepaint();
@@ -944,12 +994,13 @@ void ChartWidget::mousePressEvent(QMouseEvent *event)
         const MarkerHit hit =
             hitTestVisibleMarkers(markerAnchorSamples(), event->position().x(), event->position().y());
         if (hit.valid) {
-            marker_dragging_ = true;
+            marker_pressed_ = true;
+            marker_dragging_ = false;
             drag_marker_id_ = hit.id;
             hover_marker_id_ = hit.id;
+            marker_press_pos_ = event->position();
             setCursor(Qt::ClosedHandCursor);
             emit markerActivated(hit.id);
-            applyMarkerDrag(event->position().x(), event->position().y());
             requestRepaint();
             event->accept();
             return;
@@ -967,8 +1018,11 @@ void ChartWidget::mousePressEvent(QMouseEvent *event)
 
 void ChartWidget::mouseReleaseEvent(QMouseEvent *event)
 {
-    if (event->button() == Qt::LeftButton && marker_dragging_) {
-        applyMarkerDrag(event->position().x(), event->position().y());
+    if (event->button() == Qt::LeftButton && (marker_pressed_ || marker_dragging_)) {
+        if (marker_dragging_) {
+            applyMarkerDrag(event->position().x(), event->position().y());
+        }
+        marker_pressed_ = false;
         marker_dragging_ = false;
         drag_marker_id_ = 0;
         hover_pos_ = event->position();

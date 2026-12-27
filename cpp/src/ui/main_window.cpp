@@ -873,6 +873,7 @@ void MainWindow::applySweepToCharts()
         return;
     }
     controller_->markers().applyThemeDefaults(ChartThemeMode::Dark, layout_.theme);
+    syncCommittedMarkerRoster();
     const int slot_count = gridSlotCount(layout_.grid);
     for (int i = 0; i < slot_count; ++i) {
         feedChart(panes_[static_cast<std::size_t>(i)].chart,
@@ -880,6 +881,14 @@ void MainWindow::applySweepToCharts()
     }
     if (marker_panel_ != nullptr) {
         marker_panel_->refresh();
+    }
+    if (marker_style_dialog_ != nullptr && marker_style_dialog_->isVisible() && controller_ != nullptr) {
+        marker_style_dialog_->syncLiveMarkers(controller_->markers().markers());
+    }
+    for (Pane &pane : panes_) {
+        if (pane.chart != nullptr) {
+            pane.chart->refreshHoverFromCursor();
+        }
     }
 }
 
@@ -891,11 +900,10 @@ void MainWindow::applyTheme()
         if (controller_ != nullptr) {
             controller_->markers().applyThemeDefaults(applied_theme_mode_, layout_.theme);
         }
-        for (ChartMarker &marker : committed_marker_styles_) {
-            const int index = marker.id > 0 ? marker.id - 1 : 0;
-            MarkerVisualStyle style = marker.visualStyle();
-            retargetMarkerVisualStyleColors(style, index, applied_theme_mode_, layout_.theme);
-            marker.applyVisualStyle(style);
+        for (std::size_t i = 0; i < committed_marker_styles_.size(); ++i) {
+            MarkerVisualStyle style = committed_marker_styles_[i].visualStyle();
+            retargetMarkerVisualStyleColors(style, static_cast<int>(i), applied_theme_mode_, layout_.theme);
+            committed_marker_styles_[i].applyVisualStyle(style);
         }
         applied_theme_mode_ = layout_.theme;
         persistTraceStyles();
@@ -971,7 +979,7 @@ void MainWindow::persistSettings()
     saveTraceStyles(settings, committed_trace_styles_);
     saveAxisStyleSettings(settings, committed_axis_style_);
     if (controller_ != nullptr) {
-        saveMarkerStyles(settings, controller_->markers().markers());
+        saveMarkerStyles(settings, committedMarkerStylesForPersist());
     }
     savePaneOverlaySettings(settings, pane_overlays_);
     PersistedHoverSettings hover;
@@ -1750,34 +1758,75 @@ void MainWindow::commitMarkerStyles(const std::vector<ChartMarker> &markers)
     persistMarkerStyles();
 }
 
-void MainWindow::revertUnconfirmedMarkerPreview()
+void MainWindow::syncCommittedMarkerRoster()
 {
-    if (controller_ == nullptr || committed_marker_styles_.empty()) {
+    if (controller_ == nullptr) {
         return;
     }
-    bool dirty = false;
     const auto &live = controller_->markers().markers();
-    if (live.size() != committed_marker_styles_.size()) {
-        dirty = true;
-    } else {
-        for (std::size_t i = 0; i < live.size(); ++i) {
-            if (live[i].visualStyle() != committed_marker_styles_[i].visualStyle()) {
-                dirty = true;
+    std::vector<ChartMarker> next;
+    next.reserve(live.size());
+    for (const ChartMarker &marker : live) {
+        bool found = false;
+        for (const ChartMarker &committed : committed_marker_styles_) {
+            if (committed.id == marker.id) {
+                ChartMarker kept = marker;
+                kept.applyVisualStyle(committed.visualStyle());
+                next.push_back(kept);
+                found = true;
                 break;
             }
         }
+        if (!found) {
+            next.push_back(marker);
+        }
     }
-    if (!dirty) {
-        return;
+    committed_marker_styles_ = std::move(next);
+}
+
+std::vector<ChartMarker> MainWindow::committedMarkerStylesForPersist() const
+{
+    if (controller_ == nullptr) {
+        return committed_marker_styles_;
     }
-    auto restored = live;
-    for (ChartMarker &marker : restored) {
+    std::vector<ChartMarker> persist = controller_->markers().markers();
+    for (ChartMarker &marker : persist) {
         for (const ChartMarker &committed : committed_marker_styles_) {
             if (committed.id == marker.id) {
                 marker.applyVisualStyle(committed.visualStyle());
                 break;
             }
         }
+    }
+    return persist;
+}
+
+void MainWindow::revertUnconfirmedMarkerPreview()
+{
+    if (controller_ == nullptr) {
+        return;
+    }
+    auto restored = controller_->markers().markers();
+    bool dirty = false;
+    for (std::size_t i = 0; i < restored.size(); ++i) {
+        ChartMarker &marker = restored[i];
+        const ChartMarker *committed = nullptr;
+        for (const ChartMarker &candidate : committed_marker_styles_) {
+            if (candidate.id == marker.id) {
+                committed = &candidate;
+                break;
+            }
+        }
+        const MarkerVisualStyle target =
+            committed != nullptr ? committed->visualStyle()
+                                 : defaultMarkerVisualStyle(layout_.theme, static_cast<int>(i));
+        if (marker.visualStyle() != target) {
+            dirty = true;
+        }
+        marker.applyVisualStyle(target);
+    }
+    if (!dirty) {
+        return;
     }
     controller_->markers().setMarkers(std::move(restored));
     applyMarkerStylesToCharts(true);
@@ -1789,8 +1838,14 @@ void MainWindow::handleMarkerDrag(int id, qint64 freq_hz, int trace_slot)
     if (controller_ == nullptr || freq_hz <= 0) {
         return;
     }
+    const auto current = controller_->markers().marker(id);
+    const MarkerTraceSlot slot = sanitizeMarkerTraceSlot(static_cast<MarkerTraceSlot>(trace_slot));
+    if (current.has_value() && current->freq_hz == static_cast<std::int64_t>(freq_hz)
+        && current->trace_slot == slot) {
+        return;
+    }
     controller_->markers().setFrequency(id, static_cast<std::int64_t>(freq_hz));
-    controller_->markers().setTraceSlot(id, sanitizeMarkerTraceSlot(static_cast<MarkerTraceSlot>(trace_slot)));
+    controller_->markers().setTraceSlot(id, slot);
     emit controller_->markersChanged();
 }
 

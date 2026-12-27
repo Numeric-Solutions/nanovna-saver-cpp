@@ -154,6 +154,9 @@ protected:
                                                                  double pixel_y,
                                                                  MarkerTraceSlot current) const;
     [[nodiscard]] virtual bool markerSlotVisible(MarkerTraceSlot slot) const;
+    [[nodiscard]] virtual int visibleMarkerSlotCount() const;
+    virtual void snapMarkerDrag(double pixel_x, double pixel_y, MarkerTraceSlot current,
+                                std::int64_t *freq_hz, MarkerTraceSlot *slot) const;
 
     void drawBackground(QCanvasPainter *painter) const;
     void drawCrosshair(QCanvasPainter *painter) const;
@@ -200,8 +203,10 @@ protected:
     bool menu_crosshairs_ = true;
     bool panning_ = false;
     bool boxing_ = false;
+    bool marker_pressed_ = false;
     bool marker_dragging_ = false;
     int drag_marker_id_ = 0;
+    QPointF marker_press_pos_{};
     int hover_marker_id_ = 0;
     QPointF drag_last_{};
     QPointF box_start_{};

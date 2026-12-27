@@ -44,6 +44,7 @@ public:
                                QWidget *parent = nullptr);
 
     void setMarkers(const std::vector<ChartMarker> &markers);
+    void syncLiveMarkers(const std::vector<ChartMarker> &markers);
     void setThemeMode(ChartThemeMode theme);
     void applyThemeChange(ChartThemeMode theme);
     [[nodiscard]] std::vector<ChartMarker> markers() const;
