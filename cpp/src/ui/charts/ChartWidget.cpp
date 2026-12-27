@@ -327,6 +327,7 @@ void ChartWidget::populateContextMenu(QMenu *menu)
     QAction *style = menu->addAction(QStringLiteral("Trace Style…"));
     style->setToolTip(QStringLiteral("Edit trace colors, lines, markers, and visibility"));
     connect(style, &QAction::triggered, this, [this]() { emit traceStyleRequested(); });
+    appendShowHiddenTraceActions(menu);
     QAction *marker_style = menu->addAction(QStringLiteral("Marker Style…"));
     marker_style->setToolTip(QStringLiteral("Edit frequency marker color, shape, and size"));
     connect(marker_style, &QAction::triggered, this, [this]() { emit markerStyleRequested(); });
@@ -1219,6 +1220,17 @@ void ChartWidget::moveTraceToOppositeAxis(TraceStyleSlot slot)
     static_cast<void>(slot);
 }
 
+std::vector<TraceStyleListEntry> ChartWidget::hiddenTraceStyleEntries() const
+{
+    std::vector<TraceStyleListEntry> hidden;
+    for (const TraceStyleListEntry &entry : traceStyleEntries()) {
+        if (traceStyleForSlot(trace_styles_, entry.slot).hidden) {
+            hidden.push_back(entry);
+        }
+    }
+    return hidden;
+}
+
 QString ChartWidget::traceContextTitle(TraceStyleSlot slot) const
 {
     for (const TraceStyleListEntry &entry : traceStyleEntries()) {
@@ -1252,6 +1264,57 @@ void ChartWidget::applyTraceQuickEditField(TraceStyleSlot slot, TraceQuickEditFi
     refreshHover();
     requestRepaint();
     emit traceQuickEditRequested(static_cast<int>(slot), static_cast<int>(field), next);
+}
+
+void ChartWidget::unhideTraceSlot(TraceStyleSlot slot)
+{
+    TraceStyle style = traceStyleForSlot(trace_styles_, slot);
+    if (!style.hidden) {
+        return;
+    }
+    style.hidden = false;
+    applyTraceQuickEditField(slot, TraceQuickEditField::Hidden, style);
+}
+
+void ChartWidget::unhideAllHiddenTraces()
+{
+    const std::vector<TraceStyleListEntry> hidden = hiddenTraceStyleEntries();
+    for (const TraceStyleListEntry &entry : hidden) {
+        unhideTraceSlot(entry.slot);
+    }
+}
+
+void ChartWidget::appendShowHiddenTraceActions(QMenu *menu)
+{
+    if (menu == nullptr) {
+        return;
+    }
+    const std::vector<TraceStyleListEntry> hidden = hiddenTraceStyleEntries();
+    if (hidden.empty()) {
+        return;
+    }
+    if (hidden.size() == 1) {
+        const TraceStyleListEntry entry = hidden.front();
+        QAction *show = menu->addAction(QStringLiteral("Show %1").arg(entry.name));
+        show->setObjectName(QStringLiteral("chartContextShowHiddenTrace"));
+        show->setToolTip(QStringLiteral("Show the hidden %1 trace").arg(entry.name));
+        connect(show, &QAction::triggered, this, [this, slot = entry.slot]() { unhideTraceSlot(slot); });
+        return;
+    }
+
+    QMenu *submenu = menu->addMenu(QStringLiteral("Show Hidden Traces"));
+    submenu->setObjectName(QStringLiteral("chartContextShowHiddenTraces"));
+    submenu->menuAction()->setToolTip(QStringLiteral("Show traces that are currently hidden on this chart"));
+    for (const TraceStyleListEntry &entry : hidden) {
+        QAction *show = submenu->addAction(QStringLiteral("Show %1").arg(entry.name));
+        show->setObjectName(QStringLiteral("chartContextShowHiddenTrace"));
+        connect(show, &QAction::triggered, this, [this, slot = entry.slot]() { unhideTraceSlot(slot); });
+    }
+    submenu->addSeparator();
+    QAction *show_all = submenu->addAction(QStringLiteral("Show All Hidden Traces"));
+    show_all->setObjectName(QStringLiteral("chartContextShowAllHiddenTraces"));
+    show_all->setToolTip(QStringLiteral("Show every hidden trace on this chart"));
+    connect(show_all, &QAction::triggered, this, [this]() { unhideAllHiddenTraces(); });
 }
 
 void ChartWidget::closeContextMenus(QMenu *menu) const

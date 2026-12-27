@@ -101,6 +101,7 @@ public:
     [[nodiscard]] virtual bool canMoveTraceToOppositeAxis(TraceStyleSlot slot) const;
     virtual void moveTraceToOppositeAxis(TraceStyleSlot slot);
     [[nodiscard]] QString traceContextTitle(TraceStyleSlot slot) const;
+    [[nodiscard]] std::vector<TraceStyleListEntry> hiddenTraceStyleEntries() const;
 
     void setHoverDisplay(bool show_hover, bool show_crosshairs);
     void setHoverMenuState(bool persistent_hover, bool persistent_crosshairs);
@@ -190,6 +191,9 @@ protected:
     void seriesToHitPixels(const std::vector<ChartPoint> &series, bool right_y,
                            std::vector<PixelPoint> *pixels, std::vector<char> *valid) const;
     void applyTraceQuickEditField(TraceStyleSlot slot, TraceQuickEditField field, const TraceStyle &patch);
+    void unhideTraceSlot(TraceStyleSlot slot);
+    void unhideAllHiddenTraces();
+    void appendShowHiddenTraceActions(QMenu *menu);
     void closeContextMenus(QMenu *menu) const;
 
     ChartTheme theme_ = ChartTheme::dark();
