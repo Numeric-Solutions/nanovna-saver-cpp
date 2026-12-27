@@ -172,16 +172,18 @@ void TestOverlayMath::rightYHitTestThreeZones()
 void TestOverlayMath::rightYDragLowerMiddleUpper()
 {
     const nanovna::AxisLimits lower =
-        nanovna::applyAxisZoneDrag(-10.0, 10.0, nanovna::AxisDragZone::Lower, -20.0, 180.0);
+        nanovna::applyAxisZoneDrag(-10.0, 10.0, nanovna::AxisDragZone::Lower, 20.0, 180.0);
     QCOMPARE(lower.max, 10.0);
     QVERIFY(lower.min < -10.0);
 
     const nanovna::AxisLimits middle =
         nanovna::applyAxisZoneDrag(-10.0, 10.0, nanovna::AxisDragZone::Middle, 18.0, 180.0);
     QCOMPARE(middle.max - middle.min, 20.0);
+    QVERIFY(middle.min < -10.0);
+    QVERIFY(middle.max < 10.0);
 
     const nanovna::AxisLimits upper =
-        nanovna::applyAxisZoneDrag(-10.0, 10.0, nanovna::AxisDragZone::Upper, 20.0, 180.0);
+        nanovna::applyAxisZoneDrag(-10.0, 10.0, nanovna::AxisDragZone::Upper, -20.0, 180.0);
     QCOMPARE(upper.min, -10.0);
     QVERIFY(upper.max > 10.0);
 }

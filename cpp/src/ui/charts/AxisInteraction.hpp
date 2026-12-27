@@ -64,7 +64,9 @@ struct AxisLimits {
                                            double widget_height, bool right_y_active = false);
 
 // pixel_delta is movement toward increasing data (X: +dx, Y: -dy).
-// Middle pans while preserving span. Lower keeps max anchored. Upper keeps min anchored.
+// All three zones pull the data with the cursor (SAS JMP):
+// Middle pans while preserving span. Lower keeps max anchored and moves min
+// with the drag. Upper keeps min anchored and moves max with the drag.
 [[nodiscard]] AxisLimits applyAxisZoneDrag(double min0, double max0, AxisDragZone zone,
                                            double pixel_delta, double axis_pixel_length,
                                            double min_span = kMinPositiveSpan,

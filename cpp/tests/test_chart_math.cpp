@@ -589,8 +589,10 @@ void TestChartMath::frequencyAxisZoomLimits()
     viewport.setPlotRect({0.0, 0.0, 100.0, 100.0});
     viewport.setHomeBounds({1.0e6, 2.0e6, -10.0, 0.0});
     viewport.reset();
+    const double span = viewport.xSpan();
     viewport.panPixels(200.0, 0.0);
-    QVERIFY(viewport.xMin() >= 0.0);
+    QVERIFY(viewport.xMin() < 0.0);
+    QCOMPARE(viewport.xSpan(), span);
     viewport.zoomAroundCursor(50.0, 50.0, 1e-9);
     QVERIFY(viewport.xSpan() >= 1.0);
 }

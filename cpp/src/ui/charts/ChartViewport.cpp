@@ -164,7 +164,6 @@ void ChartViewport::setMaxSpan(double max_x_span, double max_y_span)
 
 void ChartViewport::setFrequencyAxisLimits(bool enabled)
 {
-    frequency_axis_limits_ = enabled;
     if (enabled) {
         min_x_span_ = std::max(min_x_span_, 1.0);
     } else if (min_x_span_ <= 1.0) {
@@ -278,11 +277,6 @@ void ChartViewport::applyBounds(DataBounds bounds)
     bounds_.x_max = bounds_.x_min + x_span;
     bounds_.y_min = y_mid - 0.5 * y_span;
     bounds_.y_max = bounds_.y_min + y_span;
-    if (frequency_axis_limits_ && bounds_.x_min < 0.0) {
-        const double span = bounds_.xSpan();
-        bounds_.x_min = 0.0;
-        bounds_.x_max = bounds_.x_min + span;
-    }
 }
 
 void ChartViewport::zoomAroundCursor(double pixel_x, double pixel_y, double factor)

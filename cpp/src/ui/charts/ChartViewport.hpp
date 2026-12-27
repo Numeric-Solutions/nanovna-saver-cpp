@@ -93,7 +93,6 @@ private:
     double min_y_span_ = 1e-12;
     double max_x_span_ = 1e18;
     double max_y_span_ = 1e18;
-    bool frequency_axis_limits_ = false;
 };
 
 [[nodiscard]] double wheelZoomFactor(double angle_delta_y, double zoom_base = 0.9);

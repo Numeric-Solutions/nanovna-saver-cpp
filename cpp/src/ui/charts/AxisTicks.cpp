@@ -86,6 +86,9 @@ QString formatLinearTick(double value, double step)
             text.chop(1);
         }
     }
+    if (value < 0.0 && !text.startsWith(QLatin1Char('-'))) {
+        text.prepend(QLatin1Char('-'));
+    }
     return text;
 }
 
@@ -134,6 +137,9 @@ QString formatFrequencyTick(double freq_hz, double step_hz)
         if (text.endsWith(QLatin1Char('.'))) {
             text.chop(1);
         }
+    }
+    if (freq_hz < 0.0 && !text.startsWith(QLatin1Char('-'))) {
+        text.prepend(QLatin1Char('-'));
     }
     return text + suffix;
 }

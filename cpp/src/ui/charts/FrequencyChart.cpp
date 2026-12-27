@@ -631,16 +631,7 @@ void FrequencyChart::applyAxisDrag(double pixel_x, double pixel_y)
         const AxisLimits next =
             applyAxisZoneDrag(axis_drag_start_range_.xMin, axis_drag_start_range_.xMax, zone, delta,
                               plot.width);
-        double xmin = next.min;
-        double xmax = next.max;
-        if (zone == AxisDragZone::Lower && xmin < 0.0) {
-            xmin = 0.0;
-            xmax = axis_drag_start_range_.xMax;
-            if (!(xmax > xmin)) {
-                xmax = xmin + 1.0;
-            }
-        }
-        viewport_.setXBounds(xmin, xmax);
+        viewport_.setXBounds(next.min, next.max);
         emit viewportChanged();
     } else if (axisRegionIsYLeft(drag_axis_region_)) {
         const double delta = axis_drag_start_.y() - pixel_y;

@@ -251,6 +251,15 @@ DataBounds seriesBounds(const std::vector<ChartPoint> &series, double pad_fracti
         bounds.y_min = -1.0;
         bounds.y_max = 1.0;
     }
+    const double pad = std::isfinite(pad_fraction) && pad_fraction > 0.0 ? pad_fraction : 0.0;
+    const double x_span = bounds.xSpan();
+    if (pad > 0.0 && std::isfinite(x_span) && x_span > 0.0) {
+        const double x_pad = x_span * pad;
+        if (std::isfinite(x_pad)) {
+            bounds.x_min -= x_pad;
+            bounds.x_max += x_pad;
+        }
+    }
     const double y_pad = std::max(bounds.ySpan() * pad_fraction, 1e-9);
     bounds.y_min -= y_pad;
     bounds.y_max += y_pad;
