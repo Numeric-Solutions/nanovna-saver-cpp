@@ -21,7 +21,9 @@
 #include "session/VnaController.hpp"
 #include "ui/charts/FrequencyChart.hpp"
 #include "ui/charts/LogMagChart.hpp"
+#include "ui/charts/PhaseChart.hpp"
 #include "ui/charts/RealImagChart.hpp"
+#include "ui/charts/SWRChart.hpp"
 #include "ui/charts/SmithChart.hpp"
 #include "core/Formatting.hpp"
 #include "ui/charts/SmithGridMath.hpp"
@@ -65,6 +67,8 @@ private slots:
     void overlayChangeKeepsAxisDialogCancelSnapshot();
     void smithTogglePreservesCartesianOverlay();
     void flatRightYUsesMinimumSpan();
+    void swrAndPhaseKeepDefaultLeftYWithOverlays();
+    void cancelAfterOverlaySignalChangeKeepsNewRightY();
 };
 
 namespace {
@@ -629,6 +633,99 @@ void TestOverlayUi::flatRightYUsesMinimumSpan()
     chart.setOverlaySignal(nanovna::OverlaySignal::S11Phase);
     QVERIFY(chart.hasRightYAxis());
     QVERIFY(chart.viewport().rightYMax() - chart.viewport().rightYMin() >= 10.0);
+}
+
+void TestOverlayUi::swrAndPhaseKeepDefaultLeftYWithOverlays()
+{
+    const std::vector<nanovna::Datapoint> matched{
+        {1000000, 0.05, 0.0},
+        {2000000, 0.04, 0.01},
+        {3000000, 0.03, -0.01},
+    };
+
+    nanovna::SWRChart swr;
+    swr.setChartKind(nanovna::ChartKind::Swr);
+    swr.setPortSweeps(matched, sampleS21(), {}, {});
+    swr.setLiveData(matched);
+    swr.setOverlaySignal(nanovna::OverlaySignal::S11LogMag);
+    QCOMPARE(swr.resolvedOverlayAxis(), nanovna::ResolvedOverlayAxis::RightY);
+    QVERIFY(swr.viewport().yMin() <= 1.0);
+    QVERIFY(swr.viewport().yMax() >= 3.0);
+    QVERIFY(swr.viewport().yMax() <= 25.0);
+
+    swr.setOverlaySignal(nanovna::OverlaySignal::S11Swr);
+    swr.setOverlayAxis(nanovna::OverlayAxis::LeftY);
+    QCOMPARE(swr.resolvedOverlayAxis(), nanovna::ResolvedOverlayAxis::LeftY);
+    QVERIFY(swr.viewport().yMin() <= 1.0);
+    QVERIFY(swr.viewport().yMax() >= 3.0);
+    QVERIFY(swr.viewport().yMax() <= 25.0);
+
+    nanovna::PhaseChart phase;
+    phase.setChartKind(nanovna::ChartKind::PhaseS11);
+    phase.setPortSweeps(matched, sampleS21(), {}, {});
+    phase.setLiveData(matched);
+    phase.setOverlaySignal(nanovna::OverlaySignal::S11LogMag);
+    QCOMPARE(phase.resolvedOverlayAxis(), nanovna::ResolvedOverlayAxis::RightY);
+    QCOMPARE(phase.viewport().yMin(), -180.0);
+    QCOMPARE(phase.viewport().yMax(), 180.0);
+
+    phase.setOverlaySignal(nanovna::OverlaySignal::S21Phase);
+    QCOMPARE(phase.resolvedOverlayAxis(), nanovna::ResolvedOverlayAxis::LeftY);
+    QCOMPARE(phase.viewport().yMin(), -180.0);
+    QCOMPARE(phase.viewport().yMax(), 180.0);
+}
+
+void TestOverlayUi::cancelAfterOverlaySignalChangeKeepsNewRightY()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+    chart->setPortSweeps(sampleS11(), sampleS21(), {}, {});
+    chart->setLiveData(sampleS11());
+
+    nanovna::PaneOverlaySettings overlay;
+    overlay.signal = nanovna::OverlaySignal::S11Phase;
+    overlay.axis = nanovna::OverlayAxis::RightY;
+    chart->setOverlaySettings(overlay);
+    prepareChart(chart);
+    QVERIFY(chart->hasRightYAxis());
+
+    window.showAxisSettingsForChart(1, 2);
+    QApplication::processEvents();
+    nanovna::AxisSettingsDialog *dialog = window.axisSettingsDialog();
+    QVERIFY(dialog != nullptr);
+    auto *auto_right = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeRightY"));
+    auto *right_min = dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMin"));
+    auto *right_max = dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMax"));
+    QVERIFY(auto_right != nullptr);
+    QVERIFY(right_min != nullptr);
+    QVERIFY(right_max != nullptr);
+    auto_right->setChecked(false);
+    right_min->setFocus();
+    right_min->selectAll();
+    QTest::keyClicks(right_min, QStringLiteral("-10"));
+    right_max->setFocus();
+    right_max->selectAll();
+    QTest::keyClicks(right_max, QStringLiteral("10"));
+    QApplication::processEvents();
+    QVERIFY(!chart->viewport().autoRangeRightY());
+    QCOMPARE(chart->viewport().rightYMin(), -10.0);
+    QCOMPARE(chart->viewport().rightYMax(), 10.0);
+
+    overlay.signal = nanovna::OverlaySignal::S11Swr;
+    chart->setOverlaySettings(overlay);
+    QApplication::processEvents();
+    QVERIFY(chart->viewport().autoRangeRightY());
+    dialog->revertAndReject();
+    QApplication::processEvents();
+    QVERIFY(chart->viewport().autoRangeRightY());
+    QVERIFY(chart->viewport().rightYMin() != -10.0 || chart->viewport().rightYMax() != 10.0);
 }
 
 QTEST_MAIN(TestOverlayUi)

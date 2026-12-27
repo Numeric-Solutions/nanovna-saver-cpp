@@ -88,6 +88,7 @@ protected:
     [[nodiscard]] virtual QString primaryLegendName() const;
     [[nodiscard]] virtual QString secondaryLegendName() const;
     [[nodiscard]] virtual bool usesSecondaryLeftTrace() const;
+    virtual void adjustAutoLeftYBounds(double &y_min, double &y_max) const;
 
     QString y_axis_title_;
     QString x_axis_title_ = QStringLiteral("Frequency");

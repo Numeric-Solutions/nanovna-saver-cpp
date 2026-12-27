@@ -75,6 +75,19 @@ SignalUnit SWRChart::primarySignalUnit() const
     return SignalUnit::Swr;
 }
 
+void SWRChart::adjustAutoLeftYBounds(double &y_min, double &y_max) const
+{
+    if (y_min > 1.0) {
+        y_min = 1.0;
+    }
+    if (y_max < 3.0) {
+        y_max = 3.0;
+    }
+    if (y_max > clamp_max_) {
+        y_max = clamp_max_;
+    }
+}
+
 void SWRChart::populateContextMenu(QMenu *menu)
 {
     FrequencyChart::populateContextMenu(menu);

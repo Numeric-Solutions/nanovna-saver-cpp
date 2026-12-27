@@ -706,6 +706,7 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
         if (pane_chart != nullptr) {
             PaneOverlaySettings stored = pane_overlays_[static_cast<std::size_t>(pane_index)];
             const PaneOverlaySettings incoming = pane_chart->overlaySettings();
+            const bool signal_changed = stored.signal != incoming.signal;
             if (pane_chart->chartKind() == ChartKind::Smith) {
                 stored.smith_overlay_s21 = incoming.smith_overlay_s21;
             } else {
@@ -714,9 +715,18 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
             }
             pane_overlays_[static_cast<std::size_t>(pane_index)] = stored;
             persistPaneOverlays();
-            if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()
-                && pane_chart->hasCartesianAxes()) {
-                axis_settings_dialog_->refreshRightYAvailability(pane_index, pane_chart->cartesianAxisRange());
+            if (pane_chart->hasCartesianAxes()) {
+                const ChartAxisRange live = pane_chart->cartesianAxisRange();
+                if (signal_changed) {
+                    ChartAxisRange &snapshot = axis_range_snapshot_[static_cast<std::size_t>(pane_index)];
+                    snapshot.autoRangeRightY = live.autoRangeRightY;
+                    snapshot.rightYMin = live.rightYMin;
+                    snapshot.rightYMax = live.rightYMax;
+                    snapshot.hasRightY = live.hasRightY;
+                }
+                if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+                    axis_settings_dialog_->refreshRightYAvailability(pane_index, live);
+                }
             }
         }
     });

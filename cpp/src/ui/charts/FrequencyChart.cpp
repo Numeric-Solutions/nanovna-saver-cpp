@@ -183,6 +183,12 @@ bool FrequencyChart::usesSecondaryLeftTrace() const
     return false;
 }
 
+void FrequencyChart::adjustAutoLeftYBounds(double &y_min, double &y_max) const
+{
+    static_cast<void>(y_min);
+    static_cast<void>(y_max);
+}
+
 bool FrequencyChart::overlayDataAvailable() const
 {
     if (!supportsFrequencyOverlay() || overlay_.signal == OverlaySignal::None) {
@@ -265,6 +271,7 @@ void FrequencyChart::applyFreshAutoBounds()
         if (viewport_.autoRangeY() && !left.empty()) {
             home.y_min = bounds.y_min;
             home.y_max = bounds.y_max;
+            adjustAutoLeftYBounds(home.y_min, home.y_max);
         }
         viewport_.setHomeBounds(home);
     }
