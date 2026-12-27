@@ -42,7 +42,8 @@ Plotting and UI upgrades in this fork:
   optional **Overlay S21**
 - Pop-out chart windows (**Pop Out Chart** / **Dock Back to Main Window**)
 - Igor-style two-pane **Trace Style…** dialog with an embedded 45-swatch
-  GNOME HIG 9×5 color picker, Point markers, Hide trace, and a dedicated
+  color picker (**Classic Material**, **GNOME HIG**, **Scientific**,
+  **Lab / Oscilloscope**), Point markers, Hide trace, and a dedicated
   3rd-trace slot for Real / Imag overlays
 - Igor-style **Axis Settings…** dialog (horizontal/vertical gridlines, X/Y
   minor ticks, axis font size, per-chart Auto/Manual range). Double-click

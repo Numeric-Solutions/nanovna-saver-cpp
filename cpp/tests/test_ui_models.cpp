@@ -55,6 +55,8 @@ private slots:
     void corruptAxisStyleSettingsFallBackSafely();
     void driverOverrideSettingsRoundTrip();
     void corruptDriverOverrideFallsBackToAuto();
+    void colorPickerPaletteSettingsRoundTrip();
+    void corruptColorPickerPaletteFallsBackToClassicMaterial();
 };
 
 void TestUiModels::startStopCenterSpanSync()
@@ -446,6 +448,42 @@ void TestUiModels::corruptDriverOverrideFallsBackToAuto()
 
     settings.setValue(QStringLiteral("hardware/driverOverride"), QStringLiteral("VNA6000"));
     QCOMPARE(nanovna::loadDriverOverride(settings), nanovna::VnaDriverOverride::VNA6000);
+}
+
+void TestUiModels::colorPickerPaletteSettingsRoundTrip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("palette.ini")), QSettings::IniFormat);
+    QCOMPARE(nanovna::loadColorPickerPalette(settings), nanovna::ColorPaletteId::ClassicMaterial);
+
+    nanovna::saveColorPickerPalette(settings, nanovna::ColorPaletteId::GnomeHig);
+    settings.sync();
+    QCOMPARE(nanovna::loadColorPickerPalette(settings), nanovna::ColorPaletteId::GnomeHig);
+
+    nanovna::saveColorPickerPalette(settings, nanovna::ColorPaletteId::Scientific);
+    QCOMPARE(nanovna::loadColorPickerPalette(settings), nanovna::ColorPaletteId::Scientific);
+
+    nanovna::saveColorPickerPalette(settings, nanovna::ColorPaletteId::LabOscilloscope);
+    QCOMPARE(nanovna::loadColorPickerPalette(settings), nanovna::ColorPaletteId::LabOscilloscope);
+}
+
+void TestUiModels::corruptColorPickerPaletteFallsBackToClassicMaterial()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("palette-corrupt.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("display/colorPickerPalette"), QStringLiteral("neon-disco"));
+    QCOMPARE(nanovna::loadColorPickerPalette(settings), nanovna::ColorPaletteId::ClassicMaterial);
+
+    settings.setValue(QStringLiteral("display/colorPickerPalette"), QStringLiteral(""));
+    QCOMPARE(nanovna::loadColorPickerPalette(settings), nanovna::ColorPaletteId::ClassicMaterial);
+
+    settings.setValue(QStringLiteral("display/colorPickerPalette"), 99);
+    QCOMPARE(nanovna::loadColorPickerPalette(settings), nanovna::ColorPaletteId::ClassicMaterial);
+
+    settings.setValue(QStringLiteral("display/colorPickerPalette"), QStringLiteral("GNOME HIG"));
+    QCOMPARE(nanovna::loadColorPickerPalette(settings), nanovna::ColorPaletteId::GnomeHig);
 }
 
 QTEST_MAIN(TestUiModels)

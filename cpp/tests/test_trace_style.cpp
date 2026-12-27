@@ -37,6 +37,9 @@ private slots:
     void clampAndSanitize();
     void gnomeHigPaletteIntegrity();
     void gnomeHigAllFortyFiveHexValues();
+    void colorPalettesHaveFortyFiveOpaqueSwatches();
+    void classicMaterialContainsPhase3AndAmber();
+    void colorPaletteIdRoundTripAndFallback();
     void dashPatterns();
     void clippedDashesAtExtremeZoom();
     void singlePointFallbackDot();
@@ -172,6 +175,103 @@ void TestTraceStyle::gnomeHigAllFortyFiveHexValues()
                      QString::fromLatin1(hex[index]));
         }
     }
+}
+
+void TestTraceStyle::colorPalettesHaveFortyFiveOpaqueSwatches()
+{
+    QCOMPARE(nanovna::kColorPaletteColumns, 9);
+    QCOMPARE(nanovna::kColorPaletteRows, 5);
+    QCOMPARE(nanovna::kColorPaletteSwatchCount, 45);
+    QCOMPARE(nanovna::kColorPaletteCount, 4);
+
+    const char *gnome_hex[nanovna::kGnomeHigSwatchCount] = {
+        "#99c1f1", "#62a0ea", "#3584e4", "#1c71d8", "#1a5fb4", "#8ff0a4", "#57e389", "#33d17a",
+        "#2ec27e", "#26a269", "#f9f06b", "#f8e45c", "#f6d32d", "#f5c211", "#e5a50a", "#ffbe6f",
+        "#ffa348", "#ff7800", "#e66100", "#c64600", "#f66151", "#ed333b", "#e01b24", "#c01c28",
+        "#a51d2d", "#dc8add", "#c061cb", "#9141ac", "#813d9c", "#613583", "#cdab8f", "#b5835a",
+        "#986a44", "#865e3c", "#63452c", "#ffffff", "#f6f5f4", "#deddda", "#c0bfbc", "#9a9996",
+        "#77767b", "#5e5c64", "#3d3846", "#241f31", "#000000",
+    };
+
+    for (const nanovna::ColorPaletteId id : nanovna::colorPaletteIds()) {
+        QCOMPARE(static_cast<int>(nanovna::colorPalette(id).size()), 45);
+        QVERIFY(!nanovna::colorPaletteName(id).isEmpty());
+        int opaque = 0;
+        for (int column = 0; column < nanovna::kColorPaletteColumns; ++column) {
+            int previous_luma = 1000;
+            for (int row = 0; row < nanovna::kColorPaletteRows; ++row) {
+                const QColor color = nanovna::colorPaletteSwatch(id, column, row);
+                QVERIFY2(color.isValid(), qPrintable(nanovna::colorPaletteName(id)));
+                QCOMPARE(color.alpha(), 255);
+                QVERIFY(nanovna::colorPaletteContains(id, color));
+                QVERIFY(!nanovna::colorPaletteSwatchName(id, column, row).isEmpty());
+                const int luma = (color.red() * 299 + color.green() * 587 + color.blue() * 114) / 1000;
+                QVERIFY2(luma < previous_luma,
+                         qPrintable(QStringLiteral("%1 column %2 row %3")
+                                        .arg(nanovna::colorPaletteName(id))
+                                        .arg(column)
+                                        .arg(row)));
+                previous_luma = luma;
+                ++opaque;
+                if (id == nanovna::ColorPaletteId::GnomeHig) {
+                    const int index = column * nanovna::kGnomeHigRows + row;
+                    QCOMPARE(nanovna::colorToHex(color), QString::fromLatin1(gnome_hex[index]));
+                    QCOMPARE(nanovna::gnomeHigSwatch(column, row), color);
+                }
+            }
+        }
+        QCOMPARE(opaque, 45);
+        QVERIFY(!nanovna::colorPaletteSwatch(id, -1, 0).isValid());
+        QVERIFY(!nanovna::colorPaletteContains(id, QColor()));
+    }
+
+    QCOMPARE(nanovna::colorPaletteName(nanovna::ColorPaletteId::ClassicMaterial),
+             QStringLiteral("Classic Material"));
+    QCOMPARE(nanovna::colorPaletteName(nanovna::ColorPaletteId::GnomeHig), QStringLiteral("GNOME HIG"));
+    QCOMPARE(nanovna::colorPaletteName(nanovna::ColorPaletteId::Scientific),
+             QStringLiteral("Scientific (Colorblind-Safe)"));
+    QCOMPARE(nanovna::colorPaletteName(nanovna::ColorPaletteId::LabOscilloscope),
+             QStringLiteral("Lab / Oscilloscope"));
+}
+
+void TestTraceStyle::classicMaterialContainsPhase3AndAmber()
+{
+    const nanovna::ColorPaletteId id = nanovna::ColorPaletteId::ClassicMaterial;
+    QVERIFY(nanovna::colorPaletteContains(id, QColor(QStringLiteral("#ffc107"))));
+    QVERIFY(nanovna::colorPaletteContains(id, QColor(QStringLiteral("#42a5f5"))));
+    QVERIFY(nanovna::colorPaletteContains(id, QColor(QStringLiteral("#66bb6a"))));
+    QVERIFY(nanovna::colorPaletteContains(id, QColor(QStringLiteral("#ef5350"))));
+    QVERIFY(nanovna::colorPaletteContains(id, QColor(QStringLiteral("#ce93d8"))));
+    QVERIFY(nanovna::colorPaletteContains(id, QColor(QStringLiteral("#26c6da"))));
+    QVERIFY(nanovna::colorPaletteContains(id, QColor(QStringLiteral("#ff7043"))));
+    QCOMPARE(nanovna::colorToHex(nanovna::colorPaletteSwatch(id, 0, 0)), QStringLiteral("#90caf9"));
+    QCOMPARE(nanovna::colorToHex(nanovna::colorPaletteSwatch(id, 3, 3)), QStringLiteral("#ffc107"));
+    QCOMPARE(nanovna::colorToHex(nanovna::colorPaletteSwatch(id, 8, 0)), QStringLiteral("#ffffff"));
+    QCOMPARE(nanovna::colorToHex(nanovna::colorPaletteSwatch(id, 8, 4)), QStringLiteral("#263238"));
+}
+
+void TestTraceStyle::colorPaletteIdRoundTripAndFallback()
+{
+    for (const nanovna::ColorPaletteId id : nanovna::colorPaletteIds()) {
+        bool ok = false;
+        QCOMPARE(nanovna::colorPaletteFromKey(nanovna::colorPaletteKey(id), &ok), id);
+        QVERIFY(ok);
+        QCOMPARE(nanovna::colorPaletteFromKey(nanovna::colorPaletteName(id), &ok), id);
+        QVERIFY(ok);
+        QCOMPARE(nanovna::sanitizeColorPalette(id), id);
+    }
+
+    bool ok = true;
+    QCOMPARE(nanovna::colorPaletteFromKey(QStringLiteral("not-a-palette"), &ok),
+             nanovna::kDefaultColorPalette);
+    QVERIFY(!ok);
+    QCOMPARE(nanovna::colorPaletteFromKey(QStringLiteral(""), &ok), nanovna::kDefaultColorPalette);
+    QVERIFY(!ok);
+    QCOMPARE(nanovna::colorPaletteFromKey(QStringLiteral("99"), &ok), nanovna::kDefaultColorPalette);
+    QVERIFY(!ok);
+    QCOMPARE(nanovna::kDefaultColorPalette, nanovna::ColorPaletteId::ClassicMaterial);
+    QCOMPARE(nanovna::sanitizeColorPalette(static_cast<nanovna::ColorPaletteId>(42)),
+             nanovna::kDefaultColorPalette);
 }
 
 void TestTraceStyle::dashPatterns()

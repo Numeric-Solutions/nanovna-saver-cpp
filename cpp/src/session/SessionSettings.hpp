@@ -67,6 +67,9 @@ void saveTraceStyles(QSettings &settings, const TraceStyleSet &styles);
 [[nodiscard]] TraceStyleSet loadTraceStyles(const QSettings &settings, ChartThemeMode mode);
 void resetTraceStyles(QSettings &settings);
 
+void saveColorPickerPalette(QSettings &settings, ColorPaletteId palette);
+[[nodiscard]] ColorPaletteId loadColorPickerPalette(const QSettings &settings);
+
 void savePaneOverlaySettings(QSettings &settings, const std::array<PaneOverlaySettings, 4> &panes);
 [[nodiscard]] std::array<PaneOverlaySettings, 4> loadPaneOverlaySettings(const QSettings &settings);
 

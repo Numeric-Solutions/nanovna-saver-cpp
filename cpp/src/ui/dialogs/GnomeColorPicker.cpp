@@ -19,11 +19,16 @@
 
 #include "ui/dialogs/GnomeColorPicker.hpp"
 
+#include "session/SessionSettings.hpp"
+
 #include <QColorDialog>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QSettings>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -49,6 +54,15 @@ QString swatchBorder(const QColor &color, bool selected)
                                        : QStringLiteral("2px solid #ffffff");
 }
 
+int comboIndexForPalette(const QComboBox *combo, ColorPaletteId palette)
+{
+    if (combo == nullptr) {
+        return 0;
+    }
+    const int index = combo->findData(static_cast<int>(sanitizeColorPalette(palette)));
+    return index >= 0 ? index : 0;
+}
+
 }  // namespace
 
 GnomeColorPickerDialog::GnomeColorPickerDialog(QColor initial, QWidget *parent)
@@ -56,26 +70,39 @@ GnomeColorPickerDialog::GnomeColorPickerDialog(QColor initial, QWidget *parent)
     , selected_(initial.isValid() ? initial : QColor(0x99, 0xc1, 0xf1))
 {
     setObjectName(QStringLiteral("gnomeColorPicker"));
-    setWindowTitle(QStringLiteral("GNOME HIG colors"));
+    setWindowTitle(QStringLiteral("Colors"));
     auto *root = new QVBoxLayout(this);
-    root->addWidget(new QLabel(QStringLiteral("Adwaita 9×5 palette"), this));
+
+    auto *palette_row = new QHBoxLayout();
+    auto *palette_label = new QLabel(QStringLiteral("Palette:"), this);
+    palette_label->setObjectName(QStringLiteral("gnomePaletteLabel"));
+    palette_combo_ = new QComboBox(this);
+    palette_combo_->setObjectName(QStringLiteral("gnomePaletteCombo"));
+    palette_combo_->setToolTip(QStringLiteral("Choose a 9×5 color palette"));
+    for (const ColorPaletteId id : colorPaletteIds()) {
+        palette_combo_->addItem(colorPaletteName(id), static_cast<int>(id));
+    }
+    palette_row->addWidget(palette_label);
+    palette_row->addWidget(palette_combo_, 1);
+    root->addLayout(palette_row);
+
+    palette_caption_ = new QLabel(this);
+    palette_caption_->setObjectName(QStringLiteral("gnomePaletteCaption"));
+    root->addWidget(palette_caption_);
 
     auto *grid = new QGridLayout();
     grid->setSpacing(4);
-    for (int column = 0; column < kGnomeHigColumns; ++column) {
-        for (int row = 0; row < kGnomeHigRows; ++row) {
-            const int index = column * kGnomeHigRows + row;
-            const QColor color = gnomeHigSwatch(column, row);
+    for (int column = 0; column < kColorPaletteColumns; ++column) {
+        for (int row = 0; row < kColorPaletteRows; ++row) {
+            const int index = column * kColorPaletteRows + row;
             auto *button = new QToolButton(this);
             button->setObjectName(QStringLiteral("gnomeSwatch_%1_%2").arg(column).arg(row));
             button->setFixedSize(28, 28);
-            button->setToolTip(QStringLiteral("%1 (%2)").arg(gnomeHigSwatchName(column, row),
-                                                            colorToHex(color)));
-            button->setStyleSheet(QStringLiteral("QToolButton { background-color: %1; border: 1px solid #5e5c64; }")
-                                      .arg(colorToHex(color)));
             grid->addWidget(button, row, column);
             swatches_[static_cast<std::size_t>(index)] = button;
-            connect(button, &QToolButton::clicked, this, [this, color]() { chooseColor(color); });
+            connect(button, &QToolButton::clicked, this, [this, column, row]() {
+                chooseColor(colorPaletteSwatch(palette_, column, row));
+            });
         }
     }
     root->addLayout(grid);
@@ -87,16 +114,27 @@ GnomeColorPickerDialog::GnomeColorPickerDialog(QColor initial, QWidget *parent)
     connect(custom, &QPushButton::clicked, this, &GnomeColorPickerDialog::openCustomDialog);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    buttons->setObjectName(QStringLiteral("gnomeColorPickerButtons"));
     if (QPushButton *ok_btn = buttons->button(QDialogButtonBox::Ok)) {
+        ok_btn->setObjectName(QStringLiteral("gnomeColorPickerOk"));
         ok_btn->setToolTip(QStringLiteral("Use the selected color"));
     }
     if (QPushButton *cancel_btn = buttons->button(QDialogButtonBox::Cancel)) {
+        cancel_btn->setObjectName(QStringLiteral("gnomeColorPickerCancel"));
         cancel_btn->setToolTip(QStringLiteral("Keep the previous color"));
     }
     root->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    refreshSelection();
+
+    QSettings settings;
+    applyPalette(loadColorPickerPalette(settings), false);
+    connect(palette_combo_, &QComboBox::currentIndexChanged, this, [this](int) {
+        if (palette_combo_ == nullptr) {
+            return;
+        }
+        applyPalette(static_cast<ColorPaletteId>(palette_combo_->currentData().toInt()), true);
+    });
 }
 
 void GnomeColorPickerDialog::setSelectedColor(const QColor &color)
@@ -105,6 +143,11 @@ void GnomeColorPickerDialog::setSelectedColor(const QColor &color)
         selected_ = color;
         refreshSelection();
     }
+}
+
+void GnomeColorPickerDialog::setPalette(ColorPaletteId palette)
+{
+    applyPalette(palette, true);
 }
 
 void GnomeColorPickerDialog::chooseColor(const QColor &color)
@@ -121,16 +164,54 @@ void GnomeColorPickerDialog::openCustomDialog()
     }
 }
 
-void GnomeColorPickerDialog::refreshSelection()
+void GnomeColorPickerDialog::applyPalette(ColorPaletteId palette, bool persist)
 {
-    for (int column = 0; column < kGnomeHigColumns; ++column) {
-        for (int row = 0; row < kGnomeHigRows; ++row) {
-            const int index = column * kGnomeHigRows + row;
+    palette_ = sanitizeColorPalette(palette);
+    if (palette_combo_ != nullptr) {
+        const bool blocked = palette_combo_->blockSignals(true);
+        palette_combo_->setCurrentIndex(comboIndexForPalette(palette_combo_, palette_));
+        palette_combo_->blockSignals(blocked);
+    }
+    if (palette_caption_ != nullptr) {
+        palette_caption_->setText(QStringLiteral("%1 9×5 palette").arg(colorPaletteName(palette_)));
+    }
+    refreshPaletteGrid();
+    refreshSelection();
+    if (persist) {
+        QSettings settings;
+        saveColorPickerPalette(settings, palette_);
+    }
+}
+
+void GnomeColorPickerDialog::refreshPaletteGrid()
+{
+    for (int column = 0; column < kColorPaletteColumns; ++column) {
+        for (int row = 0; row < kColorPaletteRows; ++row) {
+            const int index = column * kColorPaletteRows + row;
             QToolButton *button = swatches_[static_cast<std::size_t>(index)];
             if (button == nullptr) {
                 continue;
             }
-            const QColor color = gnomeHigSwatch(column, row);
+            const QColor color = colorPaletteSwatch(palette_, column, row);
+            button->setToolTip(QStringLiteral("%1 (%2)").arg(colorPaletteSwatchName(palette_, column, row),
+                                                            colorToHex(color)));
+            button->setStyleSheet(
+                QStringLiteral("QToolButton { background-color: %1; border: 1px solid #5e5c64; }")
+                    .arg(colorToHex(color)));
+        }
+    }
+}
+
+void GnomeColorPickerDialog::refreshSelection()
+{
+    for (int column = 0; column < kColorPaletteColumns; ++column) {
+        for (int row = 0; row < kColorPaletteRows; ++row) {
+            const int index = column * kColorPaletteRows + row;
+            QToolButton *button = swatches_[static_cast<std::size_t>(index)];
+            if (button == nullptr) {
+                continue;
+            }
+            const QColor color = colorPaletteSwatch(palette_, column, row);
             const bool selected = color.rgb() == selected_.rgb();
             button->setStyleSheet(
                 QStringLiteral("QToolButton { background-color: %1; border: %2; }")
@@ -144,7 +225,7 @@ ColorSwatchButton::ColorSwatchButton(QWidget *parent)
 {
     setObjectName(QStringLiteral("colorSwatchButton"));
     setFixedSize(48, 24);
-    setToolTip(QStringLiteral("Choose a GNOME HIG or custom color"));
+    setToolTip(QStringLiteral("Choose a palette or custom color"));
     connect(this, &QPushButton::clicked, this, &ColorSwatchButton::openPicker);
     refreshAppearance();
 }
