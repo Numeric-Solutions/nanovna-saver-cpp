@@ -367,6 +367,10 @@ void TestUiPolish::tooltipsOnKeyControls()
     QApplication::processEvents();
 
     requireTooltip(window.findChild<QComboBox *>(QStringLiteral("serialPort")), "serialPort");
+    QComboBox *serial_model = window.findChild<QComboBox *>(QStringLiteral("serialModel"));
+    requireTooltip(serial_model, "serialModel");
+    QVERIFY(serial_model->toolTip().contains(QStringLiteral("Auto-detect")));
+    QVERIFY(serial_model->toolTip().contains(QStringLiteral("VNA6000")));
     requireTooltip(window.findChild<QPushButton *>(QStringLiteral("serialRescan")), "serialRescan");
     requireTooltip(window.findChild<QPushButton *>(QStringLiteral("serialConnect")), "serialConnect");
     requireTooltip(window.findChild<QSpinBox *>(QStringLiteral("serialPoints")), "serialPoints");

@@ -17,8 +17,12 @@ not the application documented here.
 
 1. Plug in the instrument and click **Rescan** in **Serial port control**.
 2. Choose a discovered port, or choose **ReplayVNA (Demo)** for offline use.
-3. Click **Connect**. The button shows **Connecting…** and ignores a second
+3. Leave **Model** on **Auto-detect**, or pick the matching driver. Choose
+   **NanoRFE VNA6000 (6 GHz)** to enable the full 50 kHz–6 GHz range on
+   VNA6000 hardware.
+4. Click **Connect**. The button shows **Connecting…** and ignores a second
    click until the attempt finishes. When connected it becomes **Disconnect**.
+   **Port** and **Model** stay disabled while connecting or connected.
 
 Supported families:
 
@@ -26,10 +30,12 @@ Supported families:
 | --- | --- |
 | NanoVNA / NanoVNA-H / NanoVNA-H4 | V1 ASCII |
 | NanoVNA-V2 | V2 binary. Auto-detect currently uses S-A-A-2 limits (3–4.4 GHz). |
+| NanoRFE VNA6000 | V2 binary, 50 kHz–6 GHz. Select **NanoRFE VNA6000 (6 GHz)** in **Model**. |
 | LiteVNA 64 / LiteVNA 67 | LiteVNA binary (50 kHz–6.3 GHz) |
 
-The 6 GHz NanoRFE VNA6000 driver profile exists in `nanovna_hardware` and
-is not yet selectable from the GUI. **LibreVNA is not supported.** After
+**Auto-detect** is the default and works for most VNAs. Upstream auto-detect
+still treats a V2 indicate reply as S-A-A-2, so a VNA6000 needs the explicit
+**Model** selection for 6 GHz sweeps. **LibreVNA is not supported.** After
 connect, the panel shows the device name, firmware, frequency limits,
 point count, and IF bandwidth.
 

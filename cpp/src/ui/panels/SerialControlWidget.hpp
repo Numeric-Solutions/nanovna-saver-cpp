@@ -19,6 +19,8 @@
 
 #pragma once
 
+#include "hardware/VnaFactory.h"
+
 #include <QGroupBox>
 
 class QComboBox;
@@ -40,6 +42,11 @@ public:
     void refresh();
     void setPoints(int points);
     [[nodiscard]] int points() const;
+    void setDriverOverride(VnaDriverOverride driver_override);
+    [[nodiscard]] VnaDriverOverride driverOverride() const;
+
+signals:
+    void driverOverrideChanged(nanovna::VnaDriverOverride driver_override);
 
 private:
     void rebuildPorts();
@@ -48,6 +55,7 @@ private:
 
     VnaController *controller_ = nullptr;
     QComboBox *port_combo_ = nullptr;
+    QComboBox *model_combo_ = nullptr;
     QPushButton *rescan_button_ = nullptr;
     QPushButton *connect_button_ = nullptr;
     QPushButton *load_replay_button_ = nullptr;

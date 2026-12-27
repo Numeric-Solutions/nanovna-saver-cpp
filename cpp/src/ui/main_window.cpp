@@ -20,6 +20,7 @@
 #include "ui/main_window.hpp"
 
 #include "core/Export.hpp"
+#include "core/Formatting.hpp"
 #include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/FileExtension.hpp"
@@ -425,6 +426,8 @@ void MainWindow::buildUi()
     auto *left_host = new QWidget(splitter);
     auto *left = new QVBoxLayout(left_host);
     serial_panel_ = new SerialControlWidget(controller_, left_host);
+    connect(serial_panel_, &SerialControlWidget::driverOverrideChanged, this,
+            [this](VnaDriverOverride) { persistSettings(); });
     sweep_panel_ = new SweepControlWidget(controller_, left_host);
     marker_panel_ = new MarkerControlWidget(controller_, left_host);
     left->addWidget(serial_panel_);
@@ -461,6 +464,7 @@ void MainWindow::buildUi()
     connect(controller_, &VnaController::referenceChanged, this, &MainWindow::applySweepToCharts);
     connect(controller_, &VnaController::markersChanged, this, &MainWindow::applySweepToCharts);
     connect(controller_, &VnaController::connectionChanged, this, [this](bool) { updateStatus(); });
+    connect(controller_, &VnaController::deviceInfoChanged, this, [this]() { updateStatus(); });
     connect(controller_, &VnaController::connectingChanged, this, [this](bool connecting) {
         if (connecting) {
             status_connection_->setText(QStringLiteral("Connecting…"));
@@ -903,7 +907,11 @@ void MainWindow::updateStatus()
     if (controller_->isConnecting()) {
         status_connection_->setText(QStringLiteral("Connecting…"));
     } else if (controller_->isConnected()) {
-        status_connection_->setText(QStringLiteral("Connected: %1").arg(controller_->deviceInfo().name));
+        const DeviceInfo &info = controller_->deviceInfo();
+        status_connection_->setText(
+            QStringLiteral("Connected: %1  %2 – %3")
+                .arg(info.name, formatFrequency(static_cast<double>(info.min_freq_hz)),
+                     formatFrequency(static_cast<double>(info.max_freq_hz))));
     } else {
         status_connection_->setText(QStringLiteral("Disconnected"));
     }
@@ -932,6 +940,9 @@ void MainWindow::persistSettings()
             sweep.points = serial_panel_->points();
         }
         saveSweepSettings(settings, sweep);
+    }
+    if (serial_panel_ != nullptr) {
+        saveDriverOverride(settings, serial_panel_->driverOverride());
     }
 }
 
@@ -962,6 +973,7 @@ void MainWindow::applyPersistedSweep()
     }
     if (serial_panel_ != nullptr) {
         serial_panel_->setPoints(sweep.points);
+        serial_panel_->setDriverOverride(loadDriverOverride(settings));
     }
     if (controller_ != nullptr) {
         controller_->setSweepRange(sweep.start_hz, sweep.stop_hz, sweep.segments, sweep.points);

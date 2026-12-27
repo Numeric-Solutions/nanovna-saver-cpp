@@ -113,6 +113,12 @@ void VnaController::ensureThread()
         emit errorOccurred(message);
     });
     thread_->start();
+    if (transport_factory_) {
+        TransportFactory copy = transport_factory_;
+        QMetaObject::invokeMethod(
+            worker_, [worker = worker_, copy]() { worker->setTransportFactory(copy); },
+            Qt::BlockingQueuedConnection);
+    }
 }
 
 SweepWorker *VnaController::sweepWorker() const
@@ -239,7 +245,12 @@ void VnaController::connectReplay(const QString &touchstone_path)
         Qt::QueuedConnection);
 }
 
-void VnaController::connectSerial(const QString &port_name)
+void VnaController::connectSerial(const QString &port_name, VnaDriverOverride driver_override)
+{
+    connectToPort(port_name, driver_override);
+}
+
+void VnaController::connectToPort(const QString &port_name, VnaDriverOverride driver_override)
 {
     if (connecting_) {
         return;
@@ -247,10 +258,23 @@ void VnaController::connectSerial(const QString &port_name)
     ensureThread();
     stopSweep();
     connecting_ = true;
+    driver_override_ = driver_override;
+    last_serial_port_ = port_name;
     emit connectingChanged(true);
     emit statusMessage(QStringLiteral("Connecting…"));
     QMetaObject::invokeMethod(
-        worker_, [this, port_name]() { worker_->connectSerial(port_name); }, Qt::QueuedConnection);
+        worker_,
+        [this, port_name, driver_override]() { worker_->connectSerial(port_name, driver_override); },
+        Qt::QueuedConnection);
+}
+
+void VnaController::setTransportFactory(TransportFactory factory)
+{
+    transport_factory_ = std::move(factory);
+    ensureThread();
+    TransportFactory copy = transport_factory_;
+    QMetaObject::invokeMethod(
+        worker_, [this, copy]() { worker_->setTransportFactory(copy); }, Qt::BlockingQueuedConnection);
 }
 
 void VnaController::disconnectDevice()

@@ -55,6 +55,7 @@ private:
     void syncFromStartStop();
     void syncFromCenterSpan();
     void applyRangeToController();
+    void revalidateAgainstDevice();
     void updateButtons();
 
     VnaController *controller_ = nullptr;

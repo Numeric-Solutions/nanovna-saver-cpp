@@ -152,7 +152,12 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
         connect(controller_, &VnaController::progressChanged, this, [this](double percent) {
             progress_->setValue(static_cast<int>(percent));
         });
-        connect(controller_, &VnaController::connectionChanged, this, [this](bool) { updateButtons(); });
+        connect(controller_, &VnaController::connectionChanged, this, [this](bool) {
+            updateButtons();
+            revalidateAgainstDevice();
+        });
+        connect(controller_, &VnaController::deviceInfoChanged, this,
+                [this]() { revalidateAgainstDevice(); });
         connect(controller_, &VnaController::sweepStarted, this, &SweepControlWidget::updateButtons);
         connect(controller_, &VnaController::sweepFinished, this, &SweepControlWidget::updateButtons);
         connect(controller_, &VnaController::freezeChanged, this, [this](bool frozen) {
@@ -229,6 +234,29 @@ void SweepControlWidget::syncFromCenterSpan()
     setFreqEdit(span_edit_, parsed.range.spanHz());
     applyRangeToController();
     syncing_ = false;
+}
+
+void SweepControlWidget::revalidateAgainstDevice()
+{
+    if (syncing_ || start_edit_ == nullptr || stop_edit_ == nullptr) {
+        return;
+    }
+    const std::int64_t min_hz =
+        controller_ != nullptr && controller_->isConnected() ? controller_->deviceInfo().min_freq_hz : 1;
+    const std::int64_t max_hz =
+        controller_ != nullptr && controller_->isConnected() ? controller_->deviceInfo().max_freq_hz : 0;
+    const SweepRangeParse parsed =
+        parseStartStopText(start_edit_->text(), stop_edit_->text(), min_hz, max_hz);
+    if (!parsed.ok) {
+        validation_label_->setText(parsed.error);
+        start_edit_->setStyleSheet(QStringLiteral("QLineEdit { color: #c62828; }"));
+        stop_edit_->setStyleSheet(QStringLiteral("QLineEdit { color: #c62828; }"));
+        return;
+    }
+    validation_label_->clear();
+    start_edit_->setStyleSheet(QString());
+    stop_edit_->setStyleSheet(QString());
+    last_valid_range_ = parsed.range;
 }
 
 void SweepControlWidget::applyRangeToController()

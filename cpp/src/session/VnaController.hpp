@@ -23,6 +23,8 @@
 #include "core/RFTools.hpp"
 #include "hardware/DeviceDiscovery.h"
 #include "hardware/SweepSettings.h"
+#include "hardware/Transport.h"
+#include "hardware/VnaFactory.h"
 #include "ui/charts/MarkerModel.hpp"
 
 #include <QMetaType>
@@ -31,6 +33,7 @@
 #include <QStringList>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -75,11 +78,19 @@ public:
     [[nodiscard]] const std::vector<DiscoveredInterface> &ports() const noexcept { return ports_; }
 
     void connectReplay(const QString &touchstone_path = {});
-    void connectSerial(const QString &port_name);
+    void connectSerial(const QString &port_name,
+                       VnaDriverOverride driver_override = VnaDriverOverride::Auto);
+    void connectToPort(const QString &port_name,
+                       VnaDriverOverride driver_override = VnaDriverOverride::Auto);
     void disconnectDevice();
     [[nodiscard]] bool isConnected() const noexcept { return connected_; }
     [[nodiscard]] bool isConnecting() const noexcept { return connecting_; }
     [[nodiscard]] const DeviceInfo &deviceInfo() const noexcept { return device_; }
+    [[nodiscard]] VnaDriverOverride driverOverride() const noexcept { return driver_override_; }
+    [[nodiscard]] QString lastSerialPort() const { return last_serial_port_; }
+
+    using TransportFactory = std::function<std::unique_ptr<ITransport>(const QString &port_name)>;
+    void setTransportFactory(TransportFactory factory);
 
     void setSweepRange(std::int64_t start_hz, std::int64_t stop_hz, int segments, int points);
     void setSweepMode(SweepMode mode, int averages = 3, int truncates = 0);
@@ -167,6 +178,9 @@ private:
     HardwareWorker *worker_ = nullptr;
     SweepSettings sweep_{};
     DeviceInfo device_{};
+    VnaDriverOverride driver_override_ = VnaDriverOverride::Auto;
+    QString last_serial_port_;
+    TransportFactory transport_factory_;
     std::vector<DiscoveredInterface> ports_;
     std::vector<Datapoint> live_s11_;
     std::vector<Datapoint> live_s21_;

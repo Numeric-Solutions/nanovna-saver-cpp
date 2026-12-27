@@ -20,6 +20,7 @@
 #pragma once
 
 #include "hardware/SweepSettings.h"
+#include "hardware/VnaFactory.h"
 #include "ui/charts/AxisStyle.hpp"
 #include "ui/charts/ChartTheme.hpp"
 #include "ui/charts/OverlaySignal.hpp"
@@ -53,6 +54,9 @@ struct PersistedHoverSettings {
 
 void saveSweepSettings(QSettings &settings, const PersistedSweepSettings &sweep);
 [[nodiscard]] PersistedSweepSettings loadSweepSettings(const QSettings &settings);
+
+void saveDriverOverride(QSettings &settings, VnaDriverOverride driver_override);
+[[nodiscard]] VnaDriverOverride loadDriverOverride(const QSettings &settings);
 
 void saveHoverSettings(QSettings &settings, const PersistedHoverSettings &hover);
 [[nodiscard]] PersistedHoverSettings loadHoverSettings(const QSettings &settings);

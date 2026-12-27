@@ -220,4 +220,87 @@ std::unique_ptr<VNA> detectAndCreateVna(ITransport &transport)
     return createVna(transport, detected.kind);
 }
 
+bool isValidVnaDriverOverride(int value) noexcept
+{
+    return value == static_cast<int>(VnaDriverOverride::Auto)
+        || value == static_cast<int>(VnaDriverOverride::NanoVNA_V1)
+        || value == static_cast<int>(VnaDriverOverride::NanoVNA_V2)
+        || value == static_cast<int>(VnaDriverOverride::VNA6000)
+        || value == static_cast<int>(VnaDriverOverride::LiteVNA64);
+}
+
+VnaDriverOverride vnaDriverOverrideFromInt(int value) noexcept
+{
+    if (!isValidVnaDriverOverride(value)) {
+        return VnaDriverOverride::Auto;
+    }
+    return static_cast<VnaDriverOverride>(value);
+}
+
+QString vnaDriverOverrideKey(VnaDriverOverride driver_override)
+{
+    switch (driver_override) {
+    case VnaDriverOverride::NanoVNA_V1:
+        return QStringLiteral("nanovna_v1");
+    case VnaDriverOverride::NanoVNA_V2:
+        return QStringLiteral("nanovna_v2");
+    case VnaDriverOverride::VNA6000:
+        return QStringLiteral("vna6000");
+    case VnaDriverOverride::LiteVNA64:
+        return QStringLiteral("litevna64");
+    case VnaDriverOverride::Auto:
+    default:
+        return QStringLiteral("auto");
+    }
+}
+
+VnaDriverOverride vnaDriverOverrideFromKey(const QString &key, bool *ok)
+{
+    const QString normalized = key.trimmed().toLower();
+    VnaDriverOverride parsed = VnaDriverOverride::Auto;
+    bool valid = true;
+    if (normalized == QLatin1String("auto") || normalized.isEmpty()) {
+        parsed = VnaDriverOverride::Auto;
+    } else if (normalized == QLatin1String("nanovna_v1")) {
+        parsed = VnaDriverOverride::NanoVNA_V1;
+    } else if (normalized == QLatin1String("nanovna_v2")) {
+        parsed = VnaDriverOverride::NanoVNA_V2;
+    } else if (normalized == QLatin1String("vna6000")) {
+        parsed = VnaDriverOverride::VNA6000;
+    } else if (normalized == QLatin1String("litevna64")) {
+        parsed = VnaDriverOverride::LiteVNA64;
+    } else {
+        valid = false;
+        parsed = VnaDriverOverride::Auto;
+    }
+    if (ok != nullptr) {
+        *ok = valid;
+    }
+    return parsed;
+}
+
+std::unique_ptr<VNA> createVnaWithOverride(ITransport &transport, VnaDriverOverride driver_override)
+{
+    switch (driver_override) {
+    case VnaDriverOverride::Auto:
+        return detectAndCreateVna(transport);
+    case VnaDriverOverride::NanoVNA_V1: {
+        const DetectedVna detected = detectVna(transport);
+        if (detected.kind == VnaKind::NanoVNA_H4 || detected.kind == VnaKind::NanoVNA_H
+            || detected.kind == VnaKind::NanoVNA) {
+            return createVna(transport, detected.kind);
+        }
+        return createVna(transport, VnaKind::NanoVNA_H4);
+    }
+    case VnaDriverOverride::NanoVNA_V2:
+        return createVna(transport, VnaKind::NanoVNA_V2);
+    case VnaDriverOverride::VNA6000:
+        return createVna(transport, VnaKind::VNA6000);
+    case VnaDriverOverride::LiteVNA64:
+        return createVna(transport, VnaKind::LiteVNA64);
+    default:
+        throw HardwareError(QStringLiteral("unsupported VNA driver override"));
+    }
+}
+
 }  // namespace nanovna

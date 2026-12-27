@@ -237,6 +237,25 @@ set_tests_properties(test_overlay_ui PROPERTIES
     TIMEOUT 60
 )
 
+qt_add_executable(test_serial_model test_serial_model.cpp)
+target_link_libraries(test_serial_model
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_serial_model
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_serial_model)
+add_test(NAME test_serial_model COMMAND test_serial_model)
+set_tests_properties(test_serial_model PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 60
+)
+
 qt_add_executable(test_help_about test_help_about.cpp)
 target_link_libraries(test_help_about
     PRIVATE

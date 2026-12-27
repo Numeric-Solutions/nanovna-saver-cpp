@@ -117,6 +117,8 @@ void TestHelpAbout::aboutDialogRichTextAndLinks()
     QVERIFY(html.contains(QStringLiteral("LiteVNA 64 / LiteVNA 67")));
     QVERIFY(html.contains(QStringLiteral("S-A-A-2")));
     QVERIFY(html.contains(QStringLiteral("VNA6000")));
+    QVERIFY(html.contains(QStringLiteral("Model dropdown")));
+    QVERIFY(html.contains(QStringLiteral("Auto-detect")));
     QVERIFY(html.contains(QStringLiteral("Right Y-axis")));
     QVERIFY(html.contains(QStringLiteral("JMP-style 3-zone")));
     QVERIFY(html.contains(QStringLiteral(".itx")));
