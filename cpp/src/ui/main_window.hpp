@@ -134,6 +134,7 @@ private:
     void showAnalysis();
     void showDisplaySettings();
     void showAbout();
+    void openUserGuide();
     void rememberRecent(const QString &path);
     [[nodiscard]] bool focusAcceptsTextInput() const;
     [[nodiscard]] bool focusIsTextEditing() const;

@@ -4,7 +4,10 @@ This directory is the **Qt 6.12 / C++20** port of
 [NanoVNA-Saver](https://github.com/NanoVNA-Saver/nanovna-saver).
 
 The repository is a public **GPL-3.0-or-later** fork
-(`Numeric-Solutions/nanovna-saver-cpp`). Original copyright:
+([Numeric-Solutions/nanovna-saver-cpp](https://github.com/Numeric-Solutions/nanovna-saver-cpp)).
+See the root [`../README.md`](../README.md) for the fork overview and
+[`../docs/USER_GUIDE.md`](../docs/USER_GUIDE.md) for day-to-day operation.
+Original copyright:
 
 - Copyright 2019, 2020 Rune B. Broberg
 - Copyright 2020ff NanoVNA-Saver Authors
@@ -128,6 +131,7 @@ cmake -S cpp -B cpp/build -G Ninja ^
   -DCMAKE_PREFIX_PATH=C:\Qt\6.12.1\msvc2022_64 ^
   -DNANOVNA_ENABLE_IGOR_H5XP=OFF
 cmake --build cpp/build --config Release
+$env:PATH = "C:\Qt\6.12.1\msvc2022_64\bin;$env:PATH"
 ctest --test-dir cpp/build --output-on-failure -C Release
 ```
 
@@ -181,10 +185,11 @@ or Canvas Painter.
 
 Supported bench instruments:
 
-1. NanoVNA / NanoVNA-H4 — V1 ASCII (`ch>` prompt, `scan` / scan-mask)
-2. NanoVNA V2 — V2 register protocol, 64-bit Hz. VNA6000 6 GHz support is
-   available when configured explicitly; auto-detect follows `NanoVNA_V2.py`
-   until a hardware-confirmed identification rule exists.
+1. NanoVNA / NanoVNA-H / NanoVNA-H4 — V1 ASCII (`ch>` prompt, `scan` / scan-mask)
+2. NanoVNA V2 — V2 register protocol, 64-bit Hz. Auto-detect currently uses
+   S-A-A-2 limits (3–4.4 GHz). The 6 GHz NanoRFE VNA6000 driver profile
+   exists in `nanovna_hardware` (`NanoVNA_VNA6000`) and is not yet
+   selectable from the GUI.
 3. LiteVNA 64 / 67 — V2 protocol, 50 kHz–6.3 GHz, average register `0x40`
 
 Frequencies are `int64_t` hertz. Protocol number parsing uses
@@ -219,9 +224,10 @@ subclass Qt 6.12 `QCanvasPainterWidget` and paint with `QCanvasPainter`.
 | Series | `ChartData.*` | LogMag, SWR, phase, group delay, TDR unit transforms |
 | Widgets | `ChartWidget.*`, `FrequencyChart.*`, `SmithChart.*`, … | GPU charts with crosshair, markers, reference traces |
 
-The preview `MainWindow` shows a 2×2 grid fed by a continuous `ReplayVNA`
-sweep (`tests/data/valid.s2p` when available). Freeze / Pause, chart-type
-combos, unit toggles, and Reset zoom are on the toolbar.
+The main toolbar buttons are **Open**, **Save**, **Calibration**,
+**Analysis**, and **Display**. Freeze / Pause, chart-type switching, unit
+toggles, and Reset zoom live on the sweep panel, chart context menus, and
+**View** menu.
 
 Phase 3 CTest suites (headless, no GPU widget):
 
@@ -308,8 +314,12 @@ Sweep settings (`start`, `stop`, `segments`, `points`, `mode`, `avgCount`,
 `truncCount`) and up to eight recent `.s1p` / `.s2p` files persist in
 `QSettings`. File → Recent Files includes Clear Recent. Serial connect
 shows **Connecting…** and ignores duplicate Connect clicks. Help → About
-shows the app version, GPL-3.0-or-later license, Qt runtime version,
-PocketFFT BSD-3-Clause attribution, and HDF5 export status.
+shows the C++20 / Qt 6.12 Numeric Solutions fork identity, key UI
+highlights, GPL-3.0-or-later license, upstream NanoVNA-Saver attribution,
+Qt runtime version, PocketFFT BSD-3-Clause attribution, HDF5 export
+status, and clickable links to the GitHub repository and the
+[User Guide](../docs/USER_GUIDE.md). Help → User Guide opens
+`https://github.com/Numeric-Solutions/nanovna-saver-cpp/blob/main/docs/USER_GUIDE.md`.
 
 Phase 5 CTest suite:
 
@@ -332,14 +342,19 @@ Both**. Interactive controls carry one-line tooltips.
 - `test_axis_settings` — minor ticks, JMP 3-zone hit-testing, and axis drag math
 - `test_axis_dialog` — Axis Settings dialog lifecycle, double-click axis tabs,
   persistence, and popped-out chart access
+- `test_help_about` — Help → About rich text and links, Help → User Guide
+  action wiring, and URL open without spawning a browser
 
 Hover readout snaps to the nearest trace point when the cursor is within
 28 px of the trace, draws a highlight dot, and pins the values in the
 top-left of the plot. Crosshairs are 1 px hairlines. View and chart
 context menus expose **Show Hover Readout** and **Show Crosshairs**.
 
+## User Guide
+
+Operator documentation, including menus, shortcuts, calibration, charts,
+overlays, and export, lives in [`../docs/USER_GUIDE.md`](../docs/USER_GUIDE.md).
+
 ## License
-
-
 
 GPL-3.0-or-later. See [`../licenses/LICENSE.txt`](../licenses/LICENSE.txt).
