@@ -63,6 +63,7 @@ private slots:
     void closeMainWindowWithPopoutsOpen();
     void traceStyleDialogRoundTrip();
     void gnomePickerHasFortyFiveSwatches();
+    void colorPickerPaletteDropdownSwitchesAndPersists();
     void reopenTraceStyleDialogCancelStillReverts();
     void typingDecimalLineWidthKeepsFraction();
     void themeSwitchUpdatesOpenTraceStyleDialog();
@@ -391,6 +392,9 @@ void TestPopoutTraceStyle::traceStyleDialogRoundTrip()
 
 void TestPopoutTraceStyle::gnomePickerHasFortyFiveSwatches()
 {
+    QSettings settings;
+    settings.clear();
+
     nanovna::GnomeColorPickerDialog picker(QColor(0x99, 0xc1, 0xf1));
     int count = 0;
     for (int column = 0; column < nanovna::kGnomeHigColumns; ++column) {
@@ -404,6 +408,119 @@ void TestPopoutTraceStyle::gnomePickerHasFortyFiveSwatches()
     }
     QCOMPARE(count, 45);
     QVERIFY(picker.findChild<QPushButton *>(QStringLiteral("gnomeCustomColor")) != nullptr);
+    auto *combo = picker.findChild<QComboBox *>(QStringLiteral("gnomePaletteCombo"));
+    QVERIFY(combo != nullptr);
+    QCOMPARE(combo->count(), 4);
+    QCOMPARE(combo->itemText(0), QStringLiteral("Classic Material"));
+    QCOMPARE(combo->itemText(1), QStringLiteral("GNOME HIG"));
+    QCOMPARE(combo->itemText(2), QStringLiteral("Scientific (Colorblind-Safe)"));
+    QCOMPARE(combo->itemText(3), QStringLiteral("Lab / Oscilloscope"));
+    QCOMPARE(picker.palette(), nanovna::ColorPaletteId::ClassicMaterial);
+}
+
+void TestPopoutTraceStyle::colorPickerPaletteDropdownSwitchesAndPersists()
+{
+    QSettings settings;
+    settings.clear();
+
+    const QColor initial(0x99, 0xc1, 0xf1);
+    nanovna::GnomeColorPickerDialog picker(initial);
+    QCOMPARE(picker.selectedColor().rgb(), initial.rgb());
+    QCOMPARE(picker.palette(), nanovna::ColorPaletteId::ClassicMaterial);
+
+    auto *combo = picker.findChild<QComboBox *>(QStringLiteral("gnomePaletteCombo"));
+    QVERIFY(combo != nullptr);
+    auto *custom = picker.findChild<QPushButton *>(QStringLiteral("gnomeCustomColor"));
+    auto *ok = picker.findChild<QPushButton *>(QStringLiteral("gnomeColorPickerOk"));
+    auto *cancel = picker.findChild<QPushButton *>(QStringLiteral("gnomeColorPickerCancel"));
+    QVERIFY(custom != nullptr);
+    QVERIFY(ok != nullptr);
+    QVERIFY(cancel != nullptr);
+
+    auto swatchHex = [&picker](int column, int row) {
+        auto *button = picker.findChild<QToolButton *>(
+            QStringLiteral("gnomeSwatch_%1_%2").arg(column).arg(row));
+        return button == nullptr ? QString() : button->styleSheet();
+    };
+
+    QVERIFY(swatchHex(0, 0).contains(QStringLiteral("#90caf9")));
+    QVERIFY(swatchHex(3, 3).contains(QStringLiteral("#ffc107")));
+
+    combo->setCurrentIndex(1);
+    QApplication::processEvents();
+    QCOMPARE(picker.palette(), nanovna::ColorPaletteId::GnomeHig);
+    QCOMPARE(picker.selectedColor().rgb(), initial.rgb());
+    QCOMPARE(nanovna::loadColorPickerPalette(settings), nanovna::ColorPaletteId::GnomeHig);
+
+    int gnome_count = 0;
+    for (int column = 0; column < nanovna::kColorPaletteColumns; ++column) {
+        for (int row = 0; row < nanovna::kColorPaletteRows; ++row) {
+            auto *button = picker.findChild<QToolButton *>(
+                QStringLiteral("gnomeSwatch_%1_%2").arg(column).arg(row));
+            QVERIFY(button != nullptr);
+            const QColor expected = nanovna::gnomeHigSwatch(column, row);
+            QVERIFY(button->styleSheet().contains(nanovna::colorToHex(expected)));
+            QVERIFY(button->toolTip().contains(nanovna::colorToHex(expected)));
+            ++gnome_count;
+        }
+    }
+    QCOMPARE(gnome_count, 45);
+
+    auto *gnome_blue = picker.findChild<QToolButton *>(QStringLiteral("gnomeSwatch_0_0"));
+    QVERIFY(gnome_blue != nullptr);
+    QVERIFY(gnome_blue->styleSheet().contains(QStringLiteral("2px solid")));
+
+    combo->setCurrentIndex(2);
+    QApplication::processEvents();
+    QCOMPARE(picker.palette(), nanovna::ColorPaletteId::Scientific);
+    QCOMPARE(picker.selectedColor().rgb(), initial.rgb());
+    QVERIFY(swatchHex(0, 2).contains(QStringLiteral("#56b4e9")));
+
+    combo->setCurrentIndex(3);
+    QApplication::processEvents();
+    QCOMPARE(picker.palette(), nanovna::ColorPaletteId::LabOscilloscope);
+    QCOMPARE(picker.selectedColor().rgb(), initial.rgb());
+    QVERIFY(swatchHex(1, 1).contains(QStringLiteral("#4dffff")));
+
+    combo->setCurrentIndex(0);
+    QApplication::processEvents();
+    QCOMPARE(picker.selectedColor().rgb(), initial.rgb());
+    auto *amber = picker.findChild<QToolButton *>(QStringLiteral("gnomeSwatch_3_3"));
+    QVERIFY(amber != nullptr);
+    amber->click();
+    QApplication::processEvents();
+    QCOMPARE(picker.selectedColor(), QColor(0xff, 0xc1, 0x07));
+    QVERIFY(amber->styleSheet().contains(QStringLiteral("2px solid #1b1f24")));
+
+    auto *white = picker.findChild<QToolButton *>(QStringLiteral("gnomeSwatch_8_0"));
+    QVERIFY(white != nullptr);
+    white->click();
+    QApplication::processEvents();
+    QCOMPARE(picker.selectedColor(), QColor(0xff, 0xff, 0xff));
+    QVERIFY(white->styleSheet().contains(QStringLiteral("2px solid #1b1f24")));
+
+    QVERIFY(custom->styleSheet().isEmpty());
+    QVERIFY(ok->styleSheet().isEmpty());
+    QVERIFY(cancel->styleSheet().isEmpty());
+    QVERIFY(!custom->styleSheet().contains(QStringLiteral("#ffc107")));
+    QVERIFY(!ok->styleSheet().contains(QStringLiteral("#ffffff")));
+
+    combo->setCurrentIndex(1);
+    QApplication::processEvents();
+    QCOMPARE(picker.selectedColor(), QColor(0xff, 0xff, 0xff));
+    auto *gnome_white = picker.findChild<QToolButton *>(QStringLiteral("gnomeSwatch_7_0"));
+    QVERIFY(gnome_white != nullptr);
+    QVERIFY(gnome_white->styleSheet().contains(QStringLiteral("#ffffff")));
+    QVERIFY(gnome_white->styleSheet().contains(QStringLiteral("2px solid #1b1f24")));
+
+    nanovna::GnomeColorPickerDialog restored(QColor(0x42, 0xa5, 0xf5));
+    QCOMPARE(restored.palette(), nanovna::ColorPaletteId::GnomeHig);
+    auto *restored_combo = restored.findChild<QComboBox *>(QStringLiteral("gnomePaletteCombo"));
+    QVERIFY(restored_combo != nullptr);
+    QCOMPARE(restored_combo->currentText(), QStringLiteral("GNOME HIG"));
+    auto *restored_blue = restored.findChild<QToolButton *>(QStringLiteral("gnomeSwatch_0_2"));
+    QVERIFY(restored_blue != nullptr);
+    QVERIFY(restored_blue->styleSheet().contains(QStringLiteral("#3584e4")));
 }
 
 void TestPopoutTraceStyle::reopenTraceStyleDialogCancelStillReverts()
@@ -561,6 +678,9 @@ void TestPopoutTraceStyle::closeRevertsUnconfirmedTracePreview()
 
 void TestPopoutTraceStyle::colorPickerButtonsStayThemed()
 {
+    QSettings settings;
+    settings.clear();
+
     nanovna::TraceStyleDialog dialog(nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark),
                                      nanovna::ChartThemeMode::Dark);
     auto *line = dialog.findChild<nanovna::ColorSwatchButton *>(QStringLiteral("traceLineColor"));
@@ -575,10 +695,18 @@ void TestPopoutTraceStyle::colorPickerButtonsStayThemed()
 
     nanovna::GnomeColorPickerDialog picker(QColor(0xff, 0xff, 0xff));
     auto *custom = picker.findChild<QPushButton *>(QStringLiteral("gnomeCustomColor"));
+    auto *ok = picker.findChild<QPushButton *>(QStringLiteral("gnomeColorPickerOk"));
+    auto *cancel = picker.findChild<QPushButton *>(QStringLiteral("gnomeColorPickerCancel"));
     QVERIFY(custom != nullptr);
+    QVERIFY(ok != nullptr);
+    QVERIFY(cancel != nullptr);
     QVERIFY(!custom->styleSheet().contains(QStringLiteral("#ff7800")));
-    auto *white = picker.findChild<QToolButton *>(QStringLiteral("gnomeSwatch_7_0"));
+    QVERIFY(custom->styleSheet().isEmpty());
+    QVERIFY(ok->styleSheet().isEmpty());
+    QVERIFY(cancel->styleSheet().isEmpty());
+    auto *white = picker.findChild<QToolButton *>(QStringLiteral("gnomeSwatch_8_0"));
     QVERIFY(white != nullptr);
+    QVERIFY(white->styleSheet().contains(QStringLiteral("#ffffff")));
     QVERIFY(white->styleSheet().contains(QStringLiteral("#1b1f24"))
             || white->styleSheet().contains(QStringLiteral("#5e5c64")));
 }

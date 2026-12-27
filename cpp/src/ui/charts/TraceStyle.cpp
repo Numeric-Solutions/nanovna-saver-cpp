@@ -26,12 +26,26 @@
 namespace nanovna {
 namespace {
 
-constexpr std::array<const char *, kGnomeHigColumns> kHueNames{
+constexpr std::array<const char *, kGnomeHigRows> kShadeNames{
+    "1", "2", "3", "4", "5",
+};
+
+constexpr std::array<const char *, kGnomeHigColumns> kGnomeHueNames{
     "Blue", "Green", "Yellow", "Orange", "Red", "Purple", "Brown", "Light Gray", "Dark Gray",
 };
 
-constexpr std::array<const char *, kGnomeHigRows> kShadeNames{
-    "1", "2", "3", "4", "5",
+constexpr std::array<const char *, kColorPaletteColumns> kClassicMaterialHueNames{
+    "Blue", "Cyan", "Green", "Amber", "Deep Orange", "Red", "Purple", "Teal", "Neutrals",
+};
+
+constexpr std::array<const char *, kColorPaletteColumns> kScientificHueNames{
+    "Sky Blue", "Cobalt", "Bluish Green", "Yellow", "Orange", "Vermilion", "Reddish Purple",
+    "Slate", "Neutrals",
+};
+
+constexpr std::array<const char *, kColorPaletteColumns> kLabHueNames{
+    "Channel 1", "Channel 2", "Channel 3", "Channel 4", "Sky Blue", "Coral", "Crimson", "Gold",
+    "Grays",
 };
 
 // GNOME HIG / Adwaita 9×5 palette, light shade to dark shade in each column.
@@ -92,27 +106,262 @@ constexpr std::array<std::array<unsigned, 3>, kGnomeHigSwatchCount> kGnomeRgb{{
     {0x00, 0x00, 0x00},
 }};
 
+// Google Material Design 2014 shades 200 / 300 / 400 / 500 / 700.
+constexpr std::array<std::array<unsigned, 3>, kColorPaletteSwatchCount> kClassicMaterialRgb{{
+    // Blue
+    {0x90, 0xca, 0xf9},
+    {0x64, 0xb5, 0xf6},
+    {0x42, 0xa5, 0xf5},
+    {0x21, 0x96, 0xf3},
+    {0x19, 0x76, 0xd2},
+    // Cyan
+    {0x80, 0xde, 0xea},
+    {0x4d, 0xd0, 0xe1},
+    {0x26, 0xc6, 0xda},
+    {0x00, 0xbc, 0xd4},
+    {0x00, 0x97, 0xa7},
+    // Green
+    {0xa5, 0xd6, 0xa7},
+    {0x81, 0xc7, 0x84},
+    {0x66, 0xbb, 0x6a},
+    {0x4c, 0xaf, 0x50},
+    {0x38, 0x8e, 0x3c},
+    // Amber
+    {0xff, 0xe0, 0x82},
+    {0xff, 0xd5, 0x4f},
+    {0xff, 0xca, 0x28},
+    {0xff, 0xc1, 0x07},
+    {0xff, 0xa0, 0x00},
+    // Deep Orange
+    {0xff, 0xab, 0x91},
+    {0xff, 0x8a, 0x65},
+    {0xff, 0x70, 0x43},
+    {0xff, 0x57, 0x22},
+    {0xe6, 0x4a, 0x19},
+    // Red
+    {0xef, 0x9a, 0x9a},
+    {0xe5, 0x73, 0x73},
+    {0xef, 0x53, 0x50},
+    {0xf4, 0x43, 0x36},
+    {0xd3, 0x2f, 0x2f},
+    // Purple
+    {0xce, 0x93, 0xd8},
+    {0xba, 0x68, 0xc8},
+    {0xab, 0x47, 0xbc},
+    {0x9c, 0x27, 0xb0},
+    {0x7b, 0x1f, 0xa2},
+    // Teal
+    {0x80, 0xcb, 0xc4},
+    {0x4d, 0xb6, 0xac},
+    {0x26, 0xa6, 0x9a},
+    {0x00, 0x96, 0x88},
+    {0x00, 0x79, 0x6b},
+    // Neutrals (Blue Grey + white)
+    {0xff, 0xff, 0xff},
+    {0xcf, 0xd8, 0xdc},
+    {0x90, 0xa4, 0xae},
+    {0x54, 0x6e, 0x7a},
+    {0x26, 0x32, 0x38},
+}};
+
+// Okabe-Ito + Paul Tol publication hues, five lightness stops per column.
+constexpr std::array<std::array<unsigned, 3>, kColorPaletteSwatchCount> kScientificRgb{{
+    // Sky Blue
+    {0xd7, 0xee, 0xf9},
+    {0x9f, 0xd4, 0xf0},
+    {0x56, 0xb4, 0xe9},
+    {0x2a, 0x87, 0xb5},
+    {0x0d, 0x54, 0x78},
+    // Cobalt / Indigo
+    {0xb7, 0xc9, 0xe0},
+    {0x7a, 0x9c, 0xc4},
+    {0x44, 0x77, 0xaa},
+    {0x00, 0x72, 0xb2},
+    {0x33, 0x22, 0x88},
+    // Bluish Green
+    {0xc5, 0xea, 0xdc},
+    {0x7d, 0xce, 0xb3},
+    {0x00, 0x9e, 0x73},
+    {0x11, 0x77, 0x55},
+    {0x0a, 0x4d, 0x32},
+    // Yellow / Gold
+    {0xfb, 0xf6, 0xc4},
+    {0xf0, 0xe4, 0x42},
+    {0xdd, 0xcc, 0x77},
+    {0xc4, 0xb0, 0x3a},
+    {0x7a, 0x70, 0x18},
+    // Orange
+    {0xf8, 0xe0, 0xa8},
+    {0xef, 0xc1, 0x5a},
+    {0xe6, 0x9f, 0x00},
+    {0xb8, 0x7c, 0x00},
+    {0x7a, 0x52, 0x00},
+    // Vermilion
+    {0xf3, 0xc4, 0xae},
+    {0xe3, 0x92, 0x6a},
+    {0xd5, 0x5e, 0x00},
+    {0xa3, 0x47, 0x00},
+    {0x6b, 0x2e, 0x00},
+    // Reddish Purple
+    {0xed, 0xd0, 0xe0},
+    {0xd9, 0xa3, 0xc4},
+    {0xcc, 0x79, 0xa7},
+    {0xaa, 0x44, 0x99},
+    {0x88, 0x22, 0x55},
+    // Slate / Sand
+    {0xee, 0xe6, 0xd3},
+    {0xd4, 0xc7, 0xa8},
+    {0xb0, 0xa4, 0x8c},
+    {0x7d, 0x75, 0x68},
+    {0x4e, 0x49, 0x42},
+    // Neutrals
+    {0xff, 0xff, 0xff},
+    {0xd0, 0xd0, 0xd0},
+    {0x9a, 0x9a, 0x9a},
+    {0x4a, 0x4a, 0x4a},
+    {0x00, 0x00, 0x00},
+}};
+
+// Classic scope / VNA channel hues, bright phosphor to darker light-theme stops.
+constexpr std::array<std::array<unsigned, 3>, kColorPaletteSwatchCount> kLabRgb{{
+    // Channel 1 Amber / Yellow
+    {0xff, 0xf4, 0xa3},
+    {0xff, 0xe1, 0x4a},
+    {0xff, 0xd0, 0x00},
+    {0xe0, 0xb0, 0x00},
+    {0xa3, 0x7d, 0x00},
+    // Channel 2 Cyan / Aqua
+    {0x9d, 0xff, 0xff},
+    {0x4d, 0xff, 0xff},
+    {0x00, 0xe5, 0xe5},
+    {0x00, 0xb3, 0xb3},
+    {0x00, 0x7a, 0x7a},
+    // Channel 3 Magenta / Violet
+    {0xff, 0xb3, 0xff},
+    {0xff, 0x66, 0xff},
+    {0xe6, 0x00, 0xe6},
+    {0xb3, 0x00, 0xb3},
+    {0x7a, 0x00, 0x7a},
+    // Channel 4 Lime / Green
+    {0xc8, 0xff, 0x8a},
+    {0x8c, 0xff, 0x3d},
+    {0x39, 0xe6, 0x00},
+    {0x2a, 0xaa, 0x00},
+    {0x1a, 0x73, 0x00},
+    // Sky Blue
+    {0xb3, 0xdd, 0xff},
+    {0x66, 0xbf, 0xff},
+    {0x1a, 0x9f, 0xff},
+    {0x00, 0x70, 0xcc},
+    {0x00, 0x4a, 0x8a},
+    // Coral / Orange
+    {0xff, 0xc2, 0xad},
+    {0xff, 0x8f, 0x6b},
+    {0xff, 0x6a, 0x3d},
+    {0xd9, 0x4a, 0x22},
+    {0x9a, 0x30, 0x14},
+    // Crimson / Red
+    {0xff, 0xb0, 0xb0},
+    {0xff, 0x5c, 0x5c},
+    {0xe6, 0x1a, 0x1a},
+    {0xb0, 0x10, 0x10},
+    {0x7a, 0x0a, 0x0a},
+    // Warm Gold / Tan
+    {0xf3, 0xe0, 0xb5},
+    {0xe0, 0xc0, 0x7a},
+    {0xc4, 0x9a, 0x45},
+    {0x8f, 0x6c, 0x28},
+    {0x5c, 0x45, 0x16},
+    // Grays
+    {0xff, 0xff, 0xff},
+    {0xc0, 0xc0, 0xc0},
+    {0x80, 0x80, 0x80},
+    {0x40, 0x40, 0x40},
+    {0x00, 0x00, 0x00},
+}};
+
 QColor rgb(unsigned r, unsigned g, unsigned b)
 {
     return QColor(static_cast<int>(r), static_cast<int>(g), static_cast<int>(b));
 }
 
-const std::array<QColor, kGnomeHigSwatchCount> &paletteStorage()
+int paletteIndex(ColorPaletteId id) noexcept
 {
-    static const std::array<QColor, kGnomeHigSwatchCount> palette = []() {
-        std::array<QColor, kGnomeHigSwatchCount> colors{};
-        for (int i = 0; i < kGnomeHigSwatchCount; ++i) {
-            const auto &entry = kGnomeRgb[static_cast<std::size_t>(i)];
-            colors[static_cast<std::size_t>(i)] = rgb(entry[0], entry[1], entry[2]);
-        }
-        return colors;
-    }();
-    return palette;
+    switch (sanitizeColorPalette(id)) {
+    case ColorPaletteId::ClassicMaterial:
+        return 0;
+    case ColorPaletteId::GnomeHig:
+        return 1;
+    case ColorPaletteId::Scientific:
+        return 2;
+    case ColorPaletteId::LabOscilloscope:
+        return 3;
+    }
+    return 0;
+}
+
+const std::array<std::array<unsigned, 3>, kColorPaletteSwatchCount> &paletteRgb(ColorPaletteId id)
+{
+    switch (sanitizeColorPalette(id)) {
+    case ColorPaletteId::ClassicMaterial:
+        return kClassicMaterialRgb;
+    case ColorPaletteId::GnomeHig:
+        return kGnomeRgb;
+    case ColorPaletteId::Scientific:
+        return kScientificRgb;
+    case ColorPaletteId::LabOscilloscope:
+        return kLabRgb;
+    }
+    return kClassicMaterialRgb;
+}
+
+const std::array<const char *, kColorPaletteColumns> &paletteHueNames(ColorPaletteId id)
+{
+    switch (sanitizeColorPalette(id)) {
+    case ColorPaletteId::ClassicMaterial:
+        return kClassicMaterialHueNames;
+    case ColorPaletteId::GnomeHig:
+        return kGnomeHueNames;
+    case ColorPaletteId::Scientific:
+        return kScientificHueNames;
+    case ColorPaletteId::LabOscilloscope:
+        return kLabHueNames;
+    }
+    return kClassicMaterialHueNames;
+}
+
+const std::array<QColor, kColorPaletteSwatchCount> &paletteStorage(ColorPaletteId id)
+{
+    static const std::array<std::array<QColor, kColorPaletteSwatchCount>, kColorPaletteCount> palettes =
+        []() {
+            std::array<std::array<QColor, kColorPaletteSwatchCount>, kColorPaletteCount> built{};
+            const ColorPaletteId ids[kColorPaletteCount] = {
+                ColorPaletteId::ClassicMaterial,
+                ColorPaletteId::GnomeHig,
+                ColorPaletteId::Scientific,
+                ColorPaletteId::LabOscilloscope,
+            };
+            for (int p = 0; p < kColorPaletteCount; ++p) {
+                const auto &rgb_table = paletteRgb(ids[p]);
+                for (int i = 0; i < kColorPaletteSwatchCount; ++i) {
+                    const auto &entry = rgb_table[static_cast<std::size_t>(i)];
+                    built[static_cast<std::size_t>(p)][static_cast<std::size_t>(i)] =
+                        rgb(entry[0], entry[1], entry[2]);
+                }
+            }
+            return built;
+        }();
+    return palettes[static_cast<std::size_t>(paletteIndex(id))];
 }
 
 bool colorsEqual(const QColor &a, const QColor &b)
 {
     return a.rgba() == b.rgba();
+}
+
+bool namesMatch(const QString &text, const char *name)
+{
+    return text.compare(QLatin1String(name), Qt::CaseInsensitive) == 0;
 }
 
 }  // namespace
@@ -328,41 +577,145 @@ TraceStyle sanitizeTraceStyle(TraceStyle style, const TraceStyle &fallback)
     return style;
 }
 
-QColor gnomeHigSwatch(int column, int row)
+QString colorPaletteName(ColorPaletteId id)
 {
-    if (column < 0 || column >= kGnomeHigColumns || row < 0 || row >= kGnomeHigRows) {
+    switch (sanitizeColorPalette(id)) {
+    case ColorPaletteId::ClassicMaterial:
+        return QStringLiteral("Classic Material");
+    case ColorPaletteId::GnomeHig:
+        return QStringLiteral("GNOME HIG");
+    case ColorPaletteId::Scientific:
+        return QStringLiteral("Scientific (Colorblind-Safe)");
+    case ColorPaletteId::LabOscilloscope:
+        return QStringLiteral("Lab / Oscilloscope");
+    }
+    return QStringLiteral("Classic Material");
+}
+
+QString colorPaletteKey(ColorPaletteId id)
+{
+    switch (sanitizeColorPalette(id)) {
+    case ColorPaletteId::ClassicMaterial:
+        return QStringLiteral("ClassicMaterial");
+    case ColorPaletteId::GnomeHig:
+        return QStringLiteral("GnomeHig");
+    case ColorPaletteId::Scientific:
+        return QStringLiteral("Scientific");
+    case ColorPaletteId::LabOscilloscope:
+        return QStringLiteral("LabOscilloscope");
+    }
+    return QStringLiteral("ClassicMaterial");
+}
+
+ColorPaletteId colorPaletteFromKey(const QString &key, bool *ok)
+{
+    const QString trimmed = key.trimmed();
+    const std::pair<ColorPaletteId, const char *> entries[] = {
+        {ColorPaletteId::ClassicMaterial, "ClassicMaterial"},
+        {ColorPaletteId::GnomeHig, "GnomeHig"},
+        {ColorPaletteId::Scientific, "Scientific"},
+        {ColorPaletteId::LabOscilloscope, "LabOscilloscope"},
+        {ColorPaletteId::ClassicMaterial, "Classic Material"},
+        {ColorPaletteId::GnomeHig, "GNOME HIG"},
+        {ColorPaletteId::Scientific, "Scientific (Colorblind-Safe)"},
+        {ColorPaletteId::LabOscilloscope, "Lab / Oscilloscope"},
+    };
+    for (const auto &entry : entries) {
+        if (namesMatch(trimmed, entry.second)) {
+            if (ok != nullptr) {
+                *ok = true;
+            }
+            return entry.first;
+        }
+    }
+    bool int_ok = false;
+    const int value = trimmed.toInt(&int_ok);
+    if (int_ok && value >= static_cast<int>(ColorPaletteId::ClassicMaterial)
+        && value <= static_cast<int>(ColorPaletteId::LabOscilloscope)) {
+        if (ok != nullptr) {
+            *ok = true;
+        }
+        return static_cast<ColorPaletteId>(value);
+    }
+    if (ok != nullptr) {
+        *ok = false;
+    }
+    return kDefaultColorPalette;
+}
+
+ColorPaletteId sanitizeColorPalette(ColorPaletteId id) noexcept
+{
+    switch (id) {
+    case ColorPaletteId::ClassicMaterial:
+    case ColorPaletteId::GnomeHig:
+    case ColorPaletteId::Scientific:
+    case ColorPaletteId::LabOscilloscope:
+        return id;
+    }
+    return kDefaultColorPalette;
+}
+
+std::array<ColorPaletteId, kColorPaletteCount> colorPaletteIds() noexcept
+{
+    return {ColorPaletteId::ClassicMaterial, ColorPaletteId::GnomeHig, ColorPaletteId::Scientific,
+            ColorPaletteId::LabOscilloscope};
+}
+
+QColor colorPaletteSwatch(ColorPaletteId id, int column, int row)
+{
+    if (column < 0 || column >= kColorPaletteColumns || row < 0 || row >= kColorPaletteRows) {
         return {};
     }
-    const int index = column * kGnomeHigRows + row;
-    return paletteStorage()[static_cast<std::size_t>(index)];
+    const int index = column * kColorPaletteRows + row;
+    return paletteStorage(id)[static_cast<std::size_t>(index)];
 }
 
-const std::array<QColor, kGnomeHigSwatchCount> &gnomeHigPalette()
+const std::array<QColor, kColorPaletteSwatchCount> &colorPalette(ColorPaletteId id)
 {
-    return paletteStorage();
+    return paletteStorage(id);
 }
 
-QString gnomeHigSwatchName(int column, int row)
+QString colorPaletteSwatchName(ColorPaletteId id, int column, int row)
 {
-    if (column < 0 || column >= kGnomeHigColumns || row < 0 || row >= kGnomeHigRows) {
+    if (column < 0 || column >= kColorPaletteColumns || row < 0 || row >= kColorPaletteRows) {
         return {};
     }
     return QStringLiteral("%1 %2")
-        .arg(QLatin1String(kHueNames[static_cast<std::size_t>(column)]),
+        .arg(QLatin1String(paletteHueNames(id)[static_cast<std::size_t>(column)]),
              QLatin1String(kShadeNames[static_cast<std::size_t>(row)]));
 }
 
-bool gnomeHigContains(const QColor &color)
+bool colorPaletteContains(ColorPaletteId id, const QColor &color)
 {
     if (!color.isValid()) {
         return false;
     }
-    for (const QColor &swatch : paletteStorage()) {
+    for (const QColor &swatch : paletteStorage(id)) {
         if (swatch.rgb() == color.rgb()) {
             return true;
         }
     }
     return false;
+}
+
+QColor gnomeHigSwatch(int column, int row)
+{
+    return colorPaletteSwatch(ColorPaletteId::GnomeHig, column, row);
+}
+
+const std::array<QColor, kGnomeHigSwatchCount> &gnomeHigPalette()
+{
+    return colorPalette(ColorPaletteId::GnomeHig);
+}
+
+QString gnomeHigSwatchName(int column, int row)
+{
+    return colorPaletteSwatchName(ColorPaletteId::GnomeHig, column, row);
+}
+
+bool gnomeHigContains(const QColor &color)
+{
+    return colorPaletteContains(ColorPaletteId::GnomeHig, color);
 }
 
 QColor daqPrimaryColor(ChartThemeMode mode, int index)

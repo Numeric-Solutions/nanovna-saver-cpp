@@ -26,7 +26,9 @@
 #include <QPushButton>
 #include <array>
 
+class QComboBox;
 class QGridLayout;
+class QLabel;
 class QToolButton;
 
 namespace nanovna {
@@ -40,14 +42,21 @@ public:
 
     [[nodiscard]] QColor selectedColor() const noexcept { return selected_; }
     void setSelectedColor(const QColor &color);
+    [[nodiscard]] ColorPaletteId palette() const noexcept { return palette_; }
+    void setPalette(ColorPaletteId palette);
 
 private:
     void chooseColor(const QColor &color);
     void openCustomDialog();
+    void applyPalette(ColorPaletteId palette, bool persist);
+    void refreshPaletteGrid();
     void refreshSelection();
 
     QColor selected_;
-    std::array<QToolButton *, kGnomeHigSwatchCount> swatches_{};
+    ColorPaletteId palette_ = kDefaultColorPalette;
+    QComboBox *palette_combo_ = nullptr;
+    QLabel *palette_caption_ = nullptr;
+    std::array<QToolButton *, kColorPaletteSwatchCount> swatches_{};
 };
 
 class ColorSwatchButton : public QPushButton

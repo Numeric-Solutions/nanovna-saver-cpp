@@ -31,7 +31,20 @@ namespace nanovna {
 inline constexpr int kGnomeHigColumns = 9;
 inline constexpr int kGnomeHigRows = 5;
 inline constexpr int kGnomeHigSwatchCount = kGnomeHigColumns * kGnomeHigRows;
+inline constexpr int kColorPaletteColumns = kGnomeHigColumns;
+inline constexpr int kColorPaletteRows = kGnomeHigRows;
+inline constexpr int kColorPaletteSwatchCount = kGnomeHigSwatchCount;
+inline constexpr int kColorPaletteCount = 4;
 inline constexpr int kDaqTracePaletteCount = 4;
+
+enum class ColorPaletteId {
+    ClassicMaterial,
+    GnomeHig,
+    Scientific,
+    LabOscilloscope,
+};
+
+inline constexpr ColorPaletteId kDefaultColorPalette = ColorPaletteId::ClassicMaterial;
 
 inline constexpr double kTraceLineWidthMin = 0.5;
 inline constexpr double kTraceLineWidthMax = 6.0;
@@ -108,6 +121,17 @@ void setTraceStyleForSlot(TraceStyleSet &styles, TraceStyleSlot slot, const Trac
 [[nodiscard]] double clampTraceLineWidth(double width) noexcept;
 [[nodiscard]] double clampTraceMarkerSize(double size) noexcept;
 [[nodiscard]] TraceStyle sanitizeTraceStyle(TraceStyle style, const TraceStyle &fallback);
+
+[[nodiscard]] QString colorPaletteName(ColorPaletteId id);
+[[nodiscard]] QString colorPaletteKey(ColorPaletteId id);
+[[nodiscard]] ColorPaletteId colorPaletteFromKey(const QString &key, bool *ok = nullptr);
+[[nodiscard]] ColorPaletteId sanitizeColorPalette(ColorPaletteId id) noexcept;
+[[nodiscard]] std::array<ColorPaletteId, kColorPaletteCount> colorPaletteIds() noexcept;
+
+[[nodiscard]] QColor colorPaletteSwatch(ColorPaletteId id, int column, int row);
+[[nodiscard]] const std::array<QColor, kColorPaletteSwatchCount> &colorPalette(ColorPaletteId id);
+[[nodiscard]] QString colorPaletteSwatchName(ColorPaletteId id, int column, int row);
+[[nodiscard]] bool colorPaletteContains(ColorPaletteId id, const QColor &color);
 
 [[nodiscard]] QColor gnomeHigSwatch(int column, int row);
 [[nodiscard]] const std::array<QColor, kGnomeHigSwatchCount> &gnomeHigPalette();

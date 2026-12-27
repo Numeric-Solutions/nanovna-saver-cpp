@@ -326,9 +326,11 @@ point marker (**None**, **Point**, **Circle**, **Square**, **Triangle**,
 **Cross**, **Diamond**), marker size (`0.5`–`12.0 px`), marker color, and
 **Match line color**.
 
-Clicking a color swatch opens the **GNOME HIG colors** picker: an Adwaita
-9×5 palette (45 swatches) plus **Custom…**. Defaults use the Numeric
-Solutions muted palette and follow the Dark / Light theme.
+Clicking a color swatch opens the color picker: a **Palette** dropdown
+(**Classic Material**, **GNOME HIG**, **Scientific (Colorblind-Safe)**,
+**Lab / Oscilloscope**), a 9×5 grid of 45 swatches, and **Custom…**. The
+last palette you choose is remembered. Defaults use the Numeric Solutions
+muted palette and follow the Dark / Light theme.
 
 **Apply**, **Ok**, **Cancel**, and **Reset to Defaults** behave as labeled.
 Confirmed styles persist in `QSettings`. Hidden traces are omitted from
@@ -343,9 +345,9 @@ with color swatches, and **Color**, **Shape**, and **Size** on the right.
 
 Shapes are **Triangle** (default), **Inverted Triangle**, **Circle**,
 **Square**, **Diamond**, and **Cross**. Size accepts decimals from
-`4.0` to `18.0 px` (default `8.0 px`). Color uses the embedded GNOME HIG
-9×5 picker. Default colors follow the Dark / Light theme until a marker
-color is customized.
+`4.0` to `18.0 px` (default `8.0 px`). Color uses the same picker, including
+the **Palette** dropdown. Default colors follow the Dark / Light theme until
+a marker color is customized.
 
 Edits preview live. **Apply**, **Ok**, **Cancel**, and **Reset to
 Defaults** work as labeled. Closing the main window during an unconfirmed

@@ -363,6 +363,26 @@ void resetTraceStyles(QSettings &settings)
     settings.remove(QStringLiteral("trace"));
 }
 
+void saveColorPickerPalette(QSettings &settings, ColorPaletteId palette)
+{
+    settings.setValue(QStringLiteral("display/colorPickerPalette"),
+                      colorPaletteKey(sanitizeColorPalette(palette)));
+}
+
+ColorPaletteId loadColorPickerPalette(const QSettings &settings)
+{
+    const QString key = QStringLiteral("display/colorPickerPalette");
+    if (!settings.contains(key)) {
+        return kDefaultColorPalette;
+    }
+    bool ok = false;
+    const ColorPaletteId parsed = colorPaletteFromKey(settings.value(key).toString(), &ok);
+    if (!ok) {
+        return kDefaultColorPalette;
+    }
+    return sanitizeColorPalette(parsed);
+}
+
 void saveAxisStyleSettings(QSettings &settings, const AxisStyleSettings &style)
 {
     const AxisStyleSettings clean = sanitizeAxisStyleSettings(style);
