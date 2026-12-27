@@ -34,6 +34,9 @@ public:
     void setXBounds(double x_min, double x_max);
     void setYBounds(double y_min, double y_max);
     void setAutoRange(bool auto_x, bool auto_y);
+    void setRightYHome(double y_min, double y_max);
+    void setRightYBounds(double y_min, double y_max);
+    void setAutoRangeRightY(bool auto_right_y);
     void setAxisScale(AxisScale x_scale, AxisScale y_scale);
     void setMinSpan(double min_x_span, double min_y_span);
     void setMaxSpan(double max_x_span, double max_y_span);
@@ -51,10 +54,14 @@ public:
     [[nodiscard]] double ySpan() const noexcept { return bounds_.y_max - bounds_.y_min; }
     [[nodiscard]] bool autoRangeX() const noexcept { return auto_x_; }
     [[nodiscard]] bool autoRangeY() const noexcept { return auto_y_; }
+    [[nodiscard]] bool autoRangeRightY() const noexcept { return auto_right_y_; }
+    [[nodiscard]] double rightYMin() const noexcept { return right_y_min_; }
+    [[nodiscard]] double rightYMax() const noexcept { return right_y_max_; }
     [[nodiscard]] AxisScale xScale() const noexcept { return x_scale_; }
     [[nodiscard]] AxisScale yScale() const noexcept { return y_scale_; }
 
     [[nodiscard]] PixelPoint dataToPixel(double x, double y) const;
+    [[nodiscard]] PixelPoint dataToPixelRightY(double x, double y) const;
     [[nodiscard]] ChartPoint pixelToData(double pixel_x, double pixel_y) const;
     [[nodiscard]] bool containsPixel(double pixel_x, double pixel_y) const;
 
@@ -75,6 +82,11 @@ private:
     DataBounds bounds_{};
     bool auto_x_ = true;
     bool auto_y_ = true;
+    bool auto_right_y_ = true;
+    double right_y_home_min_ = 0.0;
+    double right_y_home_max_ = 1.0;
+    double right_y_min_ = 0.0;
+    double right_y_max_ = 1.0;
     AxisScale x_scale_ = AxisScale::Linear;
     AxisScale y_scale_ = AxisScale::Linear;
     double min_x_span_ = 1e-12;

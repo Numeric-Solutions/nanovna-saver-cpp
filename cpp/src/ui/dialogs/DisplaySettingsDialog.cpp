@@ -19,6 +19,8 @@
 
 #include "ui/dialogs/DisplaySettingsDialog.hpp"
 
+#include "ui/charts/OverlaySignal.hpp"
+
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -54,7 +56,7 @@ DisplaySettingsDialog::DisplaySettingsDialog(DisplayLayout layout, QWidget *pare
         slot_combos_[static_cast<std::size_t>(i)]->setObjectName(QStringLiteral("displayChart%1").arg(i + 1));
         slot_combos_[static_cast<std::size_t>(i)]->setToolTip(
             QStringLiteral("Choose the plot type for chart pane %1").arg(i + 1));
-        for (int k = 0; k <= static_cast<int>(ChartKind::Tdr); ++k) {
+        for (int k = 0; k <= static_cast<int>(lastChartKind()); ++k) {
             slot_combos_[static_cast<std::size_t>(i)]->addItem(chartKindName(static_cast<ChartKind>(k)),
                                                               k);
         }

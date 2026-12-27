@@ -21,6 +21,7 @@
 
 #include "ui/charts/AxisInteraction.hpp"
 #include "ui/charts/ChartWidget.hpp"
+#include "ui/charts/OverlaySignal.hpp"
 
 class QCanvasPainter;
 class QEnterEvent;
@@ -42,7 +43,19 @@ public:
     void setTickKindX(TickKind kind);
     void resetRangeForUnitChange();
     [[nodiscard]] bool hasCartesianAxes() const noexcept override { return true; }
+    [[nodiscard]] bool hasRightYAxis() const noexcept override;
     [[nodiscard]] AxisRegion hoveredAxisRegion() const noexcept { return hover_axis_region_; }
+    [[nodiscard]] PaneOverlaySettings overlaySettings() const override { return overlay_; }
+    void setOverlaySettings(const PaneOverlaySettings &settings) override;
+    void setOverlaySignal(OverlaySignal signal);
+    void setOverlayAxis(OverlayAxis axis);
+    [[nodiscard]] OverlaySignal overlaySignal() const noexcept { return overlay_.signal; }
+    [[nodiscard]] OverlayAxis overlayAxisPreference() const noexcept { return overlay_.axis; }
+    [[nodiscard]] ResolvedOverlayAxis resolvedOverlayAxis() const noexcept { return resolved_axis_; }
+    [[nodiscard]] const std::vector<ChartPoint> &overlaySeries() const noexcept { return overlay_series_; }
+    [[nodiscard]] QString overlayUnitLabel() const;
+    [[nodiscard]] const std::vector<ChartPoint> &secondarySeries() const noexcept { return secondary_series_; }
+    [[nodiscard]] TraceStyle resolvedOverlayStyle() const;
 
 protected:
     void updateLayout() override;
@@ -61,14 +74,32 @@ protected:
     void drawAxisTitles(QCanvasPainter *painter) const;
     void drawReferenceLines(QCanvasPainter *painter) const;
     void drawAxisHoverHighlight(QCanvasPainter *painter) const;
+    void drawOverlayTraces(QCanvasPainter *painter) const;
+    void drawLegend(QCanvasPainter *painter) const;
     void autoRangeFromSeries();
+    void finalizeFrequencySeries();
+    void rebuildOverlaySeries();
+    void applyOverlayAutoRange();
     [[nodiscard]] virtual double minimumYSpan() const;
     [[nodiscard]] virtual bool drawsFrequencyMarkers() const;
+    [[nodiscard]] virtual bool supportsFrequencyOverlay() const;
+    [[nodiscard]] virtual SignalUnit primarySignalUnit() const;
+    [[nodiscard]] virtual OverlayUnitContext overlayUnitContext() const;
+    [[nodiscard]] virtual QString primaryLegendName() const;
+    [[nodiscard]] virtual QString secondaryLegendName() const;
+    [[nodiscard]] virtual bool usesSecondaryLeftTrace() const;
+    virtual void adjustAutoLeftYBounds(double &y_min, double &y_max) const;
 
     QString y_axis_title_;
     QString x_axis_title_ = QStringLiteral("Frequency");
     TickKind x_tick_kind_ = TickKind::FrequencyHz;
     std::vector<double> horizontal_refs_;
+    PaneOverlaySettings overlay_{};
+    ResolvedOverlayAxis resolved_axis_ = ResolvedOverlayAxis::None;
+    std::vector<ChartPoint> overlay_series_;
+    std::vector<ChartPoint> overlay_reference_series_;
+    std::vector<ChartPoint> secondary_series_;
+    std::vector<ChartPoint> secondary_reference_series_;
 
 private:
     [[nodiscard]] AxisRegion axisRegionAt(double pixel_x, double pixel_y) const;
@@ -77,6 +108,12 @@ private:
     void restoreAxisDragStart();
     void clearAxisPress();
     [[nodiscard]] bool exceededDragThreshold(const QPointF &pos) const;
+    [[nodiscard]] QString formatOverlayReadout(const HoverHit &hit) const;
+    [[nodiscard]] bool overlayDataAvailable() const;
+    [[nodiscard]] TraceStyle overlayDrawStyle() const;
+    [[nodiscard]] HoverHit snapSeries(const std::vector<ChartPoint> &series, bool right_y, double pixel_x,
+                                      double pixel_y) const;
+    void applyFreshAutoBounds();
 
     AxisRegion hover_axis_region_ = AxisRegion::None;
     AxisRegion drag_axis_region_ = AxisRegion::None;

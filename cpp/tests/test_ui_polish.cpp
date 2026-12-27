@@ -301,6 +301,8 @@ void TestUiPolish::plotTypeContextMenuSwitchesPane()
         QStringLiteral("S11 Group Delay"),
         QStringLiteral("S21 Group Delay"),
         QStringLiteral("TDR"),
+        QStringLiteral("S11 Real / Imag"),
+        QStringLiteral("S21 Real / Imag"),
     };
     QCOMPARE(plot_type->actions().size(), expected.size());
     for (int i = 0; i < expected.size(); ++i) {

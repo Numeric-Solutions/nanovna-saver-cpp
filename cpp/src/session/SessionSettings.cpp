@@ -265,6 +265,7 @@ void saveTraceStyles(QSettings &settings, const TraceStyleSet &styles)
 {
     saveOneTraceStyle(settings, QStringLiteral("primary"), styles.primary);
     saveOneTraceStyle(settings, QStringLiteral("reference"), styles.reference);
+    saveOneTraceStyle(settings, QStringLiteral("overlay"), styles.overlay);
 }
 
 TraceStyleSet loadTraceStyles(const QSettings &settings, ChartThemeMode mode)
@@ -273,7 +274,55 @@ TraceStyleSet loadTraceStyles(const QSettings &settings, ChartThemeMode mode)
     TraceStyleSet styles;
     styles.primary = loadOneTraceStyle(settings, QStringLiteral("primary"), defaults.primary);
     styles.reference = loadOneTraceStyle(settings, QStringLiteral("reference"), defaults.reference);
+    styles.overlay = loadOneTraceStyle(settings, QStringLiteral("overlay"), defaults.overlay);
     return styles;
+}
+
+void savePaneOverlaySettings(QSettings &settings, const std::array<PaneOverlaySettings, 4> &panes)
+{
+    for (int i = 0; i < 4; ++i) {
+        const PaneOverlaySettings clean = sanitizePaneOverlaySettings(panes[static_cast<std::size_t>(i)]);
+        const QString prefix = QStringLiteral("overlay/pane%1/").arg(i);
+        settings.setValue(prefix + QStringLiteral("signal"), static_cast<int>(clean.signal));
+        settings.setValue(prefix + QStringLiteral("axis"), static_cast<int>(clean.axis));
+        settings.setValue(prefix + QStringLiteral("smithS21"), clean.smith_overlay_s21);
+    }
+}
+
+std::array<PaneOverlaySettings, 4> loadPaneOverlaySettings(const QSettings &settings)
+{
+    std::array<PaneOverlaySettings, 4> panes{};
+    for (int i = 0; i < 4; ++i) {
+        PaneOverlaySettings pane;
+        const QString prefix = QStringLiteral("overlay/pane%1/").arg(i);
+        if (settings.contains(prefix + QStringLiteral("signal"))) {
+            bool ok = false;
+            const int value = settings.value(prefix + QStringLiteral("signal")).toInt(&ok);
+            pane.signal = ok ? overlaySignalFromInt(value) : OverlaySignal::None;
+        }
+        if (settings.contains(prefix + QStringLiteral("axis"))) {
+            bool ok = false;
+            const int value = settings.value(prefix + QStringLiteral("axis")).toInt(&ok);
+            pane.axis = ok ? overlayAxisFromInt(value) : OverlayAxis::AutoMatchUnits;
+        }
+        if (settings.contains(prefix + QStringLiteral("smithS21"))) {
+            const QVariant value = settings.value(prefix + QStringLiteral("smithS21"));
+            if (value.metaType().id() == QMetaType::Bool) {
+                pane.smith_overlay_s21 = value.toBool();
+            } else {
+                const QString text = value.toString().trimmed().toLower();
+                if (text == QLatin1String("true") || text == QLatin1String("1")
+                    || text == QLatin1String("yes")) {
+                    pane.smith_overlay_s21 = true;
+                } else if (text == QLatin1String("false") || text == QLatin1String("0")
+                           || text == QLatin1String("no")) {
+                    pane.smith_overlay_s21 = false;
+                }
+            }
+        }
+        panes[static_cast<std::size_t>(i)] = sanitizePaneOverlaySettings(pane);
+    }
+    return panes;
 }
 
 void resetTraceStyles(QSettings &settings)

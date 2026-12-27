@@ -106,6 +106,44 @@ void ChartViewport::setAutoRange(bool auto_x, bool auto_y)
     }
 }
 
+void ChartViewport::setRightYHome(double y_min, double y_max)
+{
+    DataBounds bounds;
+    bounds.x_min = 0.0;
+    bounds.x_max = 1.0;
+    bounds.y_min = y_min;
+    bounds.y_max = y_max;
+    bounds = sanitizedBounds(bounds);
+    right_y_home_min_ = bounds.y_min;
+    right_y_home_max_ = bounds.y_max;
+    if (auto_right_y_) {
+        right_y_min_ = right_y_home_min_;
+        right_y_max_ = right_y_home_max_;
+    }
+}
+
+void ChartViewport::setRightYBounds(double y_min, double y_max)
+{
+    auto_right_y_ = false;
+    DataBounds bounds;
+    bounds.x_min = 0.0;
+    bounds.x_max = 1.0;
+    bounds.y_min = y_min;
+    bounds.y_max = y_max;
+    bounds = sanitizedBounds(bounds);
+    right_y_min_ = bounds.y_min;
+    right_y_max_ = bounds.y_max;
+}
+
+void ChartViewport::setAutoRangeRightY(bool auto_right_y)
+{
+    auto_right_y_ = auto_right_y;
+    if (auto_right_y_) {
+        right_y_min_ = right_y_home_min_;
+        right_y_max_ = right_y_home_max_;
+    }
+}
+
 void ChartViewport::setAxisScale(AxisScale x_scale, AxisScale y_scale)
 {
     x_scale_ = x_scale;
@@ -138,7 +176,10 @@ void ChartViewport::resetForUnitChange()
 {
     auto_x_ = true;
     auto_y_ = true;
+    auto_right_y_ = true;
     bounds_ = home_;
+    right_y_min_ = right_y_home_min_;
+    right_y_max_ = right_y_home_max_;
 }
 
 double ChartViewport::mapXToUnit(double x) const
@@ -193,6 +234,14 @@ PixelPoint ChartViewport::dataToPixel(double x, double y) const
 {
     const double ux = mapXToUnit(x);
     const double uy = mapYToUnit(y);
+    return PixelPoint{plot_.x + ux * plot_.width, plot_.y + (1.0 - uy) * plot_.height};
+}
+
+PixelPoint ChartViewport::dataToPixelRightY(double x, double y) const
+{
+    const double ux = mapXToUnit(x);
+    const double span = right_y_max_ - right_y_min_;
+    const double uy = span == 0.0 ? 0.5 : (y - right_y_min_) / span;
     return PixelPoint{plot_.x + ux * plot_.width, plot_.y + (1.0 - uy) * plot_.height};
 }
 
@@ -289,7 +338,10 @@ void ChartViewport::reset()
 {
     auto_x_ = true;
     auto_y_ = true;
+    auto_right_y_ = true;
     bounds_ = home_;
+    right_y_min_ = right_y_home_min_;
+    right_y_max_ = right_y_home_max_;
 }
 
 double wheelZoomFactor(double angle_delta_y, double zoom_base)

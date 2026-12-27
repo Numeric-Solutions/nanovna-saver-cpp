@@ -22,10 +22,12 @@
 #include "hardware/SweepSettings.h"
 #include "ui/charts/AxisStyle.hpp"
 #include "ui/charts/ChartTheme.hpp"
+#include "ui/charts/OverlaySignal.hpp"
 #include "ui/charts/TraceStyle.hpp"
 
 #include <QString>
 #include <QStringList>
+#include <array>
 #include <cstdint>
 
 class QSettings;
@@ -58,6 +60,9 @@ void saveHoverSettings(QSettings &settings, const PersistedHoverSettings &hover)
 void saveTraceStyles(QSettings &settings, const TraceStyleSet &styles);
 [[nodiscard]] TraceStyleSet loadTraceStyles(const QSettings &settings, ChartThemeMode mode);
 void resetTraceStyles(QSettings &settings);
+
+void savePaneOverlaySettings(QSettings &settings, const std::array<PaneOverlaySettings, 4> &panes);
+[[nodiscard]] std::array<PaneOverlaySettings, 4> loadPaneOverlaySettings(const QSettings &settings);
 
 void saveAxisStyleSettings(QSettings &settings, const AxisStyleSettings &style);
 [[nodiscard]] AxisStyleSettings loadAxisStyleSettings(const QSettings &settings);

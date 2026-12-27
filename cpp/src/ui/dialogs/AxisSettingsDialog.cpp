@@ -96,6 +96,23 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
     y_form->addRow(show_minor_y_);
     tabs_->addTab(y_page, QStringLiteral("Y-Axis"));
 
+    right_y_page_ = new QWidget(this);
+    auto *right_y_form = new QFormLayout(right_y_page_);
+    auto_right_y_ = new QCheckBox(QStringLiteral("Auto Range"), right_y_page_);
+    auto_right_y_->setObjectName(QStringLiteral("axisAutoRangeRightY"));
+    auto_right_y_->setToolTip(QStringLiteral("Fit the Right Y axis to the overlay sweep"));
+    right_y_min_ = new QLineEdit(right_y_page_);
+    right_y_min_->setObjectName(QStringLiteral("axisRightYMin"));
+    right_y_min_->setToolTip(QStringLiteral("Right Y-axis minimum; decimals and SI prefixes are accepted"));
+    right_y_max_ = new QLineEdit(right_y_page_);
+    right_y_max_->setObjectName(QStringLiteral("axisRightYMax"));
+    right_y_max_->setToolTip(QStringLiteral("Right Y-axis maximum; must be greater than the minimum"));
+    right_y_form->addRow(auto_right_y_);
+    right_y_form->addRow(QStringLiteral("Minimum"), right_y_min_);
+    right_y_form->addRow(QStringLiteral("Maximum"), right_y_max_);
+    tabs_->addTab(right_y_page_, QStringLiteral("Right Y-Axis"));
+    tabs_->setTabEnabled(2, false);
+
     auto *style_page = new QWidget(this);
     auto *style_form = new QFormLayout(style_page);
     minor_ticks_ = new QSpinBox(style_page);
@@ -132,10 +149,13 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
     connect(chart_combo_, &QComboBox::currentIndexChanged, this, &AxisSettingsDialog::onChartChanged);
     connect(auto_x_, &QCheckBox::toggled, this, &AxisSettingsDialog::onAutoXToggled);
     connect(auto_y_, &QCheckBox::toggled, this, &AxisSettingsDialog::onAutoYToggled);
+    connect(auto_right_y_, &QCheckBox::toggled, this, &AxisSettingsDialog::onAutoRightYToggled);
     connect(x_min_, &QLineEdit::textEdited, this, &AxisSettingsDialog::onRangeTextEdited);
     connect(x_max_, &QLineEdit::textEdited, this, &AxisSettingsDialog::onRangeTextEdited);
     connect(y_min_, &QLineEdit::textEdited, this, &AxisSettingsDialog::onRangeTextEdited);
     connect(y_max_, &QLineEdit::textEdited, this, &AxisSettingsDialog::onRangeTextEdited);
+    connect(right_y_min_, &QLineEdit::textEdited, this, &AxisSettingsDialog::onRangeTextEdited);
+    connect(right_y_max_, &QLineEdit::textEdited, this, &AxisSettingsDialog::onRangeTextEdited);
     connect(show_vertical_grid_, &QCheckBox::toggled, this, [this](bool) { onStyleEdited(); });
     connect(show_horizontal_grid_, &QCheckBox::toggled, this, [this](bool) { onStyleEdited(); });
     connect(show_minor_x_, &QCheckBox::toggled, this, [this](bool) { onStyleEdited(); });
@@ -202,10 +222,11 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
         }
         bool x_external = false;
         bool y_external = false;
+        bool right_y_external = false;
         if (old != nullptr && old->title != charts_[i].title) {
             retakePaneSnapshot(charts_[i].pane_index, live);
         } else if (old != nullptr) {
-            noteExternalRangeChange(charts_[i].pane_index, live, &x_external, &y_external);
+            noteExternalRangeChange(charts_[i].pane_index, live, &x_external, &y_external, &right_y_external);
         } else {
             last_live_ranges_.insert(charts_[i].pane_index, live);
         }
@@ -221,11 +242,17 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
                 merged.yMin = old->range.yMin;
                 merged.yMax = old->range.yMax;
             }
+            if (rightYEdited(charts_[i].pane_index)) {
+                merged.autoRangeRightY = old->range.autoRangeRightY;
+                merged.rightYMin = old->range.rightYMin;
+                merged.rightYMax = old->range.rightYMax;
+            }
         }
         charts_[i].range = merged;
         if (charts_[i].pane_index == previous_pane || (previous_pane < 0 && i == 0)) {
             current_x_external_ = x_external;
             current_y_external_ = y_external;
+            current_right_y_external_ = right_y_external;
         }
     }
     if (!charts_.isEmpty()) {
@@ -235,12 +262,15 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
         if (charts_[selected].pane_index != previous_pane) {
             current_x_external_ = false;
             current_y_external_ = false;
+            current_right_y_external_ = false;
         }
         if (preview_applying_) {
             loadRangeEditors(current_range_, false);
         } else {
-            loadRangeEditorsForExternalAxes(current_range_, current_x_external_, current_y_external_);
+            loadRangeEditorsForExternalAxes(current_range_, current_x_external_, current_y_external_,
+                                            current_right_y_external_);
         }
+        syncRightYTab();
     } else {
         current_pane_ = -1;
     }
@@ -263,7 +293,10 @@ void AxisSettingsDialog::focusChartAndAxis(int pane_index, int axis)
         tabs_->setCurrentIndex(0);
     } else if (axis == 1) {
         tabs_->setCurrentIndex(1);
+    } else if (axis == 2) {
+        tabs_->setCurrentIndex(2);
     }
+    syncRightYTab();
     applying_ = false;
 }
 
@@ -278,6 +311,7 @@ void AxisSettingsDialog::beginEdit()
     }
     x_edited_.clear();
     y_edited_.clear();
+    right_y_edited_.clear();
     last_live_ranges_.clear();
     for (const AxisDialogChart &chart : charts_) {
         last_live_ranges_.insert(chart.pane_index, chart.range);
@@ -288,12 +322,14 @@ void AxisSettingsDialog::clearRangeEdited(int pane_index)
 {
     x_edited_.remove(pane_index);
     y_edited_.remove(pane_index);
+    right_y_edited_.remove(pane_index);
 }
 
 void AxisSettingsDialog::clearEditedFlags()
 {
     x_edited_.clear();
     y_edited_.clear();
+    right_y_edited_.clear();
 }
 
 void AxisSettingsDialog::retakePaneSnapshot(int pane_index, const ChartAxisRange &range)
@@ -315,6 +351,34 @@ void AxisSettingsDialog::retakePaneSnapshot(int pane_index, const ChartAxisRange
     }
 }
 
+void AxisSettingsDialog::refreshRightYAvailability(int pane_index, const ChartAxisRange &range)
+{
+    last_live_ranges_.insert(pane_index, range);
+    for (int i = 0; i < charts_.size(); ++i) {
+        if (charts_[i].pane_index == pane_index) {
+            charts_[i].range.hasRightY = range.hasRightY;
+            charts_[i].range.autoRangeRightY = range.autoRangeRightY;
+            charts_[i].range.rightYMin = range.rightYMin;
+            charts_[i].range.rightYMax = range.rightYMax;
+            if (i < original_ranges_.size()) {
+                original_ranges_[i].hasRightY = range.hasRightY;
+                original_ranges_[i].autoRangeRightY = range.autoRangeRightY;
+                original_ranges_[i].rightYMin = range.rightYMin;
+                original_ranges_[i].rightYMax = range.rightYMax;
+            }
+            break;
+        }
+    }
+    if (current_pane_ == pane_index) {
+        current_range_.hasRightY = range.hasRightY;
+        current_range_.autoRangeRightY = range.autoRangeRightY;
+        current_range_.rightYMin = range.rightYMin;
+        current_range_.rightYMax = range.rightYMax;
+        loadRangeEditors(current_range_, false);
+        syncRightYTab();
+    }
+}
+
 bool AxisSettingsDialog::axisExternalUserChange(bool stored_auto, double stored_min, double stored_max,
                                                bool incoming_auto, double incoming_min, double incoming_max)
 {
@@ -326,10 +390,11 @@ bool AxisSettingsDialog::axisExternalUserChange(bool stored_auto, double stored_
 }
 
 void AxisSettingsDialog::noteExternalRangeChange(int pane_index, const ChartAxisRange &range, bool *x_external,
-                                                 bool *y_external)
+                                                 bool *y_external, bool *right_y_external)
 {
     bool x_changed = false;
     bool y_changed = false;
+    bool right_y_changed = false;
     if (preview_applying_) {
         last_live_ranges_.insert(pane_index, range);
         if (x_external != nullptr) {
@@ -337,6 +402,9 @@ void AxisSettingsDialog::noteExternalRangeChange(int pane_index, const ChartAxis
         }
         if (y_external != nullptr) {
             *y_external = false;
+        }
+        if (right_y_external != nullptr) {
+            *right_y_external = false;
         }
         return;
     }
@@ -346,11 +414,16 @@ void AxisSettingsDialog::noteExternalRangeChange(int pane_index, const ChartAxis
                                            range.xMin, range.xMax);
         y_changed = axisExternalUserChange(previous.autoRangeY, previous.yMin, previous.yMax, range.autoRangeY,
                                            range.yMin, range.yMax);
+        right_y_changed = axisExternalUserChange(previous.autoRangeRightY, previous.rightYMin, previous.rightYMax,
+                                                 range.autoRangeRightY, range.rightYMin, range.rightYMax);
         if (x_changed) {
             x_edited_.remove(pane_index);
         }
         if (y_changed) {
             y_edited_.remove(pane_index);
+        }
+        if (right_y_changed) {
+            right_y_edited_.remove(pane_index);
         }
     }
     last_live_ranges_.insert(pane_index, range);
@@ -360,11 +433,19 @@ void AxisSettingsDialog::noteExternalRangeChange(int pane_index, const ChartAxis
     if (y_external != nullptr) {
         *y_external = y_changed;
     }
+    if (right_y_external != nullptr) {
+        *right_y_external = right_y_changed;
+    }
 }
 
 bool AxisSettingsDialog::rangeEdited(int pane_index) const
 {
-    return axisEdited(pane_index, true) || axisEdited(pane_index, false);
+    return axisEdited(pane_index, true) || axisEdited(pane_index, false) || rightYEdited(pane_index);
+}
+
+bool AxisSettingsDialog::rightYEdited(int pane_index) const
+{
+    return right_y_edited_.value(pane_index, false);
 }
 
 bool AxisSettingsDialog::axisEdited(int pane_index, bool x_axis) const
@@ -372,7 +453,7 @@ bool AxisSettingsDialog::axisEdited(int pane_index, bool x_axis) const
     return x_axis ? x_edited_.value(pane_index, false) : y_edited_.value(pane_index, false);
 }
 
-void AxisSettingsDialog::markRangeEdited(bool x_axis, bool y_axis)
+void AxisSettingsDialog::markRangeEdited(bool x_axis, bool y_axis, bool right_y_axis)
 {
     if (current_pane_ < 0) {
         return;
@@ -382,6 +463,9 @@ void AxisSettingsDialog::markRangeEdited(bool x_axis, bool y_axis)
     }
     if (y_axis) {
         y_edited_.insert(current_pane_, true);
+    }
+    if (right_y_axis) {
+        right_y_edited_.insert(current_pane_, true);
     }
 }
 
@@ -403,6 +487,7 @@ ChartAxisRange AxisSettingsDialog::currentRange() const
     static_cast<void>(parseRangeEditors(&range, false));
     range.autoRangeX = auto_x_->isChecked();
     range.autoRangeY = auto_y_->isChecked();
+    range.autoRangeRightY = auto_right_y_->isChecked();
     return range;
 }
 
@@ -444,9 +529,10 @@ void AxisSettingsDialog::resetToDefaults()
     }
     fitted.autoRangeX = true;
     fitted.autoRangeY = true;
+    fitted.autoRangeRightY = true;
     current_range_ = fitted;
     loadRangeEditors(current_range_, true);
-    markRangeEdited(true, true);
+    markRangeEdited(true, true, true);
     applySettings();
 }
 
@@ -491,8 +577,10 @@ void AxisSettingsDialog::loadRangeEditors(const ChartAxisRange &range, bool forc
 {
     const QSignalBlocker b1(auto_x_);
     const QSignalBlocker b2(auto_y_);
+    const QSignalBlocker b3(auto_right_y_);
     auto_x_->setChecked(range.autoRangeX);
     auto_y_->setChecked(range.autoRangeY);
+    auto_right_y_->setChecked(range.autoRangeRightY);
     if (force_text || !x_min_->hasFocus()) {
         x_min_->setText(formatAxisNumber(range.xMin));
     }
@@ -505,15 +593,24 @@ void AxisSettingsDialog::loadRangeEditors(const ChartAxisRange &range, bool forc
     if (force_text || !y_max_->hasFocus()) {
         y_max_->setText(formatAxisNumber(range.yMax));
     }
+    if (force_text || !right_y_min_->hasFocus()) {
+        right_y_min_->setText(formatAxisNumber(range.rightYMin));
+    }
+    if (force_text || !right_y_max_->hasFocus()) {
+        right_y_max_->setText(formatAxisNumber(range.rightYMax));
+    }
     syncRangeEnabled();
 }
 
-void AxisSettingsDialog::loadRangeEditorsForExternalAxes(const ChartAxisRange &range, bool force_x, bool force_y)
+void AxisSettingsDialog::loadRangeEditorsForExternalAxes(const ChartAxisRange &range, bool force_x, bool force_y,
+                                                         bool force_right_y)
 {
     const QSignalBlocker b1(auto_x_);
     const QSignalBlocker b2(auto_y_);
+    const QSignalBlocker b3(auto_right_y_);
     auto_x_->setChecked(range.autoRangeX);
     auto_y_->setChecked(range.autoRangeY);
+    auto_right_y_->setChecked(range.autoRangeRightY);
     if (force_x && !x_min_->hasFocus()) {
         x_min_->setText(formatAxisNumber(range.xMin));
     }
@@ -526,6 +623,12 @@ void AxisSettingsDialog::loadRangeEditorsForExternalAxes(const ChartAxisRange &r
     if (force_y && !y_max_->hasFocus()) {
         y_max_->setText(formatAxisNumber(range.yMax));
     }
+    if (force_right_y && !right_y_min_->hasFocus()) {
+        right_y_min_->setText(formatAxisNumber(range.rightYMin));
+    }
+    if (force_right_y && !right_y_max_->hasFocus()) {
+        right_y_max_->setText(formatAxisNumber(range.rightYMax));
+    }
     syncRangeEnabled();
 }
 
@@ -533,10 +636,28 @@ void AxisSettingsDialog::syncRangeEnabled()
 {
     const bool x_manual = !auto_x_->isChecked();
     const bool y_manual = !auto_y_->isChecked();
+    const bool right_y_manual = !auto_right_y_->isChecked();
     x_min_->setEnabled(x_manual);
     x_max_->setEnabled(x_manual);
     y_min_->setEnabled(y_manual);
     y_max_->setEnabled(y_manual);
+    right_y_min_->setEnabled(right_y_manual);
+    right_y_max_->setEnabled(right_y_manual);
+}
+
+void AxisSettingsDialog::syncRightYTab()
+{
+    bool has_right = current_range_.hasRightY;
+    for (const AxisDialogChart &chart : charts_) {
+        if (chart.pane_index == current_pane_) {
+            has_right = chart.range.hasRightY;
+            break;
+        }
+    }
+    tabs_->setTabEnabled(2, has_right);
+    if (!has_right && tabs_->currentIndex() == 2) {
+        tabs_->setCurrentIndex(1);
+    }
 }
 
 void AxisSettingsDialog::emitPreview()
@@ -554,6 +675,7 @@ void AxisSettingsDialog::onChartChanged(int index)
     current_pane_ = charts_[index].pane_index;
     current_range_ = charts_[index].range;
     loadRangeEditors(current_range_, true);
+    syncRightYTab();
 }
 
 void AxisSettingsDialog::onAutoXToggled(bool checked)
@@ -598,6 +720,27 @@ void AxisSettingsDialog::onAutoYToggled(bool checked)
     applySettings();
 }
 
+void AxisSettingsDialog::onAutoRightYToggled(bool checked)
+{
+    if (applying_) {
+        return;
+    }
+    current_range_.autoRangeRightY = checked;
+    if (!checked) {
+        for (const AxisDialogChart &chart : charts_) {
+            if (chart.pane_index == current_pane_) {
+                current_range_.rightYMin = chart.range.rightYMin;
+                current_range_.rightYMax = chart.range.rightYMax;
+                break;
+            }
+        }
+        loadRangeEditors(current_range_, true);
+    }
+    syncRangeEnabled();
+    markRangeEdited(false, false, true);
+    applySettings();
+}
+
 void AxisSettingsDialog::onRangeTextEdited()
 {
     if (applying_) {
@@ -609,7 +752,8 @@ void AxisSettingsDialog::onRangeTextEdited()
     }
     current_range_ = range;
     const QObject *source = sender();
-    markRangeEdited(source == x_min_ || source == x_max_, source == y_min_ || source == y_max_);
+    markRangeEdited(source == x_min_ || source == x_max_, source == y_min_ || source == y_max_,
+                    source == right_y_min_ || source == right_y_max_);
     applySettings();
 }
 
@@ -628,8 +772,10 @@ bool AxisSettingsDialog::parseRangeEditors(ChartAxisRange *range, bool require_c
     }
     range->autoRangeX = auto_x_->isChecked();
     range->autoRangeY = auto_y_->isChecked();
+    range->autoRangeRightY = auto_right_y_->isChecked();
     bool x_ok = true;
     bool y_ok = true;
+    bool right_y_ok = true;
     if (!range->autoRangeX) {
         if (isIncompleteNumber(x_min_->text()) || isIncompleteNumber(x_max_->text())) {
             x_ok = !require_complete;
@@ -660,7 +806,22 @@ bool AxisSettingsDialog::parseRangeEditors(ChartAxisRange *range, bool require_c
             }
         }
     }
-    return x_ok || y_ok;
+    if (!range->autoRangeRightY) {
+        if (isIncompleteNumber(right_y_min_->text()) || isIncompleteNumber(right_y_max_->text())) {
+            right_y_ok = !require_complete;
+        } else {
+            double ymin = range->rightYMin;
+            double ymax = range->rightYMax;
+            if (!parseAxisNumber(right_y_min_->text(), &ymin) || !parseAxisNumber(right_y_max_->text(), &ymax)
+                || !(ymax > ymin)) {
+                right_y_ok = false;
+            } else {
+                range->rightYMin = ymin;
+                range->rightYMax = ymax;
+            }
+        }
+    }
+    return x_ok || y_ok || right_y_ok;
 }
 
 QString AxisSettingsDialog::formatAxisNumber(double value)

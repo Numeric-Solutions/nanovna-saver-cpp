@@ -27,6 +27,7 @@
 #include "ui/charts/ChartViewport.hpp"
 #include "ui/charts/HoverReadout.hpp"
 #include "ui/charts/MarkerModel.hpp"
+#include "ui/charts/OverlaySignal.hpp"
 #include "ui/charts/TraceStyle.hpp"
 
 #include <QCanvasPainterWidget>
@@ -61,6 +62,7 @@ public:
     void setPoppedOut(bool popped_out);
     [[nodiscard]] bool poppedOut() const noexcept { return popped_out_; }
     [[nodiscard]] virtual bool hasCartesianAxes() const noexcept { return false; }
+    [[nodiscard]] virtual bool hasRightYAxis() const noexcept { return false; }
     [[nodiscard]] ChartAxisRange cartesianAxisRange() const;
     void applyCartesianAxisRange(const ChartAxisRange &range);
     [[nodiscard]] const ChartViewport &viewport() const noexcept { return viewport_; }
@@ -68,8 +70,16 @@ public:
 
     void setLiveData(std::vector<Datapoint> sweep);
     void setReferenceData(std::vector<Datapoint> sweep);
+    void setPortSweeps(std::vector<Datapoint> live_s11, std::vector<Datapoint> live_s21,
+                       std::vector<Datapoint> reference_s11, std::vector<Datapoint> reference_s21);
     [[nodiscard]] const std::vector<Datapoint> &liveData() const noexcept { return live_; }
     [[nodiscard]] const std::vector<Datapoint> &referenceData() const noexcept { return reference_; }
+    [[nodiscard]] const std::vector<Datapoint> &liveS11() const noexcept { return live_s11_; }
+    [[nodiscard]] const std::vector<Datapoint> &liveS21() const noexcept { return live_s21_; }
+    [[nodiscard]] const std::vector<Datapoint> &referenceS11() const noexcept { return reference_s11_; }
+    [[nodiscard]] const std::vector<Datapoint> &referenceS21() const noexcept { return reference_s21_; }
+    [[nodiscard]] virtual PaneOverlaySettings overlaySettings() const { return {}; }
+    virtual void setOverlaySettings(const PaneOverlaySettings &settings);
 
     MarkerModel &markers() noexcept { return markers_; }
     [[nodiscard]] const MarkerModel &markers() const noexcept { return markers_; }
@@ -101,6 +111,7 @@ signals:
     void axisSettingsRequested(int axis);
     void viewportChanged();
     void axisContextChanged();
+    void overlaySettingsChanged();
 
 protected:
     void paint(QCanvasPainter *painter) override;
@@ -131,6 +142,8 @@ protected:
     void drawMarkersCartesian(QCanvasPainter *painter, const std::vector<ChartPoint> &series) const;
     void drawStyledTrace(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
                          const TraceStyle &style) const;
+    void drawStyledTraceRightY(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
+                               const TraceStyle &style) const;
     void drawStyledPixels(QCanvasPainter *painter, const std::vector<PixelPoint> &pixels,
                           const std::vector<char> &valid, const TraceStyle &style) const;
     void requestRepaint();
@@ -145,6 +158,10 @@ protected:
     MarkerModel markers_;
     std::vector<Datapoint> live_;
     std::vector<Datapoint> reference_;
+    std::vector<Datapoint> live_s11_;
+    std::vector<Datapoint> live_s21_;
+    std::vector<Datapoint> reference_s11_;
+    std::vector<Datapoint> reference_s21_;
     std::vector<ChartPoint> live_series_;
     std::vector<ChartPoint> reference_series_;
     HoverHit hover_{};

@@ -45,6 +45,10 @@ QString chartKindName(ChartKind kind)
         return QStringLiteral("S21 Group Delay");
     case ChartKind::Tdr:
         return QStringLiteral("TDR");
+    case ChartKind::RealImagS11:
+        return QStringLiteral("S11 Real / Imag");
+    case ChartKind::RealImagS21:
+        return QStringLiteral("S21 Real / Imag");
     }
     return QStringLiteral("Chart");
 }
@@ -70,6 +74,10 @@ QString chartKindPlotTypeName(ChartKind kind)
         return QStringLiteral("S21 Group Delay");
     case ChartKind::Tdr:
         return QStringLiteral("TDR");
+    case ChartKind::RealImagS11:
+        return QStringLiteral("S11 Real / Imag");
+    case ChartKind::RealImagS21:
+        return QStringLiteral("S21 Real / Imag");
     }
     return QStringLiteral("Chart");
 }

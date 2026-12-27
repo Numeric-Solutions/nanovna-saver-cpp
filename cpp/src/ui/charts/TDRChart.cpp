@@ -109,6 +109,11 @@ bool TDRChart::drawsFrequencyMarkers() const
     return false;
 }
 
+bool TDRChart::supportsFrequencyOverlay() const
+{
+    return false;
+}
+
 void TDRChart::recomputeTdr()
 {
     tdr_ = {};
@@ -135,6 +140,7 @@ void TDRChart::refreshSeriesFromCache()
     live_series_ = tdrSeries(tdr_, x_unit_, y_unit_);
     reference_series_ = tdrSeries(tdr_reference_, x_unit_, y_unit_);
     autoRangeFromSeries();
+    finalizeFrequencySeries();
 }
 
 void TDRChart::rebuildSeries()

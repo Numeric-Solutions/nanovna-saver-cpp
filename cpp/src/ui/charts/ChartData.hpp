@@ -37,6 +37,8 @@ inline constexpr double kSwrDisplayClamp = 25.0;
                                                   PhaseUnit unit);
 [[nodiscard]] std::vector<ChartPoint> groupDelaySeries(const std::vector<Datapoint> &data,
                                                        bool reflective, GroupDelayUnit unit);
+[[nodiscard]] std::vector<ChartPoint> realSeries(const std::vector<Datapoint> &data);
+[[nodiscard]] std::vector<ChartPoint> imagSeries(const std::vector<Datapoint> &data);
 [[nodiscard]] std::vector<ChartPoint> tdrSeries(const TdrResult &tdr, TdrXUnit x_unit,
                                                 TdrYUnit y_unit);
 [[nodiscard]] DataBounds seriesBounds(const std::vector<ChartPoint> &series, double pad_fraction = 0.05,

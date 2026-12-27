@@ -40,6 +40,8 @@ protected:
     void rebuildSeries() override;
     void populateContextMenu(QMenu *menu) override;
     [[nodiscard]] double minimumYSpan() const override;
+    [[nodiscard]] SignalUnit primarySignalUnit() const override;
+    [[nodiscard]] OverlayUnitContext overlayUnitContext() const override;
 
 private:
     LogMagUnit unit_ = LogMagUnit::Decibel;

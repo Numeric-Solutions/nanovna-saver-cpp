@@ -81,6 +81,10 @@ ChartAxisRange ChartWidget::cartesianAxisRange() const
     range.xMax = viewport_.xMax();
     range.yMin = viewport_.yMin();
     range.yMax = viewport_.yMax();
+    range.autoRangeRightY = viewport_.autoRangeRightY();
+    range.rightYMin = viewport_.rightYMin();
+    range.rightYMax = viewport_.rightYMax();
+    range.hasRightY = hasRightYAxis();
     return range;
 }
 
@@ -93,6 +97,10 @@ void ChartWidget::applyCartesianAxisRange(const ChartAxisRange &range)
     }
     if (!clean.autoRangeY) {
         viewport_.setYBounds(clean.yMin, clean.yMax);
+    }
+    viewport_.setAutoRangeRightY(clean.autoRangeRightY);
+    if (!clean.autoRangeRightY) {
+        viewport_.setRightYBounds(clean.rightYMin, clean.rightYMax);
     }
     rebuildSeries();
     refreshHover();
@@ -119,6 +127,21 @@ void ChartWidget::setReferenceData(std::vector<Datapoint> sweep)
     rebuildSeries();
     refreshHover();
     requestRepaint();
+}
+
+void ChartWidget::setPortSweeps(std::vector<Datapoint> live_s11, std::vector<Datapoint> live_s21,
+                                std::vector<Datapoint> reference_s11,
+                                std::vector<Datapoint> reference_s21)
+{
+    live_s11_ = std::move(live_s11);
+    live_s21_ = std::move(live_s21);
+    reference_s11_ = std::move(reference_s11);
+    reference_s21_ = std::move(reference_s21);
+}
+
+void ChartWidget::setOverlaySettings(const PaneOverlaySettings &settings)
+{
+    static_cast<void>(settings);
 }
 
 void ChartWidget::resetZoom()
@@ -253,7 +276,7 @@ void ChartWidget::populateContextMenu(QMenu *menu)
     QMenu *plot_type = menu->addMenu(QStringLiteral("Plot Type"));
     auto *group = new QActionGroup(plot_type);
     group->setExclusive(true);
-    for (int i = 0; i <= static_cast<int>(ChartKind::Tdr); ++i) {
+    for (int i = 0; i <= static_cast<int>(lastChartKind()); ++i) {
         const auto kind = static_cast<ChartKind>(i);
         QAction *action = plot_type->addAction(chartKindPlotTypeName(kind));
         action->setCheckable(true);
@@ -453,6 +476,21 @@ void ChartWidget::drawStyledTrace(QCanvasPainter *painter, const std::vector<Cha
         const bool ok = std::isfinite(point.x) && std::isfinite(point.y);
         valid.push_back(ok ? 1 : 0);
         pixels.push_back(ok ? viewport_.dataToPixel(point.x, point.y) : PixelPoint{});
+    }
+    drawStyledPixels(painter, pixels, valid, style);
+}
+
+void ChartWidget::drawStyledTraceRightY(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
+                                        const TraceStyle &style) const
+{
+    std::vector<PixelPoint> pixels;
+    std::vector<char> valid;
+    pixels.reserve(series.size());
+    valid.reserve(series.size());
+    for (const ChartPoint &point : series) {
+        const bool ok = std::isfinite(point.x) && std::isfinite(point.y);
+        valid.push_back(ok ? 1 : 0);
+        pixels.push_back(ok ? viewport_.dataToPixelRightY(point.x, point.y) : PixelPoint{});
     }
     drawStyledPixels(painter, pixels, valid, style);
 }

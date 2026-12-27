@@ -38,6 +38,8 @@ public:
 protected:
     void rebuildSeries() override;
     void populateContextMenu(QMenu *menu) override;
+    [[nodiscard]] SignalUnit primarySignalUnit() const override;
+    void adjustAutoLeftYBounds(double &y_min, double &y_max) const override;
 
 private:
     double clamp_max_ = kSwrDisplayClamp;

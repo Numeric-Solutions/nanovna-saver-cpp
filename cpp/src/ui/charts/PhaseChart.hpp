@@ -38,6 +38,9 @@ public:
 protected:
     void rebuildSeries() override;
     void populateContextMenu(QMenu *menu) override;
+    [[nodiscard]] SignalUnit primarySignalUnit() const override;
+    [[nodiscard]] OverlayUnitContext overlayUnitContext() const override;
+    void adjustAutoLeftYBounds(double &y_min, double &y_max) const override;
 
 private:
     bool unwrap_ = false;

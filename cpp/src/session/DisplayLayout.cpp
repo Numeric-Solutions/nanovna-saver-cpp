@@ -27,7 +27,7 @@ namespace {
 
 ChartKind kindFromInt(int value)
 {
-    if (value < 0 || value > static_cast<int>(ChartKind::Tdr)) {
+    if (value < 0 || value > static_cast<int>(ChartKind::RealImagS21)) {
         return ChartKind::Smith;
     }
     return static_cast<ChartKind>(value);

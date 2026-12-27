@@ -79,6 +79,27 @@ void GroupDelayChart::rebuildSeries()
     live_series_ = groupDelaySeries(live_, reflective_, unit_);
     reference_series_ = groupDelaySeries(reference_, reflective_, unit_);
     autoRangeFromSeries();
+    finalizeFrequencySeries();
+}
+
+SignalUnit GroupDelayChart::primarySignalUnit() const
+{
+    switch (unit_) {
+    case GroupDelayUnit::Seconds:
+        return SignalUnit::GroupDelaySeconds;
+    case GroupDelayUnit::Picoseconds:
+        return SignalUnit::GroupDelayPicoseconds;
+    case GroupDelayUnit::Nanoseconds:
+        return SignalUnit::GroupDelayNanoseconds;
+    }
+    return SignalUnit::GroupDelayNanoseconds;
+}
+
+OverlayUnitContext GroupDelayChart::overlayUnitContext() const
+{
+    OverlayUnitContext context;
+    context.group_delay = unit_;
+    return context;
 }
 
 void GroupDelayChart::populateContextMenu(QMenu *menu)

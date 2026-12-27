@@ -38,6 +38,8 @@ public:
 protected:
     void rebuildSeries() override;
     void populateContextMenu(QMenu *menu) override;
+    [[nodiscard]] SignalUnit primarySignalUnit() const override;
+    [[nodiscard]] OverlayUnitContext overlayUnitContext() const override;
 
 private:
     bool reflective_ = true;

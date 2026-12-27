@@ -19,10 +19,12 @@
 
 #include "ui/charts/FrequencyChart.hpp"
 
+#include "core/Formatting.hpp"
 #include "ui/charts/AxisTicks.hpp"
 #include "ui/charts/ChartData.hpp"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QCanvasPainter>
 #include <QEnterEvent>
@@ -33,6 +35,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace nanovna {
@@ -43,6 +46,14 @@ QFont axisLabelFont(double point_size)
     QFont font(QStringLiteral("Sans Serif"));
     font.setPointSizeF(point_size);
     return font;
+}
+
+double seriesValueAt(const std::vector<ChartPoint> &series, int index)
+{
+    if (index < 0 || static_cast<std::size_t>(index) >= series.size()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    return series[static_cast<std::size_t>(index)].y;
 }
 
 }  // namespace
@@ -80,10 +91,52 @@ void FrequencyChart::setTickKindX(TickKind kind)
     requestRepaint();
 }
 
+bool FrequencyChart::hasRightYAxis() const noexcept
+{
+    return resolved_axis_ == ResolvedOverlayAxis::RightY && overlayDataAvailable();
+}
+
+void FrequencyChart::setOverlaySettings(const PaneOverlaySettings &settings)
+{
+    const PaneOverlaySettings next = sanitizePaneOverlaySettings(settings);
+    const bool signal_changed = next.signal != overlay_.signal;
+    overlay_ = next;
+    if (signal_changed) {
+        viewport_.setAutoRangeRightY(true);
+    }
+    rebuildSeries();
+    refreshHover();
+    requestRepaint();
+    emit overlaySettingsChanged();
+}
+
+void FrequencyChart::setOverlaySignal(OverlaySignal signal)
+{
+    PaneOverlaySettings next = overlay_;
+    next.signal = signal;
+    setOverlaySettings(next);
+}
+
+void FrequencyChart::setOverlayAxis(OverlayAxis axis)
+{
+    PaneOverlaySettings next = overlay_;
+    next.axis = axis;
+    setOverlaySettings(next);
+}
+
+QString FrequencyChart::overlayUnitLabel() const
+{
+    if (overlay_.signal == OverlaySignal::None) {
+        return {};
+    }
+    return signalUnitLabel(overlaySignalUnit(overlay_.signal, overlayUnitContext()));
+}
+
 void FrequencyChart::rebuildSeries()
 {
     ChartWidget::rebuildSeries();
     autoRangeFromSeries();
+    finalizeFrequencySeries();
     emit viewportChanged();
 }
 
@@ -97,12 +150,151 @@ bool FrequencyChart::drawsFrequencyMarkers() const
     return true;
 }
 
+bool FrequencyChart::supportsFrequencyOverlay() const
+{
+    return chartKindSupportsFrequencyOverlay(chart_kind_);
+}
+
+SignalUnit FrequencyChart::primarySignalUnit() const
+{
+    return SignalUnit::Decibel;
+}
+
+OverlayUnitContext FrequencyChart::overlayUnitContext() const
+{
+    return OverlayUnitContext{};
+}
+
+QString FrequencyChart::primaryLegendName() const
+{
+    return chartKindPlotTypeName(chart_kind_);
+}
+
+QString FrequencyChart::secondaryLegendName() const
+{
+    if (overlay_.signal != OverlaySignal::None) {
+        return overlaySignalName(overlay_.signal);
+    }
+    return {};
+}
+
+bool FrequencyChart::usesSecondaryLeftTrace() const
+{
+    return false;
+}
+
+void FrequencyChart::adjustAutoLeftYBounds(double &y_min, double &y_max) const
+{
+    static_cast<void>(y_min);
+    static_cast<void>(y_max);
+}
+
+bool FrequencyChart::overlayDataAvailable() const
+{
+    if (!supportsFrequencyOverlay() || overlay_.signal == OverlaySignal::None) {
+        return false;
+    }
+    return !overlay_series_.empty();
+}
+
 void FrequencyChart::resetRangeForUnitChange()
 {
     viewport_.resetForUnitChange();
     refreshHover();
     emit viewportChanged();
     emit axisContextChanged();
+}
+
+void FrequencyChart::rebuildOverlaySeries()
+{
+    overlay_series_.clear();
+    overlay_reference_series_.clear();
+    resolved_axis_ = ResolvedOverlayAxis::None;
+    if (!supportsFrequencyOverlay() || overlay_.signal == OverlaySignal::None) {
+        return;
+    }
+    const OverlayUnitContext context = overlayUnitContext();
+    std::vector<Datapoint> live_s11 = live_s11_;
+    std::vector<Datapoint> live_s21 = live_s21_;
+    std::vector<Datapoint> ref_s11 = reference_s11_;
+    std::vector<Datapoint> ref_s21 = reference_s21_;
+    if (live_s11.empty() && !chartKindUsesS21(chart_kind_)) {
+        live_s11 = live_;
+    }
+    if (live_s21.empty() && chartKindUsesS21(chart_kind_)) {
+        live_s21 = live_;
+    }
+    if (ref_s11.empty() && !chartKindUsesS21(chart_kind_)) {
+        ref_s11 = reference_;
+    }
+    if (ref_s21.empty() && chartKindUsesS21(chart_kind_)) {
+        ref_s21 = reference_;
+    }
+    overlay_series_ = overlaySignalSeries(overlay_.signal, live_s11, live_s21, context);
+    overlay_reference_series_ = overlaySignalSeries(overlay_.signal, ref_s11, ref_s21, context);
+    if (overlay_series_.empty()) {
+        return;
+    }
+    resolved_axis_ =
+        resolveOverlayAxis(primarySignalUnit(), overlay_.signal, overlay_.axis, context);
+}
+
+void FrequencyChart::applyFreshAutoBounds()
+{
+    if (!live_series_.empty() && !usesSecondaryLeftTrace() && !overlayDataAvailable()) {
+        return;
+    }
+    std::vector<ChartPoint> left = live_series_;
+    left.insert(left.end(), reference_series_.begin(), reference_series_.end());
+    if (usesSecondaryLeftTrace()) {
+        left.insert(left.end(), secondary_series_.begin(), secondary_series_.end());
+        left.insert(left.end(), secondary_reference_series_.begin(), secondary_reference_series_.end());
+    }
+    if (overlayDataAvailable() && resolved_axis_ == ResolvedOverlayAxis::LeftY) {
+        left.insert(left.end(), overlay_series_.begin(), overlay_series_.end());
+        left.insert(left.end(), overlay_reference_series_.begin(), overlay_reference_series_.end());
+    }
+
+    std::vector<ChartPoint> x_source = left;
+    if (x_source.empty() && overlayDataAvailable()) {
+        x_source = overlay_series_;
+        x_source.insert(x_source.end(), overlay_reference_series_.begin(), overlay_reference_series_.end());
+    }
+
+    if (!x_source.empty() && (viewport_.autoRangeX() || viewport_.autoRangeY())) {
+        DataBounds bounds = seriesBounds(x_source, 0.05, minimumYSpan());
+        DataBounds home = viewport_.homeBounds();
+        if (viewport_.autoRangeX()) {
+            home.x_min = bounds.x_min;
+            home.x_max = bounds.x_max;
+        }
+        if (viewport_.autoRangeY() && !left.empty()) {
+            home.y_min = bounds.y_min;
+            home.y_max = bounds.y_max;
+            adjustAutoLeftYBounds(home.y_min, home.y_max);
+        }
+        viewport_.setHomeBounds(home);
+    }
+
+    if (overlayDataAvailable() && resolved_axis_ == ResolvedOverlayAxis::RightY) {
+        std::vector<ChartPoint> right = overlay_series_;
+        right.insert(right.end(), overlay_reference_series_.begin(), overlay_reference_series_.end());
+        const double min_span = overlayMinimumYSpan(overlay_.signal, overlayUnitContext());
+        const DataBounds bounds = seriesBounds(right, 0.05, min_span);
+        viewport_.setRightYHome(bounds.y_min, bounds.y_max);
+    }
+}
+
+void FrequencyChart::applyOverlayAutoRange()
+{
+    applyFreshAutoBounds();
+}
+
+void FrequencyChart::finalizeFrequencySeries()
+{
+    rebuildOverlaySeries();
+    applyOverlayAutoRange();
+    updateLayout();
 }
 
 void FrequencyChart::autoRangeFromSeries()
@@ -128,7 +320,6 @@ void FrequencyChart::autoRangeFromSeries()
         viewport_.setHomeBounds(viewport_.homeBounds());
     }
     if (viewport_.autoRangeX() && viewport_.autoRangeY()) {
-        viewport_.reset();
         viewport_.setHomeBounds(bounds);
     }
 }
@@ -137,8 +328,12 @@ void FrequencyChart::updateLayout()
 {
     const double font = axis_style_.axisFontSizePt;
     left_margin_ = std::max(82.0, 22.0 + font * 6.0);
-    right_margin_ = 16.0;
+    right_margin_ = hasRightYAxis() ? std::max(82.0, 22.0 + font * 6.0) : 16.0;
     top_margin_ = std::max(42.0, 22.0 + font * 2.0);
+    if (hasRightYAxis() || usesSecondaryLeftTrace()
+        || (overlayDataAvailable() && resolved_axis_ == ResolvedOverlayAxis::LeftY)) {
+        top_margin_ = std::max(top_margin_, 56.0);
+    }
     bottom_margin_ = std::max(42.0, 18.0 + font * 2.8);
     ChartWidget::updateLayout();
 }
@@ -154,6 +349,7 @@ void FrequencyChart::paintChart(QCanvasPainter *painter)
     drawGrid(painter);
     drawAxisHoverHighlight(painter);
     drawAxisTitles(painter);
+    drawLegend(painter);
     drawReferenceLines(painter);
 
     const PlotRect plot = viewport_.plotRect();
@@ -161,6 +357,11 @@ void FrequencyChart::paintChart(QCanvasPainter *painter)
     painter->setClipRect(plot.x, plot.y, plot.width, plot.height);
     drawStyledTrace(painter, reference_series_, trace_styles_.reference);
     drawStyledTrace(painter, live_series_, trace_styles_.primary);
+    if (usesSecondaryLeftTrace()) {
+        drawStyledTrace(painter, secondary_reference_series_, trace_styles_.reference);
+        drawStyledTrace(painter, secondary_series_, trace_styles_.overlay);
+    }
+    drawOverlayTraces(painter);
     painter->restore();
     painter->resetClipping();
     if (drawsFrequencyMarkers()) {
@@ -179,13 +380,178 @@ void FrequencyChart::paintChart(QCanvasPainter *painter)
     drawReadoutPill(painter);
 }
 
-HoverHit FrequencyChart::hitTest(double pixel_x, double pixel_y) const
+TraceStyle FrequencyChart::resolvedOverlayStyle() const
 {
-    HoverHit hit = snapCartesianTrace(live_series_, live_, viewport_, pixel_x, pixel_y);
-    if (hit.valid) {
-        hit.text = formatHoverReadout(hit, y_axis_title_);
+    return overlayDrawStyle();
+}
+
+TraceStyle FrequencyChart::overlayDrawStyle() const
+{
+    TraceStyle style = trace_styles_.overlay;
+    if (usesSecondaryLeftTrace() && overlayDataAvailable()) {
+        style.lineColor = theme_.mode == ChartThemeMode::Light ? QColor(0x26, 0xa2, 0x69)
+                                                              : QColor(0x57, 0xe3, 0x89);
+        if (style.markerUsesLineColor) {
+            style.markerColor = style.lineColor;
+        }
+    }
+    return style;
+}
+
+void FrequencyChart::drawOverlayTraces(QCanvasPainter *painter) const
+{
+    if (!overlayDataAvailable()) {
+        return;
+    }
+    const TraceStyle overlay_style = overlayDrawStyle();
+    if (resolved_axis_ == ResolvedOverlayAxis::RightY) {
+        drawStyledTraceRightY(painter, overlay_reference_series_, trace_styles_.reference);
+        drawStyledTraceRightY(painter, overlay_series_, overlay_style);
+        return;
+    }
+    drawStyledTrace(painter, overlay_reference_series_, trace_styles_.reference);
+    drawStyledTrace(painter, overlay_series_, overlay_style);
+}
+
+void FrequencyChart::drawLegend(QCanvasPainter *painter) const
+{
+    const bool show_overlay = overlayDataAvailable();
+    const bool show_secondary = usesSecondaryLeftTrace();
+    if (!show_overlay && !show_secondary) {
+        return;
+    }
+    const PlotRect plot = viewport_.plotRect();
+    const bool right_y = hasRightYAxis();
+    QString primary = primaryLegendName();
+    if (right_y) {
+        primary += QStringLiteral(" (L)");
+    }
+    painter->setFont(axisLabelFont(std::max(8.0, axis_style_.axisFontSizePt - 1.0)));
+    painter->setTextAlign(QCanvasPainter::TextAlign::Left);
+    painter->setTextBaseline(QCanvasPainter::TextBaseline::Middle);
+    const double chip_h = 16.0;
+    const double y = 22.0;
+    double x = plot.x + plot.width - 8.0;
+    const auto draw_chip = [&](const QString &label, const QColor &color) {
+        const QRectF box = painter->textBoundingBox(label, 0.0, 0.0);
+        const double w = std::max(36.0, box.width() + 18.0);
+        x -= w;
+        painter->setFillStyle(color);
+        painter->fillRect(x, y, 10.0, 4.0);
+        painter->setFillStyle(theme_.text);
+        painter->fillText(label, x + 14.0, y + chip_h * 0.25);
+        x -= 10.0;
+    };
+    if (show_overlay) {
+        QString overlay_label = overlaySignalName(overlay_.signal);
+        if (right_y) {
+            overlay_label += QStringLiteral(" (R)");
+        } else {
+            overlay_label += QStringLiteral(" (L)");
+        }
+        draw_chip(overlay_label, overlayDrawStyle().lineColor);
+    }
+    if (show_secondary) {
+        QString secondary = secondaryLegendName();
+        if (right_y) {
+            secondary += QStringLiteral(" (L)");
+        }
+        draw_chip(secondary, trace_styles_.overlay.lineColor);
+    }
+    draw_chip(primary, trace_styles_.primary.lineColor);
+}
+
+HoverHit FrequencyChart::snapSeries(const std::vector<ChartPoint> &series, bool right_y, double pixel_x,
+                                    double pixel_y) const
+{
+    HoverHit hit;
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < series.size(); ++i) {
+        if (!std::isfinite(series[i].x) || !std::isfinite(series[i].y)) {
+            continue;
+        }
+        const PixelPoint pixel = right_y ? viewport_.dataToPixelRightY(series[i].x, series[i].y)
+                                         : viewport_.dataToPixel(series[i].x, series[i].y);
+        if (!std::isfinite(pixel.x) || !std::isfinite(pixel.y) || !viewport_.containsPixel(pixel.x, pixel.y)) {
+            continue;
+        }
+        const double dist = std::hypot(pixel.x - pixel_x, pixel.y - pixel_y);
+        if (dist < best) {
+            best = dist;
+            hit.valid = true;
+            hit.index = static_cast<int>(i);
+            hit.x = series[i].x;
+            hit.y = series[i].y;
+            hit.pixel_distance = dist;
+            hit.pixel_x = pixel.x;
+            hit.pixel_y = pixel.y;
+            hit.freq_hz = series[i].freq_hz;
+            if (i < live_.size()) {
+                hit.point = live_[i];
+            }
+        }
+    }
+    if (!hit.valid || !std::isfinite(hit.pixel_distance) || hit.pixel_distance > kTraceSnapThresholdPx) {
+        return {};
     }
     return hit;
+}
+
+HoverHit FrequencyChart::hitTest(double pixel_x, double pixel_y) const
+{
+    HoverHit best = snapSeries(live_series_, false, pixel_x, pixel_y);
+    const auto consider = [&](const HoverHit &candidate) {
+        if (candidate.valid && (!best.valid || candidate.pixel_distance < best.pixel_distance)) {
+            best = candidate;
+        }
+    };
+    if (usesSecondaryLeftTrace()) {
+        consider(snapSeries(secondary_series_, false, pixel_x, pixel_y));
+    }
+    if (overlayDataAvailable()) {
+        consider(snapSeries(overlay_series_, resolved_axis_ == ResolvedOverlayAxis::RightY, pixel_x, pixel_y));
+    }
+    if (best.valid) {
+        best.text = formatOverlayReadout(best);
+    }
+    return best;
+}
+
+QString FrequencyChart::formatOverlayReadout(const HoverHit &hit) const
+{
+    QString text = formatFrequencySpace(static_cast<double>(hit.freq_hz));
+    const double primary_y = seriesValueAt(live_series_, hit.index);
+    text += QStringLiteral("  ");
+    text += primaryLegendName();
+    text += QLatin1Char(' ');
+    if (std::isfinite(primary_y)) {
+        text += formatYAxis(primary_y, y_axis_title_);
+    } else {
+        text += QStringLiteral("—");
+    }
+    if (usesSecondaryLeftTrace()) {
+        const double secondary_y = seriesValueAt(secondary_series_, hit.index);
+        text += QStringLiteral("  ");
+        text += secondaryLegendName();
+        text += QLatin1Char(' ');
+        if (std::isfinite(secondary_y)) {
+            text += formatYAxis(secondary_y, y_axis_title_);
+        } else {
+            text += QStringLiteral("—");
+        }
+    }
+    if (overlayDataAvailable()) {
+        const double overlay_y = seriesValueAt(overlay_series_, hit.index);
+        text += QStringLiteral("  ");
+        text += overlaySignalName(overlay_.signal);
+        text += QLatin1Char(' ');
+        if (std::isfinite(overlay_y)) {
+            text += formatYAxis(overlay_y, overlayUnitLabel());
+        } else {
+            text += QStringLiteral("—");
+        }
+    }
+    return text;
 }
 
 void FrequencyChart::populateContextMenu(QMenu *menu)
@@ -194,13 +560,39 @@ void FrequencyChart::populateContextMenu(QMenu *menu)
     QAction *axis = menu->addAction(QStringLiteral("Axis Settings…"));
     axis->setToolTip(QStringLiteral("Edit axis ranges, gridlines, minor ticks, and axis font size"));
     connect(axis, &QAction::triggered, this, [this]() { emit axisSettingsRequested(-1); });
+    if (!supportsFrequencyOverlay()) {
+        return;
+    }
+
+    QMenu *overlay_menu = menu->addMenu(QStringLiteral("Overlay Signal"));
+    auto *signal_group = new QActionGroup(overlay_menu);
+    signal_group->setExclusive(true);
+    for (const OverlaySignal signal : allOverlaySignals()) {
+        QAction *action = overlay_menu->addAction(overlaySignalName(signal));
+        action->setCheckable(true);
+        action->setChecked(signal == overlay_.signal);
+        signal_group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, signal]() { setOverlaySignal(signal); });
+    }
+
+    QMenu *axis_menu = menu->addMenu(QStringLiteral("Overlay Axis"));
+    auto *axis_group = new QActionGroup(axis_menu);
+    axis_group->setExclusive(true);
+    const OverlayAxis axes[] = {OverlayAxis::AutoMatchUnits, OverlayAxis::LeftY, OverlayAxis::RightY};
+    for (const OverlayAxis axis_choice : axes) {
+        QAction *action = axis_menu->addAction(overlayAxisName(axis_choice));
+        action->setCheckable(true);
+        action->setChecked(axis_choice == overlay_.axis);
+        axis_group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, axis_choice]() { setOverlayAxis(axis_choice); });
+    }
 }
 
 AxisRegion FrequencyChart::axisRegionAt(double pixel_x, double pixel_y) const
 {
     const PlotRect plot = viewport_.plotRect();
     return hitTestAxisRegion(pixel_x, pixel_y, plot.x, plot.y, plot.width, plot.height,
-                             static_cast<double>(width()), static_cast<double>(height()));
+                             static_cast<double>(width()), static_cast<double>(height()), hasRightYAxis());
 }
 
 void FrequencyChart::updateAxisCursor(AxisRegion region, bool dragging)
@@ -208,6 +600,7 @@ void FrequencyChart::updateAxisCursor(AxisRegion region, bool dragging)
     switch (region) {
     case AxisRegion::XAxisMiddle:
     case AxisRegion::YAxisMiddle:
+    case AxisRegion::YRightAxisMiddle:
         setCursor(dragging ? Qt::ClosedHandCursor : Qt::OpenHandCursor);
         break;
     case AxisRegion::XAxisLower:
@@ -216,6 +609,8 @@ void FrequencyChart::updateAxisCursor(AxisRegion region, bool dragging)
         break;
     case AxisRegion::YAxisLower:
     case AxisRegion::YAxisUpper:
+    case AxisRegion::YRightAxisLower:
+    case AxisRegion::YRightAxisUpper:
         setCursor(Qt::SizeVerCursor);
         break;
     case AxisRegion::None:
@@ -247,12 +642,19 @@ void FrequencyChart::applyAxisDrag(double pixel_x, double pixel_y)
         }
         viewport_.setXBounds(xmin, xmax);
         emit viewportChanged();
-    } else if (axisRegionIsY(drag_axis_region_)) {
+    } else if (axisRegionIsYLeft(drag_axis_region_)) {
         const double delta = axis_drag_start_.y() - pixel_y;
         const AxisLimits next =
             applyAxisZoneDrag(axis_drag_start_range_.yMin, axis_drag_start_range_.yMax, zone, delta,
                               plot.height);
         viewport_.setYBounds(next.min, next.max);
+        emit viewportChanged();
+    } else if (axisRegionIsYRight(drag_axis_region_)) {
+        const double delta = axis_drag_start_.y() - pixel_y;
+        const AxisLimits next = applyAxisZoneDrag(axis_drag_start_range_.rightYMin,
+                                                  axis_drag_start_range_.rightYMax, zone, delta,
+                                                  plot.height);
+        viewport_.setRightYBounds(next.min, next.max);
         emit viewportChanged();
     }
 }
@@ -279,6 +681,10 @@ void FrequencyChart::restoreAxisDragStart()
     }
     if (!axis_drag_start_range_.autoRangeY) {
         viewport_.setYBounds(axis_drag_start_range_.yMin, axis_drag_start_range_.yMax);
+    }
+    viewport_.setAutoRangeRightY(axis_drag_start_range_.autoRangeRightY);
+    if (!axis_drag_start_range_.autoRangeRightY) {
+        viewport_.setRightYBounds(axis_drag_start_range_.rightYMin, axis_drag_start_range_.rightYMax);
     }
     emit viewportChanged();
 }
@@ -372,7 +778,13 @@ void FrequencyChart::mouseDoubleClickEvent(QMouseEvent *event)
             updateAxisCursor(region, false);
             refreshHover();
             requestRepaint();
-            emit axisSettingsRequested(axisRegionIsX(region) ? 0 : 1);
+            int axis = 1;
+            if (axisRegionIsX(region)) {
+                axis = 0;
+            } else if (axisRegionIsYRight(region)) {
+                axis = 2;
+            }
+            emit axisSettingsRequested(axis);
             event->accept();
             return;
         }
@@ -477,6 +889,38 @@ void FrequencyChart::drawGrid(QCanvasPainter *painter) const
         }
     }
 
+    if (hasRightYAxis()) {
+        const double right_min = viewport_.rightYMin();
+        const double right_max = viewport_.rightYMax();
+        const auto ryticks = generateNiceTicks(right_min, right_max, y_ticks, TickKind::Linear);
+        const auto ryminor =
+            generateMinorTicks(right_min, right_max, ryticks, axis_style_.minorTicksPerMajor,
+                               niceTickStep(right_min, right_max, y_ticks));
+        for (const AxisTick &tick : ryticks) {
+            const PixelPoint pixel = viewport_.dataToPixelRightY(bounds.x_min, tick.value);
+            painter->setStrokeStyle(theme_.axis);
+            painter->beginPath();
+            painter->moveTo(plot.x + plot.width, pixel.y);
+            painter->lineTo(plot.x + plot.width + 5.0, pixel.y);
+            painter->stroke();
+            painter->setFillStyle(theme_.text);
+            painter->setTextAlign(QCanvasPainter::TextAlign::Left);
+            painter->setTextBaseline(QCanvasPainter::TextBaseline::Middle);
+            painter->fillText(tick.label, plot.x + plot.width + 6.0, pixel.y);
+        }
+        if (axis_style_.showMinorTicksY) {
+            painter->setStrokeStyle(theme_.axis);
+            painter->setLineWidth(1.0);
+            for (const double value : ryminor) {
+                const PixelPoint pixel = viewport_.dataToPixelRightY(bounds.x_min, value);
+                painter->beginPath();
+                painter->moveTo(plot.x + plot.width, pixel.y);
+                painter->lineTo(plot.x + plot.width + 3.0, pixel.y);
+                painter->stroke();
+            }
+        }
+    }
+
     painter->setStrokeStyle(theme_.axis);
     painter->setLineWidth(1.2);
     painter->strokeRect(plot.x, plot.y, plot.width, plot.height);
@@ -513,6 +957,15 @@ void FrequencyChart::drawAxisHoverHighlight(QCanvasPainter *painter) const
     case AxisRegion::YAxisLower:
         painter->fillRect(plot.x - 4.0, plot.y + 2.0 * third_h, 4.0, third_h);
         break;
+    case AxisRegion::YRightAxisUpper:
+        painter->fillRect(plot.x + plot.width, plot.y, 4.0, third_h);
+        break;
+    case AxisRegion::YRightAxisMiddle:
+        painter->fillRect(plot.x + plot.width, plot.y + third_h, 4.0, third_h);
+        break;
+    case AxisRegion::YRightAxisLower:
+        painter->fillRect(plot.x + plot.width, plot.y + 2.0 * third_h, 4.0, third_h);
+        break;
     case AxisRegion::None:
         break;
     }
@@ -526,19 +979,32 @@ void FrequencyChart::drawAxisTitles(QCanvasPainter *painter) const
     painter->setTextAlign(QCanvasPainter::TextAlign::Center);
     painter->setTextBaseline(QCanvasPainter::TextBaseline::Bottom);
     painter->fillText(x_axis_title_, plot.x + plot.width * 0.5, static_cast<double>(height()) - 4.0);
-    if (y_axis_title_.isEmpty()) {
-        return;
+    if (!y_axis_title_.isEmpty()) {
+        const double label_x = std::max(12.0, axis_style_.axisFontSizePt + 4.0);
+        const double label_y = plot.y + plot.height * 0.5;
+        painter->save();
+        painter->translate(label_x, label_y);
+        painter->rotate(-std::numbers::pi / 2.0);
+        painter->setTextAlign(QCanvasPainter::TextAlign::Center);
+        painter->setTextBaseline(QCanvasPainter::TextBaseline::Middle);
+        painter->fillText(y_axis_title_, 0.0, 0.0);
+        painter->restore();
     }
-
-    const double label_x = std::max(12.0, axis_style_.axisFontSizePt + 4.0);
-    const double label_y = plot.y + plot.height * 0.5;
-    painter->save();
-    painter->translate(label_x, label_y);
-    painter->rotate(-std::numbers::pi / 2.0);
-    painter->setTextAlign(QCanvasPainter::TextAlign::Center);
-    painter->setTextBaseline(QCanvasPainter::TextBaseline::Middle);
-    painter->fillText(y_axis_title_, 0.0, 0.0);
-    painter->restore();
+    if (hasRightYAxis()) {
+        const QString right_title = overlayUnitLabel();
+        if (!right_title.isEmpty()) {
+            const double label_x =
+                static_cast<double>(width()) - std::max(12.0, axis_style_.axisFontSizePt + 4.0);
+            const double label_y = plot.y + plot.height * 0.5;
+            painter->save();
+            painter->translate(label_x, label_y);
+            painter->rotate(std::numbers::pi / 2.0);
+            painter->setTextAlign(QCanvasPainter::TextAlign::Center);
+            painter->setTextBaseline(QCanvasPainter::TextBaseline::Middle);
+            painter->fillText(right_title, 0.0, 0.0);
+            painter->restore();
+        }
+    }
 }
 
 void FrequencyChart::drawReferenceLines(QCanvasPainter *painter) const

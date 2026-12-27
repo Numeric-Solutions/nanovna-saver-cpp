@@ -80,7 +80,35 @@ void PhaseChart::rebuildSeries()
         }
         viewport_.setHomeBounds(bounds);
     }
+    finalizeFrequencySeries();
     emit viewportChanged();
+}
+
+SignalUnit PhaseChart::primarySignalUnit() const
+{
+    return unit_ == PhaseUnit::Radians ? SignalUnit::Radians : SignalUnit::Degrees;
+}
+
+OverlayUnitContext PhaseChart::overlayUnitContext() const
+{
+    OverlayUnitContext context;
+    context.phase = unit_;
+    context.unwrap_phase = unwrap_;
+    return context;
+}
+
+void PhaseChart::adjustAutoLeftYBounds(double &y_min, double &y_max) const
+{
+    if (unwrap_) {
+        return;
+    }
+    if (unit_ == PhaseUnit::Degrees) {
+        y_min = -180.0;
+        y_max = 180.0;
+    } else {
+        y_min = -3.14159265358979323846;
+        y_max = 3.14159265358979323846;
+    }
 }
 
 void PhaseChart::populateContextMenu(QMenu *menu)

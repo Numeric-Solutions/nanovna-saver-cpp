@@ -63,6 +63,14 @@ ChartAxisRange sanitizeChartAxisRange(ChartAxisRange range)
     range.xMax = bounds.x_max;
     range.yMin = bounds.y_min;
     range.yMax = bounds.y_max;
+    DataBounds right;
+    right.x_min = 0.0;
+    right.x_max = 1.0;
+    right.y_min = range.rightYMin;
+    right.y_max = range.rightYMax;
+    right = sanitizedBounds(right);
+    range.rightYMin = right.y_min;
+    range.rightYMax = right.y_max;
     return range;
 }
 

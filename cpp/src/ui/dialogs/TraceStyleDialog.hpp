@@ -84,6 +84,7 @@ private:
     QTabWidget *tabs_ = nullptr;
     TraceEditors primary_{};
     TraceEditors reference_{};
+    TraceEditors overlay_{};
     bool applying_ = false;
 };
 
