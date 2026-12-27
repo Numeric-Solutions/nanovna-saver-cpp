@@ -41,7 +41,11 @@ public:
     void setSelectedColor(const QColor &color);
     [[nodiscard]] QColor selectedColor() const noexcept { return selected_; }
     [[nodiscard]] QToolButton *swatchButton(int column, int row) const;
+    [[nodiscard]] QColor swatchColor(int column, int row) const;
+    [[nodiscard]] bool swatchSelected(int column, int row) const;
     [[nodiscard]] bool hasTwoToneSelectionBorder() const noexcept { return true; }
+    [[nodiscard]] QColor selectionOuterRingColor() const;
+    [[nodiscard]] QColor selectionInnerRingColor() const;
 
 signals:
     void colorClicked(const QColor &color);

@@ -680,7 +680,7 @@ std::vector<TraceHitPolyline> FrequencyChart::traceHitPolylines() const
     std::vector<TraceHitPolyline> traces;
     const auto append = [&](TraceStyleSlot slot, const std::vector<ChartPoint> &series, bool right_y) {
         const TraceStyle &style = traceStyleForSlot(trace_styles_, slot);
-        if (style.hidden || series.empty()) {
+        if (!traceStyleHasVisibleGeometry(style) || series.empty()) {
             return;
         }
         TraceHitPolyline poly;

@@ -578,7 +578,8 @@ bool pointMarkerShapeIsPlotMarker(PointMarkerShape shape) noexcept
 
 TraceDrawMode traceDrawMode(const TraceStyle &style) noexcept
 {
-    if (!style.connected) {
+    const bool draws_line = style.connected && style.lineStyle != LineStyle::None;
+    if (!draws_line) {
         return pointMarkerShapeIsPlotMarker(style.markerShape) ? TraceDrawMode::Markers
                                                                : TraceDrawMode::Dots;
     }
@@ -586,6 +587,51 @@ TraceDrawMode traceDrawMode(const TraceStyle &style) noexcept
         return TraceDrawMode::LinesBetweenPoints;
     }
     return TraceDrawMode::LinesAndMarkers;
+}
+
+void applyTraceQuickEdit(TraceStyle &target, TraceQuickEditField field, const TraceStyle &patch)
+{
+    switch (field) {
+    case TraceQuickEditField::Hidden:
+        target.hidden = patch.hidden;
+        break;
+    case TraceQuickEditField::DrawMode:
+        target = applyTraceDrawMode(target, traceDrawMode(patch));
+        break;
+    case TraceQuickEditField::LineStyle:
+        target.lineStyle = patch.lineStyle;
+        break;
+    case TraceQuickEditField::LineWidth:
+        target.lineWidth = clampTraceLineWidth(patch.lineWidth);
+        break;
+    case TraceQuickEditField::MarkerShape:
+        target.markerShape = patch.markerShape;
+        break;
+    case TraceQuickEditField::MarkerSize:
+        target.markerSize = clampTraceMarkerSize(patch.markerSize);
+        break;
+    case TraceQuickEditField::Color:
+        target.lineColor = patch.lineColor;
+        target.markerColor = patch.markerColor;
+        target.markerUsesLineColor = patch.markerUsesLineColor;
+        break;
+    }
+}
+
+bool traceStyleHasVisibleGeometry(const TraceStyle &style) noexcept
+{
+    if (style.hidden) {
+        return false;
+    }
+    const bool draws_line = style.connected && style.lineStyle != LineStyle::None;
+    if (draws_line) {
+        return true;
+    }
+    if (style.markerShape != PointMarkerShape::None) {
+        return true;
+    }
+    // Disconnected traces with marker None still draw fallback dots.
+    return !style.connected;
 }
 
 TraceStyle applyTraceDrawMode(TraceStyle style, TraceDrawMode mode)

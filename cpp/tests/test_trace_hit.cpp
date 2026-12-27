@@ -31,6 +31,7 @@ private slots:
     void ignoresHiddenTraces();
     void emptyPlotSpaceReturnsNone();
     void disconnectedTraceHitsPointsOnly();
+    void clippedPlotIgnoresOffPlotGeometry();
 };
 
 namespace {
@@ -100,6 +101,19 @@ void TestTraceHit::emptyPlotSpaceReturnsNone()
     const nanovna::TraceContextHit miss =
         nanovna::hitTestVisibleTraces(traces, 50.0, 80.0, nanovna::kTraceContextHitRadiusPx);
     QVERIFY(!miss.valid);
+}
+
+void TestTraceHit::clippedPlotIgnoresOffPlotGeometry()
+{
+    nanovna::TraceHitPolyline poly = makeLine(nanovna::TraceStyleSlot::Primary, 8.0);
+    const nanovna::PlotRect plot{0.0, 20.0, 100.0, 80.0};
+    const nanovna::TraceContextHit unclipped =
+        nanovna::hitTestVisibleTraces({poly}, 50.0, 16.0, nanovna::kTraceContextHitRadiusPx);
+    QVERIFY(unclipped.valid);
+
+    const nanovna::TraceContextHit clipped = nanovna::hitTestVisibleTraces(
+        {poly}, 50.0, 22.0, nanovna::kTraceContextHitRadiusPx, &plot);
+    QVERIFY(!clipped.valid);
 }
 
 void TestTraceHit::disconnectedTraceHitsPointsOnly()

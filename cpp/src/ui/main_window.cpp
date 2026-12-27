@@ -722,7 +722,7 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
         showTraceStyleDialogForChartSlot(panes_[static_cast<std::size_t>(pane_index)].chart,
                                          static_cast<TraceStyleSlot>(slot));
     });
-    connect(chart, &ChartWidget::traceStyleSlotEdited, this, &MainWindow::handleTraceStyleSlotEdited);
+    connect(chart, &ChartWidget::traceQuickEditRequested, this, &MainWindow::handleTraceQuickEdit);
     connect(chart, &ChartWidget::markerStyleRequested, this, &MainWindow::showMarkerStyleDialog);
     connect(chart, &ChartWidget::markerDragRequested, this, &MainWindow::handleMarkerDrag);
     connect(chart, &ChartWidget::markerActivated, this, [this](int id) {
@@ -1491,17 +1491,22 @@ void MainWindow::showTraceStyleDialogForChartSlot(ChartWidget *chart, TraceStyle
     }
 }
 
-void MainWindow::handleTraceStyleSlotEdited(int slot_value, const TraceStyleSet &styles)
+void MainWindow::handleTraceQuickEdit(int slot_value, int field_value, const TraceStyle &patch)
 {
     const auto slot = static_cast<TraceStyleSlot>(slot_value);
-    TraceStyle edited = sanitizeTraceStyle(traceStyleForSlot(styles, slot),
-                                           traceStyleForSlot(committed_trace_styles_, slot));
-    setTraceStyleForSlot(trace_styles_, slot, edited);
+    const auto field = static_cast<TraceQuickEditField>(field_value);
+    TraceStyle live = traceStyleForSlot(trace_styles_, slot);
+    TraceStyle committed = traceStyleForSlot(committed_trace_styles_, slot);
+    applyTraceQuickEdit(live, field, patch);
+    applyTraceQuickEdit(committed, field, patch);
+    live = sanitizeTraceStyle(live, traceStyleForSlot(trace_styles_, slot));
+    committed = sanitizeTraceStyle(committed, traceStyleForSlot(committed_trace_styles_, slot));
+    setTraceStyleForSlot(trace_styles_, slot, live);
+    setTraceStyleForSlot(committed_trace_styles_, slot, committed);
     applyTraceStylesToCharts(false);
-    setTraceStyleForSlot(committed_trace_styles_, slot, edited);
     persistTraceStyles();
     if (trace_style_dialog_ != nullptr && trace_style_dialog_->isVisible()) {
-        trace_style_dialog_->syncSlotFromExternal(slot, edited);
+        trace_style_dialog_->syncQuickEdit(slot, field, patch);
     }
     for (Pane &pane : panes_) {
         if (pane.chart != nullptr) {

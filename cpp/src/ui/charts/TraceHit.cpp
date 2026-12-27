@@ -19,6 +19,8 @@
 
 #include "ui/charts/TraceHit.hpp"
 
+#include "ui/charts/TraceDash.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -48,7 +50,7 @@ namespace {
 }  // namespace
 
 double polylineHitDistancePx(const std::vector<PixelPoint> &pixels, const std::vector<char> &valid,
-                             bool connected, double pixel_x, double pixel_y)
+                             bool connected, double pixel_x, double pixel_y, const PlotRect *clip_plot)
 {
     if (pixels.empty() || pixels.size() != valid.size() || !std::isfinite(pixel_x)
         || !std::isfinite(pixel_y)) {
@@ -62,10 +64,26 @@ double polylineHitDistancePx(const std::vector<PixelPoint> &pixels, const std::v
             have_previous = false;
             continue;
         }
-        best = std::min(best, std::hypot(pixels[i].x - pixel_x, pixels[i].y - pixel_y));
+        const bool point_visible =
+            clip_plot == nullptr
+            || (pixels[i].x >= clip_plot->x && pixels[i].x <= clip_plot->x + clip_plot->width
+                && pixels[i].y >= clip_plot->y && pixels[i].y <= clip_plot->y + clip_plot->height);
+        if (point_visible) {
+            best = std::min(best, std::hypot(pixels[i].x - pixel_x, pixels[i].y - pixel_y));
+        }
         if (connected && have_previous) {
-            best = std::min(best, distancePointToSegment(pixel_x, pixel_y, previous.x, previous.y,
-                                                         pixels[i].x, pixels[i].y));
+            if (clip_plot == nullptr) {
+                best = std::min(best, distancePointToSegment(pixel_x, pixel_y, previous.x, previous.y,
+                                                             pixels[i].x, pixels[i].y));
+            } else {
+                const ClippedSegment clipped =
+                    clipSegmentToRect(previous, pixels[i], *clip_plot, 0.0);
+                if (clipped.visible) {
+                    best = std::min(best, distancePointToSegment(pixel_x, pixel_y, clipped.start.x,
+                                                                 clipped.start.y, clipped.end.x,
+                                                                 clipped.end.y));
+                }
+            }
         }
         previous = pixels[i];
         have_previous = true;
@@ -74,7 +92,7 @@ double polylineHitDistancePx(const std::vector<PixelPoint> &pixels, const std::v
 }
 
 TraceContextHit hitTestVisibleTraces(const std::vector<TraceHitPolyline> &traces, double pixel_x,
-                                     double pixel_y, double radius_px)
+                                     double pixel_y, double radius_px, const PlotRect *clip_plot)
 {
     TraceContextHit hit;
     if (!std::isfinite(pixel_x) || !std::isfinite(pixel_y) || !std::isfinite(radius_px)
@@ -86,8 +104,8 @@ TraceContextHit hitTestVisibleTraces(const std::vector<TraceHitPolyline> &traces
         if (!trace.visible) {
             continue;
         }
-        const double dist =
-            polylineHitDistancePx(trace.pixels, trace.valid, trace.connected, pixel_x, pixel_y);
+        const double dist = polylineHitDistancePx(trace.pixels, trace.valid, trace.connected, pixel_x,
+                                                  pixel_y, clip_plot);
         if (dist <= radius_px && dist <= best) {
             best = dist;
             hit.valid = true;

@@ -148,7 +148,7 @@ for that curve. The title shows the trace name, for example `S11 LogMag`,
 **Modify &lt;Trace&gt;…** opens **Trace Style…** with that trace selected.
 **Hide &lt;Trace&gt;** hides it immediately and stores the change.
 **Move to Opposite Axis** appears for a Cartesian overlay and switches
-that overlay between Left Y and Right Y.
+that overlay between Left Y and Right Y on that chart pane.
 
 The trace menu also has:
 
@@ -166,10 +166,11 @@ The trace menu also has:
   **Scientific (Colorblind-Safe)**, and **Lab / Oscilloscope**, plus
   **Other…** for the full color picker
 
-A swatch click, hide, axis move, or other quick change applies on every
-chart, including pop-outs, and is stored in `QSettings`. If **Trace
-Style…** is already open, its editors stay in sync and **Cancel** still
-reverts only the unconfirmed dialog edits.
+A swatch click, hide, or other trace-style quick change applies on every
+chart, including pop-outs, and is stored in `QSettings`. **Move to
+Opposite Axis** changes only the pane whose overlay was clicked. If
+**Trace Style…** is already open, its editors stay in sync and **Cancel**
+still reverts only the unconfirmed dialog edits.
 
 Chart-specific items:
 

@@ -228,7 +228,7 @@ std::vector<TraceHitPolyline> SmithChart::traceHitPolylines() const
     std::vector<TraceHitPolyline> traces;
     const auto append_gamma = [&](TraceStyleSlot slot, const std::vector<Datapoint> &sweep) {
         const TraceStyle &style = traceStyleForSlot(trace_styles_, slot);
-        if (style.hidden || sweep.empty()) {
+        if (!traceStyleHasVisibleGeometry(style) || sweep.empty()) {
             return;
         }
         TraceHitPolyline poly;

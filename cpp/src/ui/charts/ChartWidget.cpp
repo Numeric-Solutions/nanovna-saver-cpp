@@ -1187,7 +1187,7 @@ std::vector<TraceHitPolyline> ChartWidget::traceHitPolylines() const
     std::vector<TraceHitPolyline> traces;
     const auto append = [&](TraceStyleSlot slot, const std::vector<ChartPoint> &series, bool right_y) {
         const TraceStyle &style = traceStyleForSlot(trace_styles_, slot);
-        if (style.hidden || series.empty()) {
+        if (!traceStyleHasVisibleGeometry(style) || series.empty()) {
             return;
         }
         TraceHitPolyline poly;
@@ -1204,7 +1204,8 @@ std::vector<TraceHitPolyline> ChartWidget::traceHitPolylines() const
 
 TraceContextHit ChartWidget::hitTestVisibleTrace(double pixel_x, double pixel_y) const
 {
-    return hitTestVisibleTraces(traceHitPolylines(), pixel_x, pixel_y, kTraceContextHitRadiusPx);
+    const PlotRect plot = viewport_.plotRect();
+    return hitTestVisibleTraces(traceHitPolylines(), pixel_x, pixel_y, kTraceContextHitRadiusPx, &plot);
 }
 
 bool ChartWidget::canMoveTraceToOppositeAxis(TraceStyleSlot slot) const
@@ -1238,16 +1239,19 @@ QString ChartWidget::traceContextTitle(TraceStyleSlot slot) const
     return chartKindPlotTypeName(chart_kind_);
 }
 
-void ChartWidget::applyTraceSlotStyle(TraceStyleSlot slot, const TraceStyle &style)
+void ChartWidget::applyTraceQuickEditField(TraceStyleSlot slot, TraceQuickEditField field,
+                                           const TraceStyle &patch)
 {
-    TraceStyle next = sanitizeTraceStyle(style, traceStyleForSlot(trace_styles_, slot));
+    TraceStyle next = traceStyleForSlot(trace_styles_, slot);
+    applyTraceQuickEdit(next, field, patch);
+    next = sanitizeTraceStyle(next, traceStyleForSlot(trace_styles_, slot));
     if (next.markerUsesLineColor) {
         next.markerColor = next.lineColor;
     }
     setTraceStyleForSlot(trace_styles_, slot, next);
     refreshHover();
     requestRepaint();
-    emit traceStyleSlotEdited(static_cast<int>(slot), trace_styles_);
+    emit traceQuickEditRequested(static_cast<int>(slot), static_cast<int>(field), next);
 }
 
 void ChartWidget::closeContextMenus(QMenu *menu) const
@@ -1284,7 +1288,7 @@ void ChartWidget::fillTraceContextMenu(QMenu *menu, TraceStyleSlot slot)
     connect(hide, &QAction::triggered, this, [this, slot]() {
         TraceStyle style = traceStyleForSlot(trace_styles_, slot);
         style.hidden = true;
-        applyTraceSlotStyle(slot, style);
+        applyTraceQuickEditField(slot, TraceQuickEditField::Hidden, style);
     });
 
     if (canMoveTraceToOppositeAxis(slot)) {
@@ -1310,7 +1314,8 @@ void ChartWidget::fillTraceContextMenu(QMenu *menu, TraceStyleSlot slot)
         action->setChecked(choice == mode);
         mode_group->addAction(action);
         connect(action, &QAction::triggered, this, [this, slot, choice]() {
-            applyTraceSlotStyle(slot, applyTraceDrawMode(traceStyleForSlot(trace_styles_, slot), choice));
+            applyTraceQuickEditField(slot, TraceQuickEditField::DrawMode,
+                                     applyTraceDrawMode(traceStyleForSlot(trace_styles_, slot), choice));
         });
     }
 
@@ -1331,7 +1336,7 @@ void ChartWidget::fillTraceContextMenu(QMenu *menu, TraceStyleSlot slot)
         connect(action, &QAction::triggered, this, [this, slot, line_style]() {
             TraceStyle style = traceStyleForSlot(trace_styles_, slot);
             style.lineStyle = line_style;
-            applyTraceSlotStyle(slot, style);
+            applyTraceQuickEditField(slot, TraceQuickEditField::LineStyle, style);
         });
     }
 
@@ -1350,7 +1355,7 @@ void ChartWidget::fillTraceContextMenu(QMenu *menu, TraceStyleSlot slot)
         connect(action, &QAction::triggered, this, [this, slot, width]() {
             TraceStyle style = traceStyleForSlot(trace_styles_, slot);
             style.lineWidth = width;
-            applyTraceSlotStyle(slot, style);
+            applyTraceQuickEditField(slot, TraceQuickEditField::LineWidth, style);
         });
     }
 
@@ -1374,7 +1379,7 @@ void ChartWidget::fillTraceContextMenu(QMenu *menu, TraceStyleSlot slot)
         connect(action, &QAction::triggered, this, [this, slot, shape]() {
             TraceStyle style = traceStyleForSlot(trace_styles_, slot);
             style.markerShape = shape;
-            applyTraceSlotStyle(slot, style);
+            applyTraceQuickEditField(slot, TraceQuickEditField::MarkerShape, style);
         });
     }
 
@@ -1394,7 +1399,7 @@ void ChartWidget::fillTraceContextMenu(QMenu *menu, TraceStyleSlot slot)
         connect(action, &QAction::triggered, this, [this, slot, size]() {
             TraceStyle style = traceStyleForSlot(trace_styles_, slot);
             style.markerSize = size;
-            applyTraceSlotStyle(slot, style);
+            applyTraceQuickEditField(slot, TraceQuickEditField::MarkerSize, style);
         });
     }
 
@@ -1413,10 +1418,9 @@ void ChartWidget::fillTraceContextMenu(QMenu *menu, TraceStyleSlot slot)
                 [this, slot, menu](const QColor &color) {
                     TraceStyle style = traceStyleForSlot(trace_styles_, slot);
                     style.lineColor = color;
-                    if (style.markerUsesLineColor) {
-                        style.markerColor = color;
-                    }
-                    applyTraceSlotStyle(slot, style);
+                    style.markerColor = color;
+                    style.markerUsesLineColor = true;
+                    applyTraceQuickEditField(slot, TraceQuickEditField::Color, style);
                     closeContextMenus(menu);
                 });
     }
@@ -1429,10 +1433,9 @@ void ChartWidget::fillTraceContextMenu(QMenu *menu, TraceStyleSlot slot)
         if (dialog.exec() == QDialog::Accepted) {
             TraceStyle next = style;
             next.lineColor = dialog.selectedColor();
-            if (next.markerUsesLineColor) {
-                next.markerColor = next.lineColor;
-            }
-            applyTraceSlotStyle(slot, next);
+            next.markerColor = next.lineColor;
+            next.markerUsesLineColor = true;
+            applyTraceQuickEditField(slot, TraceQuickEditField::Color, next);
         }
     });
 }

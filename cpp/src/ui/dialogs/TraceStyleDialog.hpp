@@ -47,7 +47,7 @@ public:
     void applyThemeChange(ChartThemeMode theme);
     void setTraceEntries(const std::vector<TraceStyleListEntry> &entries);
     void selectSlot(TraceStyleSlot slot);
-    void syncSlotFromExternal(TraceStyleSlot slot, const TraceStyle &style);
+    void syncQuickEdit(TraceStyleSlot slot, TraceQuickEditField field, const TraceStyle &patch);
     [[nodiscard]] TraceStyleSet styles() const;
     [[nodiscard]] TraceStyleSet originalStyles() const noexcept { return original_; }
     [[nodiscard]] std::vector<TraceStyleListEntry> traceEntries() const { return entries_; }

@@ -30,9 +30,14 @@
 #include <QAction>
 #include <QApplication>
 #include <QContextMenuEvent>
+#include <QDoubleSpinBox>
+#include <QImage>
 #include <QLabel>
 #include <QListWidget>
 #include <QMenu>
+#include <QMouseEvent>
+#include <QPalette>
+#include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QToolButton>
@@ -55,6 +60,11 @@ private slots:
     void moveOverlayToOppositeAxis();
     void emptySpaceKeepsGenericChartMenu();
     void colorPickerCurrentPreviewAndRename();
+    void quickEditDoesNotCommitDialogPreview();
+    void colorFlyoutUpdatesCustomMarkerOnlyTrace();
+    void clippedAndInvisibleTracesReturnNoHit();
+    void rightClickHideUpdatesHover();
+    void twoToneBorderFollowsThemeAndCoversEdges();
 };
 
 namespace {
@@ -358,6 +368,193 @@ void TestTraceContextMenu::colorPickerCurrentPreviewAndRename()
     QCOMPARE(hex->text(), QStringLiteral("#123456"));
     QVERIFY(swatch->styleSheet().contains(QStringLiteral("#123456")));
     QVERIFY(picker.paletteGrid()->hasTwoToneSelectionBorder());
+}
+
+void TestTraceContextMenu::quickEditDoesNotCommitDialogPreview()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+    nanovna::TraceStyleDialog *dialog = window.traceStyleDialog();
+    QVERIFY(dialog != nullptr);
+    dialog->selectSlot(nanovna::TraceStyleSlot::Primary);
+    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"));
+    QVERIFY(width != nullptr);
+    const double committed_width = window.currentTraceStyles().primary.lineWidth;
+    width->setValue(5.0);
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, 5.0);
+
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    QMenu menu;
+    chart->fillTraceContextMenu(&menu, nanovna::TraceStyleSlot::Primary);
+    QAction *hide = nullptr;
+    for (QAction *action : menu.actions()) {
+        if (action->objectName() == QLatin1String("traceContextHide")) {
+            hide = action;
+            break;
+        }
+    }
+    QVERIFY(hide != nullptr);
+    hide->trigger();
+    QApplication::processEvents();
+    QVERIFY(window.currentTraceStyles().primary.hidden);
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, 5.0);
+    QCOMPARE(nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).primary.lineWidth,
+             committed_width);
+    QVERIFY(nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).primary.hidden);
+
+    auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleCancel"));
+    QVERIFY(cancel != nullptr);
+    cancel->click();
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, committed_width);
+    QVERIFY(window.currentTraceStyles().primary.hidden);
+    QCOMPARE(nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).primary.lineWidth,
+             committed_width);
+}
+
+void TestTraceContextMenu::colorFlyoutUpdatesCustomMarkerOnlyTrace()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+    nanovna::TraceStyleSet styles = window.currentTraceStyles();
+    styles.primary.connected = false;
+    styles.primary.markerShape = nanovna::PointMarkerShape::Point;
+    styles.primary.markerUsesLineColor = false;
+    styles.primary.markerColor = QColor(0xff, 0x00, 0x00);
+    window.setTraceStyles(styles);
+
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    QMenu menu;
+    chart->fillTraceContextMenu(&menu, nanovna::TraceStyleSlot::Primary);
+    QMenu *color = submenuNamed(&menu, QStringLiteral("Color"));
+    QVERIFY(color != nullptr);
+    QMenu *classic = submenuNamed(color, QStringLiteral("Classic Material"));
+    QVERIFY(classic != nullptr);
+    auto *grid = classic->findChild<nanovna::ColorPaletteGridWidget *>();
+    QVERIFY(grid != nullptr);
+    QToolButton *amber = grid->swatchButton(3, 3);
+    QVERIFY(amber != nullptr);
+    amber->click();
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().primary.lineColor, QColor(0xff, 0xc1, 0x07));
+    QCOMPARE(window.currentTraceStyles().primary.markerColor, QColor(0xff, 0xc1, 0x07));
+    QVERIFY(window.currentTraceStyles().primary.markerUsesLineColor);
+    QCOMPARE(chart->traceStyles().primary.resolvedMarkerColor(), QColor(0xff, 0xc1, 0x07));
+}
+
+void TestTraceContextMenu::clippedAndInvisibleTracesReturnNoHit()
+{
+    nanovna::LogMagChart chart;
+    prepareChart(&chart);
+    const nanovna::PixelPoint pixel = firstTracePixel(&chart);
+    QVERIFY(std::isfinite(pixel.x));
+
+    nanovna::ChartAxisRange range = chart.cartesianAxisRange();
+    range.autoRangeY = false;
+    range.yMin = 40.0;
+    range.yMax = 50.0;
+    chart.applyCartesianAxisRange(range);
+    QApplication::processEvents();
+    const nanovna::PlotRect plot = chart.plotRect();
+    const nanovna::TraceContextHit clipped =
+        chart.hitTestVisibleTrace(pixel.x, plot.y + 2.0);
+    QVERIFY(!clipped.valid);
+
+    chart.resetZoom();
+    QApplication::processEvents();
+    nanovna::TraceStyleSet styles = chart.traceStyles();
+    styles.primary.connected = true;
+    styles.primary.lineStyle = nanovna::LineStyle::None;
+    styles.primary.markerShape = nanovna::PointMarkerShape::None;
+    chart.setTraceStyles(styles);
+    const nanovna::TraceContextHit invisible = chart.hitTestVisibleTrace(pixel.x, pixel.y);
+    QVERIFY(!invisible.valid);
+}
+
+void TestTraceContextMenu::rightClickHideUpdatesHover()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    chart->setLiveData(sampleSweep());
+    QApplication::processEvents();
+    const nanovna::PixelPoint pixel = firstTracePixel(chart);
+    QVERIFY(std::isfinite(pixel.x));
+
+    const QPoint local(static_cast<int>(std::lround(pixel.x)), static_cast<int>(std::lround(pixel.y)));
+    QContextMenuEvent event(QContextMenuEvent::Mouse, local, chart->mapToGlobal(local));
+    QApplication::sendEvent(chart, &event);
+    QApplication::processEvents();
+    QMenu *menu = nullptr;
+    for (QMenu *candidate : chart->findChildren<QMenu *>()) {
+        if (candidate->objectName() == QLatin1String("traceContextMenu")) {
+            menu = candidate;
+            break;
+        }
+    }
+    QVERIFY(menu != nullptr);
+    QAction *hide = nullptr;
+    for (QAction *action : menu->actions()) {
+        if (action->objectName() == QLatin1String("traceContextHide")) {
+            hide = action;
+            break;
+        }
+    }
+    QVERIFY(hide != nullptr);
+    hide->trigger();
+    QApplication::processEvents();
+    QVERIFY(chart->traceStyles().primary.hidden);
+
+    QMouseEvent move(QEvent::MouseMove, QPointF(local), chart->mapToGlobal(local), Qt::NoButton,
+                     Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(chart, &move);
+    QApplication::processEvents();
+    QVERIFY(!chart->currentHover().valid);
+}
+
+void TestTraceContextMenu::twoToneBorderFollowsThemeAndCoversEdges()
+{
+    nanovna::ColorPaletteGridWidget grid;
+    grid.resize(280, 160);
+    QPalette dark = grid.palette();
+    dark.setColor(QPalette::Window, QColor(0x12, 0x14, 0x18));
+    grid.setPalette(dark);
+    grid.setColorPaletteId(nanovna::ColorPaletteId::ClassicMaterial);
+    grid.setSelectedColor(QColor(0xff, 0xff, 0xff));
+    QCOMPARE(grid.selectionOuterRingColor(), QColor(0xf4, 0xf6, 0xf8));
+    QCOMPARE(grid.selectionInnerRingColor(), QColor(0x1b, 0x1f, 0x24));
+
+    QToolButton *white = grid.swatchButton(8, 0);
+    QVERIFY(white != nullptr);
+    white->show();
+    QApplication::processEvents();
+    const QImage dark_image = white->grab().toImage();
+    QCOMPARE(dark_image.pixelColor(0, 0), QColor(0xf4, 0xf6, 0xf8));
+    QCOMPARE(dark_image.pixelColor(dark_image.width() - 1, dark_image.height() - 1),
+             QColor(0xf4, 0xf6, 0xf8));
+
+    QPalette light = grid.palette();
+    light.setColor(QPalette::Window, QColor(0xf4, 0xf6, 0xf8));
+    grid.setPalette(light);
+    grid.setSelectedColor(QColor(0x00, 0x00, 0x00));
+    QCOMPARE(grid.selectionOuterRingColor(), QColor(0x1b, 0x1f, 0x24));
+    QCOMPARE(grid.selectionInnerRingColor(), QColor(0xf4, 0xf6, 0xf8));
 }
 
 QTEST_MAIN(TestTraceContextMenu)

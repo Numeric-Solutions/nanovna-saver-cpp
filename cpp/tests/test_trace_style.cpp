@@ -448,6 +448,28 @@ void TestTraceStyle::filledCircleSerializationAndDrawModes()
     QCOMPARE(style.markerShape, nanovna::PointMarkerShape::FilledCircle);
 
     style.lineStyle = nanovna::LineStyle::None;
+    style.markerShape = nanovna::PointMarkerShape::Square;
+    QCOMPARE(nanovna::traceDrawMode(style), nanovna::TraceDrawMode::Markers);
+    QVERIFY(nanovna::traceStyleHasVisibleGeometry(style));
+    style.markerShape = nanovna::PointMarkerShape::None;
+    QVERIFY(!nanovna::traceStyleHasVisibleGeometry(style));
+    style.connected = false;
+    QVERIFY(nanovna::traceStyleHasVisibleGeometry(style));
+
+    nanovna::TraceStyle committed = nanovna::defaultPrimaryTraceStyle(nanovna::ChartThemeMode::Dark);
+    committed.lineWidth = 2.0;
+    nanovna::TraceStyle preview = committed;
+    preview.lineWidth = 5.0;
+    nanovna::TraceStyle hide_patch = preview;
+    hide_patch.hidden = true;
+    nanovna::applyTraceQuickEdit(committed, nanovna::TraceQuickEditField::Hidden, hide_patch);
+    nanovna::applyTraceQuickEdit(preview, nanovna::TraceQuickEditField::Hidden, hide_patch);
+    QCOMPARE(committed.lineWidth, 2.0);
+    QCOMPARE(preview.lineWidth, 5.0);
+    QVERIFY(committed.hidden);
+    QVERIFY(preview.hidden);
+
+    style.lineStyle = nanovna::LineStyle::None;
     style = nanovna::applyTraceDrawMode(style, nanovna::TraceDrawMode::LinesBetweenPoints);
     QVERIFY(style.connected);
     QCOMPARE(style.markerShape, nanovna::PointMarkerShape::None);

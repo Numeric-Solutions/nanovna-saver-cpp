@@ -22,10 +22,29 @@
 #include <QGridLayout>
 #include <QPainter>
 #include <QPaintEvent>
+#include <QPalette>
 #include <QToolButton>
 
 namespace nanovna {
 namespace {
+
+bool windowIsDark(const QWidget *widget)
+{
+    if (widget == nullptr) {
+        return true;
+    }
+    return widget->palette().color(QPalette::Window).lightness() < 128;
+}
+
+QColor selectionOuterRing(const QWidget *widget)
+{
+    return windowIsDark(widget) ? QColor(0xf4, 0xf6, 0xf8) : QColor(0x1b, 0x1f, 0x24);
+}
+
+QColor selectionInnerRing(const QWidget *widget)
+{
+    return windowIsDark(widget) ? QColor(0x1b, 0x1f, 0x24) : QColor(0xf4, 0xf6, 0xf8);
+}
 
 class ColorSwatchToolButton : public QToolButton
 {
@@ -36,6 +55,7 @@ public:
         setFixedSize(28, 28);
         setAutoRaise(false);
         setFocusPolicy(Qt::NoFocus);
+        setStyleSheet(QString());
     }
 
     void setSwatchColor(const QColor &color)
@@ -60,13 +80,13 @@ protected:
         static_cast<void>(event);
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, false);
-        painter.fillRect(rect(), color_.isValid() ? color_ : QColor(0x99, 0xc1, 0xf1));
+        const QColor fill = color_.isValid() ? color_ : QColor(0x99, 0xc1, 0xf1);
         if (selected_) {
-            painter.setPen(QPen(QColor(0x12, 0x14, 0x18), 2));
-            painter.drawRect(rect().adjusted(1, 1, -2, -2));
-            painter.setPen(QPen(QColor(0xf4, 0xf6, 0xf8), 2));
-            painter.drawRect(rect().adjusted(3, 3, -4, -4));
+            painter.fillRect(rect(), selectionOuterRing(this));
+            painter.fillRect(rect().adjusted(2, 2, -2, -2), selectionInnerRing(this));
+            painter.fillRect(rect().adjusted(4, 4, -4, -4), fill);
         } else {
+            painter.fillRect(rect(), fill);
             painter.setPen(QPen(QColor(0x5e, 0x5c, 0x64), 1));
             painter.drawRect(rect().adjusted(0, 0, -1, -1));
         }
@@ -128,6 +148,27 @@ QToolButton *ColorPaletteGridWidget::swatchButton(int column, int row) const
     return swatches_[static_cast<std::size_t>(column * kColorPaletteRows + row)];
 }
 
+QColor ColorPaletteGridWidget::swatchColor(int column, int row) const
+{
+    return colorPaletteSwatch(palette_, column, row);
+}
+
+bool ColorPaletteGridWidget::swatchSelected(int column, int row) const
+{
+    QToolButton *button = swatchButton(column, row);
+    return button != nullptr && button->property("selected").toBool();
+}
+
+QColor ColorPaletteGridWidget::selectionOuterRingColor() const
+{
+    return selectionOuterRing(this);
+}
+
+QColor ColorPaletteGridWidget::selectionInnerRingColor() const
+{
+    return selectionInnerRing(this);
+}
+
 void ColorPaletteGridWidget::refreshGrid()
 {
     for (int column = 0; column < kColorPaletteColumns; ++column) {
@@ -142,9 +183,6 @@ void ColorPaletteGridWidget::refreshGrid()
             button->setSwatchColor(color);
             button->setToolTip(QStringLiteral("%1 (%2)").arg(colorPaletteSwatchName(palette_, column, row),
                                                             colorToHex(color)));
-            button->setStyleSheet(
-                QStringLiteral("QToolButton { background-color: %1; border: 1px solid #5e5c64; }")
-                    .arg(colorToHex(color)));
         }
     }
 }
@@ -160,18 +198,7 @@ void ColorPaletteGridWidget::refreshSelection()
                 continue;
             }
             const QColor color = colorPaletteSwatch(palette_, column, row);
-            const bool selected = selected_.isValid() && color.rgb() == selected_.rgb();
-            button->setSelectedSwatch(selected);
-            if (selected) {
-                button->setStyleSheet(
-                    QStringLiteral("QToolButton { background-color: %1; border: 2px solid #121418; "
-                                   "outline: 2px solid #f4f6f8; }")
-                        .arg(colorToHex(color)));
-            } else {
-                button->setStyleSheet(
-                    QStringLiteral("QToolButton { background-color: %1; border: 1px solid #5e5c64; }")
-                        .arg(colorToHex(color)));
-            }
+            button->setSelectedSwatch(selected_.isValid() && color.rgb() == selected_.rgb());
         }
     }
 }

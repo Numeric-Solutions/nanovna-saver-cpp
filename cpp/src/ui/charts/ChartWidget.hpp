@@ -127,7 +127,7 @@ signals:
     void popOutToggleRequested();
     void traceStyleRequested();
     void traceModifyRequested(int slot);
-    void traceStyleSlotEdited(int slot, const TraceStyleSet &styles);
+    void traceQuickEditRequested(int slot, int field, const TraceStyle &patch);
     void markerStyleRequested();
     void axisSettingsRequested(int axis);
     void viewportChanged();
@@ -189,7 +189,7 @@ protected:
     [[nodiscard]] std::vector<MarkerAnchorSample> markerAnchorSamples() const;
     void seriesToHitPixels(const std::vector<ChartPoint> &series, bool right_y,
                            std::vector<PixelPoint> *pixels, std::vector<char> *valid) const;
-    void applyTraceSlotStyle(TraceStyleSlot slot, const TraceStyle &style);
+    void applyTraceQuickEditField(TraceStyleSlot slot, TraceQuickEditField field, const TraceStyle &patch);
     void closeContextMenus(QMenu *menu) const;
 
     ChartTheme theme_ = ChartTheme::dark();

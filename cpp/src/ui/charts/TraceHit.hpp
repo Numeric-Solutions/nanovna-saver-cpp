@@ -44,10 +44,12 @@ struct TraceContextHit {
 
 [[nodiscard]] double polylineHitDistancePx(const std::vector<PixelPoint> &pixels,
                                            const std::vector<char> &valid, bool connected,
-                                           double pixel_x, double pixel_y);
+                                           double pixel_x, double pixel_y,
+                                           const PlotRect *clip_plot = nullptr);
 
 [[nodiscard]] TraceContextHit hitTestVisibleTraces(const std::vector<TraceHitPolyline> &traces,
                                                    double pixel_x, double pixel_y,
-                                                   double radius_px = kTraceContextHitRadiusPx);
+                                                   double radius_px = kTraceContextHitRadiusPx,
+                                                   const PlotRect *clip_plot = nullptr);
 
 }  // namespace nanovna

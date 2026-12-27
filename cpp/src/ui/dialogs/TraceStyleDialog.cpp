@@ -427,15 +427,19 @@ void TraceStyleDialog::selectSlot(TraceStyleSlot slot)
     applying_ = previous_applying;
 }
 
-void TraceStyleDialog::syncSlotFromExternal(TraceStyleSlot slot, const TraceStyle &style)
+void TraceStyleDialog::syncQuickEdit(TraceStyleSlot slot, TraceQuickEditField field, const TraceStyle &patch)
 {
-    setTraceStyleForSlot(original_, slot, style);
-    setTraceStyleForSlot(current_, slot, style);
+    TraceStyle original_slot = traceStyleForSlot(original_, slot);
+    TraceStyle current_slot = traceStyleForSlot(current_, slot);
+    applyTraceQuickEdit(original_slot, field, patch);
+    applyTraceQuickEdit(current_slot, field, patch);
+    setTraceStyleForSlot(original_, slot, original_slot);
+    setTraceStyleForSlot(current_, slot, current_slot);
     refreshTraceList();
     if (selected_slot_ == slot) {
         const bool previous_applying = applying_;
         applying_ = true;
-        loadEditors(style);
+        loadEditors(current_slot);
         applying_ = previous_applying;
     }
 }

@@ -78,6 +78,16 @@ enum class TraceDrawMode {
     LinesAndMarkers,
 };
 
+enum class TraceQuickEditField {
+    Hidden,
+    DrawMode,
+    LineStyle,
+    LineWidth,
+    MarkerShape,
+    MarkerSize,
+    Color,
+};
+
 enum class TraceStyleSlot {
     Primary,
     Overlay,
@@ -130,6 +140,8 @@ void setTraceStyleForSlot(TraceStyleSet &styles, TraceStyleSlot slot, const Trac
 [[nodiscard]] TraceDrawMode traceDrawMode(const TraceStyle &style) noexcept;
 [[nodiscard]] TraceStyle applyTraceDrawMode(TraceStyle style, TraceDrawMode mode);
 [[nodiscard]] QString traceDrawModeName(TraceDrawMode mode);
+void applyTraceQuickEdit(TraceStyle &target, TraceQuickEditField field, const TraceStyle &patch);
+[[nodiscard]] bool traceStyleHasVisibleGeometry(const TraceStyle &style) noexcept;
 
 [[nodiscard]] double clampTraceLineWidth(double width) noexcept;
 [[nodiscard]] double clampTraceMarkerSize(double size) noexcept;
