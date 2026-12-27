@@ -21,6 +21,7 @@
 
 #include "ui/dialogs/GnomeColorPicker.hpp"
 
+#include <QApplication>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -35,6 +36,8 @@
 #include <QPushButton>
 #include <QSplitter>
 #include <QVBoxLayout>
+
+#include <cmath>
 
 namespace nanovna {
 namespace {
@@ -302,6 +305,43 @@ void MarkerStyleDialog::setMarkers(const std::vector<ChartMarker> &markers)
     }
 }
 
+bool MarkerStyleDialog::markerListMatchesCurrent() const
+{
+    if (marker_list_ == nullptr || marker_list_->count() != static_cast<int>(current_.size())) {
+        return false;
+    }
+    for (int i = 0; i < marker_list_->count(); ++i) {
+        const QListWidgetItem *item = marker_list_->item(i);
+        const ChartMarker &marker = current_[static_cast<std::size_t>(i)];
+        if (item == nullptr || item->data(Qt::UserRole).toInt() != marker.id || item->text() != marker.name) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool MarkerStyleDialog::editorsMatch(const ChartMarker &marker) const
+{
+    if (color_ == nullptr || shape_ == nullptr || size_ == nullptr) {
+        return false;
+    }
+    const auto shape = static_cast<MarkerShape>(shape_->currentData().toInt());
+    return color_->color().rgb() == marker.color.rgb() && shape == marker.shape
+        && std::abs(size_->value() - marker.size) < 1e-9;
+}
+
+bool MarkerStyleDialog::sizeEditorHasFocus() const
+{
+    if (size_ == nullptr) {
+        return false;
+    }
+    if (size_->hasFocus()) {
+        return true;
+    }
+    const QWidget *focus = QApplication::focusWidget();
+    return focus != nullptr && (focus == size_ || size_->isAncestorOf(focus));
+}
+
 void MarkerStyleDialog::syncLiveMarkers(const std::vector<ChartMarker> &markers)
 {
     const auto find_id = [](const std::vector<ChartMarker> &list, int id) -> const ChartMarker * {
@@ -340,13 +380,26 @@ void MarkerStyleDialog::syncLiveMarkers(const std::vector<ChartMarker> &markers)
     }
     current_ = std::move(next_current);
     original_ = std::move(next_original);
+    const int previous_selected = selected_id_;
     if (find_id(current_, selected_id_) == nullptr) {
         selected_id_ = current_.empty() ? 0 : current_.front().id;
     }
-    refreshMarkerList();
+    const bool selection_changed = selected_id_ != previous_selected;
+    if (!markerListMatchesCurrent()) {
+        refreshMarkerList();
+    }
     const int index = selectedIndex();
-    if (index >= 0) {
-        loadEditors(current_[static_cast<std::size_t>(index)]);
+    if (index < 0) {
+        return;
+    }
+    const ChartMarker &marker = current_[static_cast<std::size_t>(index)];
+    const bool style_differs = !editorsMatch(marker);
+    if (selection_changed || (style_differs && !sizeEditorHasFocus())) {
+        loadEditors(marker);
+        refreshPreview();
+        return;
+    }
+    if (!sizeEditorHasFocus()) {
         refreshPreview();
     }
 }

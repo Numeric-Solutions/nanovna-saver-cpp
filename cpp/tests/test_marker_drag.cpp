@@ -67,6 +67,8 @@ private slots:
     void stackedAddedMarkerIsGrabbed();
     void openMarkerStyleDialogTracksAddRemove();
     void cancelDoesNotResurrectDeletedMarkerStyle();
+    void markerStyleSizeAcceptsTypedDecimals();
+    void smithTraceTransferUsesHysteresis();
 };
 
 namespace {
@@ -477,11 +479,21 @@ void TestMarkerDrag::jmpAxisCursorPreservedOnHover()
     QVERIFY(chart != nullptr);
     prepareChart(chart);
     const nanovna::PlotRect plot = chart->plotRect();
-    const QPoint axis(static_cast<int>(plot.x + plot.width * 0.5),
-                      static_cast<int>(plot.y + plot.height + 8.0));
-    QTest::mouseMove(chart, axis);
+    const QPoint x_lower(static_cast<int>(plot.x + plot.width / 6.0),
+                         static_cast<int>(plot.y + plot.height + 8.0));
+    const QPoint x_middle(static_cast<int>(plot.x + plot.width * 0.5),
+                          static_cast<int>(plot.y + plot.height + 8.0));
+    const QPoint y_upper(static_cast<int>(plot.x - 8.0),
+                         static_cast<int>(plot.y + plot.height / 6.0));
+    QTest::mouseMove(chart, x_lower);
     QApplication::processEvents();
-    QVERIFY(chart->cursor().shape() != Qt::ArrowCursor);
+    QCOMPARE(chart->cursor().shape(), Qt::SizeHorCursor);
+    QTest::mouseMove(chart, x_middle);
+    QApplication::processEvents();
+    QCOMPARE(chart->cursor().shape(), Qt::OpenHandCursor);
+    QTest::mouseMove(chart, y_upper);
+    QApplication::processEvents();
+    QCOMPARE(chart->cursor().shape(), Qt::SizeVerCursor);
 }
 
 void TestMarkerDrag::clickingMarkerDoesNotMoveTypedFrequency()
@@ -691,6 +703,116 @@ void TestMarkerDrag::cancelDoesNotResurrectDeletedMarkerStyle()
     QCOMPARE(markers.back().color,
              nanovna::defaultFrequencyMarkerColor(nanovna::ChartThemeMode::Light,
                                                   static_cast<int>(markers.size() - 1)));
+}
+
+bool typeMarkerSize(QDoubleSpinBox *size, const QString &text, nanovna::VnaController *controller,
+                    bool sweep_between_keys)
+{
+    if (size == nullptr) {
+        return false;
+    }
+    auto *edit = size->findChild<QLineEdit *>();
+    if (edit == nullptr) {
+        return false;
+    }
+    edit->setFocus();
+    edit->selectAll();
+    QApplication::processEvents();
+    for (const QChar ch : text) {
+        QTest::keyClick(edit, ch.toLatin1());
+        QApplication::processEvents();
+        if (sweep_between_keys && controller != nullptr) {
+            controller->setLiveSweep(sampleS11(), sampleS21());
+            QApplication::processEvents();
+        }
+    }
+    return true;
+}
+
+void TestMarkerDrag::markerStyleSizeAcceptsTypedDecimals()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    QApplication::processEvents();
+
+    nanovna::MarkerStyleDialog *dialog = window.markerStyleDialog();
+    QVERIFY(dialog != nullptr);
+    auto *size = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("markerStyleSize"));
+    QVERIFY(size != nullptr);
+
+    QVERIFY(typeMarkerSize(size, QStringLiteral("7.5"), controller, false));
+    QCOMPARE(size->value(), 7.5);
+    QCOMPARE(controller->markers().marker(1)->size, 7.5);
+
+    QVERIFY(typeMarkerSize(size, QStringLiteral("12.5"), controller, false));
+    QCOMPARE(size->value(), 12.5);
+    QCOMPARE(controller->markers().marker(1)->size, 12.5);
+
+    QVERIFY(typeMarkerSize(size, QStringLiteral("7.5"), controller, true));
+    QCOMPARE(size->value(), 7.5);
+    QCOMPARE(controller->markers().marker(1)->size, 7.5);
+
+    QVERIFY(typeMarkerSize(size, QStringLiteral("12.5"), controller, true));
+    QCOMPARE(size->value(), 12.5);
+    QCOMPARE(controller->markers().marker(1)->size, 12.5);
+}
+
+void TestMarkerDrag::smithTraceTransferUsesHysteresis()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    QApplication::processEvents();
+
+    auto *chart = qobject_cast<nanovna::SmithChart *>(window.chartPane(0));
+    QVERIFY(chart != nullptr);
+    chart->setOverlayS21(true);
+    QApplication::processEvents();
+    prepareChart(chart);
+
+    const nanovna::PlotRect plot = chart->plotRect();
+    bool held_current = false;
+    bool chose_primary = false;
+    bool chose_secondary = false;
+    const int x0 = static_cast<int>(std::floor(plot.x));
+    const int y0 = static_cast<int>(std::floor(plot.y));
+    const int x1 = static_cast<int>(std::ceil(plot.x + plot.width));
+    const int y1 = static_cast<int>(std::ceil(plot.y + plot.height));
+    for (int y = y0; y <= y1; y += 2) {
+        for (int x = x0; x <= x1; x += 2) {
+            std::int64_t freq = 0;
+            nanovna::MarkerTraceSlot from_primary = nanovna::MarkerTraceSlot::Primary;
+            nanovna::MarkerTraceSlot from_secondary = nanovna::MarkerTraceSlot::Secondary;
+            chart->snapMarkerDrag(static_cast<double>(x), static_cast<double>(y),
+                                  nanovna::MarkerTraceSlot::Primary, &freq, &from_primary);
+            chart->snapMarkerDrag(static_cast<double>(x), static_cast<double>(y),
+                                  nanovna::MarkerTraceSlot::Secondary, &freq, &from_secondary);
+            if (from_primary == nanovna::MarkerTraceSlot::Primary
+                && from_secondary == nanovna::MarkerTraceSlot::Secondary) {
+                held_current = true;
+            }
+            if (from_primary == nanovna::MarkerTraceSlot::Primary
+                && from_secondary == nanovna::MarkerTraceSlot::Primary) {
+                chose_primary = true;
+            }
+            if (from_primary == nanovna::MarkerTraceSlot::Secondary
+                && from_secondary == nanovna::MarkerTraceSlot::Secondary) {
+                chose_secondary = true;
+            }
+        }
+    }
+    QVERIFY(held_current);
+    QVERIFY(chose_primary);
+    QVERIFY(chose_secondary);
 }
 
 QTEST_MAIN(TestMarkerDrag)

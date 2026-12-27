@@ -218,7 +218,8 @@ Overlay choices persist per pane in `QSettings`.
 | **View → Reset All Zooms** / `Ctrl+0` | Reset every chart |
 | Chart **Reset zoom** | Reset that chart |
 
-A plain click that moves less than 6 px does not zoom. Marker dragging
+A rubber-band zoom box needs at least 6 px in both directions. A plain
+click that moves less than 6 px does not zoom. Marker dragging
 ignores disabled markers and markers whose attached trace is hidden. If a
 marker is attached to a secondary or third trace that is not drawn on a
 given pane, that pane draws the marker on the primary trace, or hides it

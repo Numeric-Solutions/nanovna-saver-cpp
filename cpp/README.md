@@ -347,7 +347,7 @@ Both**. Interactive controls carry one-line tooltips.
 - `test_marker_style` — marker color/shape/size sanitizing, visible hit
   testing, SessionSettings round-trip, and Dark↔Light theme sync
 - `test_marker_drag` — marker hover/drag, trace transfer, rubber-band zoom,
-  Ctrl-pan, and Marker Style dialog preview/cancel
+  Ctrl-pan, Marker Style dialog preview/cancel, and decimal Size entry
 
 Hover readout snaps to the nearest trace point when the cursor is within
 28 px of the trace, draws a highlight dot, and pins the values in the

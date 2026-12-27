@@ -527,15 +527,25 @@ void SmithChart::snapMarkerDrag(double pixel_x, double pixel_y, MarkerTraceSlot 
         nearest_on(live_s21_, &secondary_freq, &secondary_dist);
     }
     MarkerTraceSlot chosen = sanitizeMarkerTraceSlot(current);
+    if (chosen == MarkerTraceSlot::Tertiary) {
+        chosen = MarkerTraceSlot::Primary;
+    }
     std::int64_t freq = 0;
     if (visibleMarkerSlotCount() < 2) {
         freq = std::isfinite(primary_dist) ? primary_freq : secondary_freq;
-    } else if (secondary_dist < primary_dist) {
-        chosen = MarkerTraceSlot::Secondary;
-        freq = secondary_freq;
     } else {
-        chosen = MarkerTraceSlot::Primary;
-        freq = primary_freq;
+        const bool current_secondary = chosen == MarkerTraceSlot::Secondary;
+        const double current_dist = current_secondary ? secondary_dist : primary_dist;
+        const double other_dist = current_secondary ? primary_dist : secondary_dist;
+        const MarkerTraceSlot other_slot =
+            current_secondary ? MarkerTraceSlot::Primary : MarkerTraceSlot::Secondary;
+        if (std::isfinite(other_dist)
+            && (!std::isfinite(current_dist) || other_dist + kMarkerTraceHysteresisPx <= current_dist)) {
+            chosen = other_slot;
+        } else if (!current_secondary) {
+            chosen = MarkerTraceSlot::Primary;
+        }
+        freq = chosen == MarkerTraceSlot::Secondary ? secondary_freq : primary_freq;
     }
     if (freq_hz != nullptr) {
         *freq_hz = freq;

@@ -72,6 +72,9 @@ private:
     void connectLiveApply();
     void refreshPreview();
     [[nodiscard]] int selectedIndex() const;
+    [[nodiscard]] bool markerListMatchesCurrent() const;
+    [[nodiscard]] bool editorsMatch(const ChartMarker &marker) const;
+    [[nodiscard]] bool sizeEditorHasFocus() const;
 
     ChartThemeMode theme_ = ChartThemeMode::Dark;
     std::vector<ChartMarker> original_;
