@@ -19,8 +19,10 @@
 
 #include "ui/charts/ChartWidget.hpp"
 
+#include "ui/charts/MarkerHit.hpp"
 #include "ui/charts/MarkerModel.hpp"
 #include "ui/charts/MarkerStep.hpp"
+#include "ui/charts/MarkerStyle.hpp"
 #include "ui/charts/TraceDash.hpp"
 
 #include <QAction>
@@ -253,7 +255,7 @@ void ChartWidget::paintChart(QCanvasPainter *painter)
     drawStyledTrace(painter, live_series_, trace_styles_.primary);
     painter->restore();
     painter->resetClipping();
-    drawMarkersCartesian(painter, live_series_);
+    drawFrequencyMarkers(painter);
     if (boxing_) {
         painter->setStrokeStyle(theme_.zoom_box);
         painter->setLineWidth(1.0);
@@ -319,6 +321,9 @@ void ChartWidget::populateContextMenu(QMenu *menu)
     QAction *style = menu->addAction(QStringLiteral("Trace Style…"));
     style->setToolTip(QStringLiteral("Edit trace colors, lines, markers, and visibility"));
     connect(style, &QAction::triggered, this, [this]() { emit traceStyleRequested(); });
+    QAction *marker_style = menu->addAction(QStringLiteral("Marker Style…"));
+    marker_style->setToolTip(QStringLiteral("Edit frequency marker color, shape, and size"));
+    connect(marker_style, &QAction::triggered, this, [this]() { emit markerStyleRequested(); });
     QAction *pop = menu->addAction(popped_out_ ? QStringLiteral("Dock Back to Main Window")
                                                : QStringLiteral("Pop Out Chart"));
     pop->setToolTip(popped_out_ ? QStringLiteral("Return this chart to its grid slot")
@@ -446,35 +451,228 @@ void ChartWidget::drawReadoutPill(QCanvasPainter *painter) const
     }
 }
 
-void ChartWidget::drawMarkersCartesian(QCanvasPainter *painter,
-                                       const std::vector<ChartPoint> &series) const
+bool ChartWidget::drawsFrequencyMarkers() const
 {
-    if (series.empty() || trace_styles_.primary.hidden) {
+    return true;
+}
+
+bool ChartWidget::markerSlotVisible(MarkerTraceSlot slot) const
+{
+    static_cast<void>(slot);
+    return !trace_styles_.primary.hidden && !live_series_.empty();
+}
+
+PixelPoint ChartWidget::markerAnchorPixel(const ChartMarker &marker) const
+{
+    if (live_.empty() || live_series_.empty()) {
+        return {};
+    }
+    const int index = MarkerModel::nearestIndex(live_, marker.freq_hz);
+    if (index < 0 || static_cast<std::size_t>(index) >= live_series_.size()) {
+        return {};
+    }
+    const ChartPoint &point = live_series_[static_cast<std::size_t>(index)];
+    return viewport_.dataToPixel(point.x, point.y);
+}
+
+bool ChartWidget::markerAnchorDrawable(const ChartMarker &marker) const
+{
+    if (!drawsFrequencyMarkers() || !marker.visible || live_.empty()) {
+        return false;
+    }
+    const bool primary = markerSlotVisible(MarkerTraceSlot::Primary);
+    const bool secondary = markerSlotVisible(MarkerTraceSlot::Secondary);
+    const bool tertiary = markerSlotVisible(MarkerTraceSlot::Tertiary);
+    if (!primary && !secondary && !tertiary) {
+        return false;
+    }
+    const PixelPoint pixel = markerAnchorPixel(marker);
+    return std::isfinite(pixel.x) && std::isfinite(pixel.y);
+}
+
+std::int64_t ChartWidget::frequencyAtPixel(double pixel_x, double pixel_y) const
+{
+    static_cast<void>(pixel_y);
+    if (live_.empty()) {
+        return 0;
+    }
+    const ChartPoint mapped = viewport_.pixelToData(pixel_x, viewport_.plotRect().y);
+    return snapFrequencyHz(live_, mapped.x);
+}
+
+MarkerTraceSlot ChartWidget::nearestMarkerTraceSlot(std::int64_t freq_hz, double pixel_x, double pixel_y,
+                                                    MarkerTraceSlot current) const
+{
+    static_cast<void>(freq_hz);
+    static_cast<void>(pixel_x);
+    static_cast<void>(pixel_y);
+    return current;
+}
+
+void ChartWidget::drawFrequencyMarkerShape(QCanvasPainter *painter, const ChartMarker &marker,
+                                           const PixelPoint &pixel, bool highlight) const
+{
+    const double size = clampFrequencyMarkerSize(marker.size);
+    const double half = size * 0.5;
+    if (highlight) {
+        QColor halo = marker.color;
+        halo.setAlpha(220);
+        painter->setStrokeStyle(halo);
+        painter->setLineWidth(2.0);
+        painter->beginPath();
+        painter->circle(pixel.x, pixel.y, half + 4.0);
+        painter->stroke();
+        painter->setStrokeStyle(theme_.text);
+        painter->setLineWidth(1.0);
+        painter->beginPath();
+        painter->circle(pixel.x, pixel.y, half + 6.0);
+        painter->stroke();
+    }
+    painter->setFillStyle(marker.color);
+    painter->setStrokeStyle(marker.color);
+    painter->setLineWidth(std::max(1.5, size * 0.18));
+    painter->setLineCap(QCanvasPainter::LineCap::Round);
+    painter->beginPath();
+    switch (marker.shape) {
+    case MarkerShape::Triangle:
+        painter->moveTo(pixel.x, pixel.y + half);
+        painter->lineTo(pixel.x - half, pixel.y - half);
+        painter->lineTo(pixel.x + half, pixel.y - half);
+        painter->closePath();
+        painter->fill();
+        break;
+    case MarkerShape::InvertedTriangle:
+        painter->moveTo(pixel.x, pixel.y - half);
+        painter->lineTo(pixel.x - half, pixel.y + half);
+        painter->lineTo(pixel.x + half, pixel.y + half);
+        painter->closePath();
+        painter->fill();
+        break;
+    case MarkerShape::Circle:
+        painter->circle(pixel.x, pixel.y, half);
+        painter->fill();
+        break;
+    case MarkerShape::Square:
+        painter->rect(pixel.x - half, pixel.y - half, size, size);
+        painter->fill();
+        break;
+    case MarkerShape::Diamond:
+        painter->moveTo(pixel.x, pixel.y - half);
+        painter->lineTo(pixel.x + half, pixel.y);
+        painter->lineTo(pixel.x, pixel.y + half);
+        painter->lineTo(pixel.x - half, pixel.y);
+        painter->closePath();
+        painter->fill();
+        break;
+    case MarkerShape::Cross:
+        painter->moveTo(pixel.x - half, pixel.y);
+        painter->lineTo(pixel.x + half, pixel.y);
+        painter->moveTo(pixel.x, pixel.y - half);
+        painter->lineTo(pixel.x, pixel.y + half);
+        painter->stroke();
+        break;
+    }
+    painter->setFillStyle(theme_.text);
+    painter->setFont(QFont(QStringLiteral("Sans Serif"), 8));
+    painter->setTextAlign(QCanvasPainter::TextAlign::Center);
+    painter->setTextBaseline(QCanvasPainter::TextBaseline::Bottom);
+    painter->fillText(marker.name, pixel.x, pixel.y - half - 2.0);
+}
+
+void ChartWidget::drawFrequencyMarkers(QCanvasPainter *painter) const
+{
+    if (!drawsFrequencyMarkers()) {
         return;
     }
     for (const ChartMarker &marker : markers_.markers()) {
-        if (!marker.visible) {
+        if (!markerAnchorDrawable(marker)) {
             continue;
         }
-        const int index = MarkerModel::nearestIndex(live_, marker.freq_hz);
-        if (index < 0 || static_cast<std::size_t>(index) >= series.size()) {
-            continue;
-        }
-        const ChartPoint &point = series[static_cast<std::size_t>(index)];
-        const PixelPoint pixel = viewport_.dataToPixel(point.x, point.y);
-        painter->setFillStyle(marker.color);
-        painter->beginPath();
-        painter->moveTo(pixel.x, pixel.y + 7.0);
-        painter->lineTo(pixel.x - 6.0, pixel.y - 5.0);
-        painter->lineTo(pixel.x + 6.0, pixel.y - 5.0);
-        painter->closePath();
-        painter->fill();
-        painter->setFillStyle(theme_.text);
-        painter->setFont(QFont(QStringLiteral("Sans Serif"), 8));
-        painter->setTextAlign(QCanvasPainter::TextAlign::Center);
-        painter->setTextBaseline(QCanvasPainter::TextBaseline::Bottom);
-        painter->fillText(marker.name, pixel.x, pixel.y - 8.0);
+        const PixelPoint pixel = markerAnchorPixel(marker);
+        const bool highlight =
+            marker.id == hover_marker_id_ || (marker_dragging_ && marker.id == drag_marker_id_);
+        drawFrequencyMarkerShape(painter, marker, pixel, highlight);
     }
+}
+
+std::vector<MarkerAnchorSample> ChartWidget::markerAnchorSamples() const
+{
+    std::vector<MarkerAnchorSample> samples;
+    samples.reserve(markers_.markers().size());
+    for (const ChartMarker &marker : markers_.markers()) {
+        MarkerAnchorSample sample;
+        sample.id = marker.id;
+        sample.visible = marker.visible;
+        sample.drawable = markerAnchorDrawable(marker);
+        sample.pixel = markerAnchorPixel(marker);
+        samples.push_back(sample);
+    }
+    return samples;
+}
+
+MarkerHit ChartWidget::hoveredFrequencyMarker() const
+{
+    if (!hover_active_) {
+        return {};
+    }
+    return hitTestVisibleMarkers(markerAnchorSamples(), hover_pos_.x(), hover_pos_.y());
+}
+
+PixelPoint ChartWidget::frequencyMarkerPixel(int id) const
+{
+    if (const auto marker = markers_.marker(id)) {
+        return markerAnchorPixel(*marker);
+    }
+    return {};
+}
+
+bool ChartWidget::plotContains(double pixel_x, double pixel_y) const
+{
+    return viewport_.containsPixel(pixel_x, pixel_y);
+}
+
+void ChartWidget::updateMarkerHoverCursor()
+{
+    if (marker_dragging_ || panning_) {
+        setCursor(Qt::ClosedHandCursor);
+        return;
+    }
+    const MarkerHit hit = hoveredFrequencyMarker();
+    hover_marker_id_ = hit.valid ? hit.id : 0;
+    if (hit.valid) {
+        setCursor(Qt::OpenHandCursor);
+        return;
+    }
+    unsetCursor();
+}
+
+void ChartWidget::applyMarkerDrag(double pixel_x, double pixel_y)
+{
+    if (!marker_dragging_ || drag_marker_id_ <= 0) {
+        return;
+    }
+    const auto current = markers_.marker(drag_marker_id_);
+    if (!current.has_value()) {
+        return;
+    }
+    const std::int64_t freq = frequencyAtPixel(pixel_x, pixel_y);
+    const MarkerTraceSlot slot =
+        nearestMarkerTraceSlot(freq > 0 ? freq : current->freq_hz, pixel_x, pixel_y, current->trace_slot);
+    if (freq > 0) {
+        markers_.setFrequency(drag_marker_id_, freq);
+    }
+    markers_.setTraceSlot(drag_marker_id_, slot);
+    emit markerDragRequested(drag_marker_id_, freq > 0 ? freq : current->freq_hz, static_cast<int>(slot));
+}
+
+void ChartWidget::cancelRubberBand()
+{
+    if (!boxing_) {
+        return;
+    }
+    boxing_ = false;
+    refreshHover();
+    requestRepaint();
 }
 
 void ChartWidget::drawStyledTrace(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
@@ -694,12 +892,24 @@ void ChartWidget::mouseMoveEvent(QMouseEvent *event)
 {
     const QPointF pos = event->position();
     hover_pos_ = pos;
-    if (panning_ && !(event->buttons() & Qt::LeftButton)) {
+    if ((panning_ || boxing_ || marker_dragging_) && !(event->buttons() & Qt::LeftButton)) {
         panning_ = false;
+        boxing_ = false;
+        marker_dragging_ = false;
+        drag_marker_id_ = 0;
+    }
+    if (marker_dragging_) {
+        applyMarkerDrag(pos.x(), pos.y());
+        setCursor(Qt::ClosedHandCursor);
+        refreshHover();
+        requestRepaint();
+        event->accept();
+        return;
     }
     if (panning_) {
         applyPan(pos.x() - drag_last_.x(), pos.y() - drag_last_.y());
         drag_last_ = pos;
+        setCursor(Qt::ClosedHandCursor);
         refreshHover();
         requestRepaint();
         event->accept();
@@ -713,6 +923,7 @@ void ChartWidget::mouseMoveEvent(QMouseEvent *event)
     }
     hover_active_ = true;
     refreshHover();
+    updateMarkerHoverCursor();
     requestRepaint();
     event->accept();
 }
@@ -721,13 +932,32 @@ void ChartWidget::mousePressEvent(QMouseEvent *event)
 {
     setFocus(Qt::MouseFocusReason);
     if (event->button() == Qt::LeftButton) {
-        if (event->modifiers().testFlag(Qt::ControlModifier)) {
+        hover_pos_ = event->position();
+        hover_active_ = plotContains(hover_pos_.x(), hover_pos_.y());
+        if (event->modifiers().testFlag(Qt::ControlModifier) && hover_active_) {
+            panning_ = true;
+            drag_last_ = event->position();
+            setCursor(Qt::ClosedHandCursor);
+            event->accept();
+            return;
+        }
+        const MarkerHit hit =
+            hitTestVisibleMarkers(markerAnchorSamples(), event->position().x(), event->position().y());
+        if (hit.valid) {
+            marker_dragging_ = true;
+            drag_marker_id_ = hit.id;
+            hover_marker_id_ = hit.id;
+            setCursor(Qt::ClosedHandCursor);
+            emit markerActivated(hit.id);
+            applyMarkerDrag(event->position().x(), event->position().y());
+            requestRepaint();
+            event->accept();
+            return;
+        }
+        if (hover_active_) {
             boxing_ = true;
             box_start_ = event->position();
             box_end_ = box_start_;
-        } else {
-            panning_ = true;
-            drag_last_ = event->position();
         }
         event->accept();
         return;
@@ -737,20 +967,36 @@ void ChartWidget::mousePressEvent(QMouseEvent *event)
 
 void ChartWidget::mouseReleaseEvent(QMouseEvent *event)
 {
+    if (event->button() == Qt::LeftButton && marker_dragging_) {
+        applyMarkerDrag(event->position().x(), event->position().y());
+        marker_dragging_ = false;
+        drag_marker_id_ = 0;
+        hover_pos_ = event->position();
+        hover_active_ = plotContains(hover_pos_.x(), hover_pos_.y());
+        updateMarkerHoverCursor();
+        refreshHover();
+        requestRepaint();
+        event->accept();
+        return;
+    }
     if (boxing_ && event->button() == Qt::LeftButton) {
         boxing_ = false;
-        if (std::hypot(box_end_.x() - box_start_.x(), box_end_.y() - box_start_.y()) > 6.0) {
+        if (rubberBandExceedsThreshold(box_start_.x(), box_start_.y(), box_end_.x(), box_end_.y())) {
             applyBoxZoom(box_start_.x(), box_start_.y(), box_end_.x(), box_end_.y());
         }
         refreshHover();
+        updateMarkerHoverCursor();
         requestRepaint();
         event->accept();
         return;
     }
     if (panning_) {
         panning_ = false;
+        updateMarkerHoverCursor();
         refreshHover();
         requestRepaint();
+        event->accept();
+        return;
     }
     QCanvasPainterWidget::mouseReleaseEvent(event);
 }
@@ -785,6 +1031,10 @@ void ChartWidget::leaveEvent(QEvent *event)
 {
     hover_active_ = false;
     hover_ = {};
+    hover_marker_id_ = 0;
+    if (!marker_dragging_ && !panning_) {
+        unsetCursor();
+    }
     if (hover_reported_) {
         hover_reported_ = false;
         emit hoverChanged(QString());
@@ -804,6 +1054,11 @@ void ChartWidget::enterEvent(QEnterEvent *event)
 
 void ChartWidget::keyPressEvent(QKeyEvent *event)
 {
+    if (event->key() == Qt::Key_Escape && boxing_) {
+        cancelRubberBand();
+        event->accept();
+        return;
+    }
     if (event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::ShiftModifier) {
         const bool all = event->modifiers().testFlag(Qt::ShiftModifier);
         int direction = 0;

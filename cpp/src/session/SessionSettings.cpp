@@ -19,6 +19,7 @@
 
 #include "session/SessionSettings.hpp"
 
+#include "ui/charts/MarkerStyle.hpp"
 #include "ui/charts/TraceStyle.hpp"
 
 #include <QFileInfo>
@@ -412,6 +413,75 @@ AxisStyleSettings loadAxisStyleSettings(const QSettings &settings)
 void resetAxisStyleSettings(QSettings &settings)
 {
     settings.remove(QStringLiteral("axis"));
+}
+
+void saveMarkerStyles(QSettings &settings, const std::vector<ChartMarker> &markers)
+{
+    settings.remove(QStringLiteral("marker"));
+    settings.setValue(QStringLiteral("marker/count"), static_cast<int>(markers.size()));
+    for (std::size_t i = 0; i < markers.size(); ++i) {
+        const ChartMarker &marker = markers[i];
+        const QString prefix = QStringLiteral("marker/%1/").arg(static_cast<int>(i));
+        settings.setValue(prefix + QStringLiteral("id"), marker.id);
+        settings.setValue(prefix + QStringLiteral("color"), colorToHex(marker.color));
+        settings.setValue(prefix + QStringLiteral("shape"), markerShapeName(marker.shape));
+        settings.setValue(prefix + QStringLiteral("size"), marker.size);
+        settings.setValue(prefix + QStringLiteral("colorCustomized"), marker.color_customized);
+        settings.setValue(prefix + QStringLiteral("traceSlot"), markerTraceSlotName(marker.trace_slot));
+    }
+}
+
+void loadMarkerStyles(const QSettings &settings, MarkerModel &markers, ChartThemeMode mode)
+{
+    const auto &list = markers.markers();
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        ChartMarker marker = list[i];
+        MarkerVisualStyle style = defaultMarkerVisualStyle(mode, static_cast<int>(i));
+        MarkerTraceSlot slot = MarkerTraceSlot::Primary;
+        const QString prefix = QStringLiteral("marker/%1/").arg(static_cast<int>(i));
+        if (settings.contains(prefix + QStringLiteral("color"))) {
+            const QColor parsed =
+                colorFromHex(settings.value(prefix + QStringLiteral("color")).toString(), style.color);
+            if (parsed.isValid() && parsed.alpha() != 0) {
+                style.color = parsed;
+            }
+        }
+        if (settings.contains(prefix + QStringLiteral("shape"))) {
+            bool ok = false;
+            style.shape = markerShapeFromName(settings.value(prefix + QStringLiteral("shape")).toString(), &ok);
+            if (!ok) {
+                style.shape = MarkerShape::Triangle;
+            }
+        }
+        if (settings.contains(prefix + QStringLiteral("size"))) {
+            bool ok = false;
+            const double size = settings.value(prefix + QStringLiteral("size")).toDouble(&ok);
+            style.size = (ok && std::isfinite(size)) ? size : kFrequencyMarkerSizeDefault;
+        }
+        if (settings.contains(prefix + QStringLiteral("colorCustomized"))) {
+            style.colorCustomized =
+                loadStrictBool(settings.value(prefix + QStringLiteral("colorCustomized")), false);
+        } else if (settings.contains(prefix + QStringLiteral("color"))) {
+            style.colorCustomized =
+                style.color.rgb() != defaultFrequencyMarkerColor(mode, static_cast<int>(i)).rgb();
+        }
+        if (settings.contains(prefix + QStringLiteral("traceSlot"))) {
+            bool ok = false;
+            slot = markerTraceSlotFromName(settings.value(prefix + QStringLiteral("traceSlot")).toString(), &ok);
+            if (!ok) {
+                slot = MarkerTraceSlot::Primary;
+            }
+        }
+        marker.applyVisualStyle(sanitizeMarkerVisualStyle(style, defaultMarkerVisualStyle(mode, static_cast<int>(i))));
+        marker.trace_slot = sanitizeMarkerTraceSlot(slot);
+        markers.setVisualStyle(marker.id, marker.visualStyle());
+        markers.setTraceSlot(marker.id, marker.trace_slot);
+    }
+}
+
+void resetMarkerStyles(QSettings &settings)
+{
+    settings.remove(QStringLiteral("marker"));
 }
 
 void rememberRecentFile(QSettings &settings, const QString &path)

@@ -137,9 +137,9 @@ Right-click any chart for **Plot Type**:
 - S21 Real / Imag
 
 The same context menu also has **Reset zoom**, **Toggle units**,
-**Show Hover Readout**, **Show Crosshairs**, **Trace Style…**, and
-**Pop Out Chart** (or **Dock Back to Main Window** when the pane is already
-floating).
+**Show Hover Readout**, **Show Crosshairs**, **Trace Style…**,
+**Marker Style…**, and **Pop Out Chart** (or **Dock Back to Main Window**
+when the pane is already floating).
 
 Chart-specific items:
 
@@ -207,12 +207,22 @@ Overlay choices persist per pane in `QSettings`.
 
 | Gesture | Result |
 | --- | --- |
-| Drag with the left button on the plot | Pan |
-| `Ctrl` + drag on the plot | Box zoom |
+| Hover a visible frequency marker | Highlight the marker and show an open-hand cursor |
+| Drag a visible frequency marker | Move that marker's frequency live on every chart and in the Markers panel |
+| Drag a marker toward another visible trace | Attach the marker to the nearest trace (Re/Im, overlay, or Smith S11/S21) |
+| Drag with the left button on empty plot area | Rubber-band zoom to the selected box |
+| `Ctrl` + drag on the plot | Pan, including below 0 Hz |
+| `Esc` during a rubber-band drag | Cancel the zoom box |
 | Mouse wheel | Zoom around the cursor |
 | Double-click the plot | Reset that chart's zoom |
 | **View → Reset All Zooms** / `Ctrl+0` | Reset every chart |
 | Chart **Reset zoom** | Reset that chart |
+
+A plain click that moves less than 6 px does not zoom. Marker dragging
+ignores disabled markers and markers whose attached trace is hidden. If a
+marker is attached to a secondary or third trace that is not drawn on a
+given pane, that pane draws the marker on the primary trace, or hides it
+when the primary trace is also hidden.
 
 On Cartesian charts, hover the X-axis, left Y-axis, or Right Y-axis to get
 SAS JMP-style 3-zone cursors. Each zone pulls the **data** with the cursor:
@@ -255,10 +265,13 @@ chart context menu keep the same two checkable items.
 
 The **Markers** panel starts with **M1** at 10 MHz and **M2** at 20 MHz.
 **Add** inserts a marker at the last marker frequency. **Remove** deletes
-the last marker. Each row has an enable checkbox, a frequency field, and a
-live RF readout. **Min S11**, **Max S21**, and **Min SWR** snap the first
-marker. **Δ = M2 − M1** shows the delta when both markers exist and are
-enabled. Click a marker row to make it the active marker (highlighted).
+the last marker. **Marker Style…** opens the marker appearance dialog.
+Each row has an enable checkbox, a frequency field, and a live RF readout.
+**Min S11**, **Max S21**, and **Min SWR** snap the first marker.
+**Δ = M2 − M1** shows the delta when both markers exist and are enabled.
+Click a marker row to make it the active marker (highlighted). Drag a
+visible marker on a chart to move its frequency; drag it toward another
+visible trace to change which trace it follows.
 
 ### Shortcut reference
 
@@ -317,7 +330,25 @@ Clicking a color swatch opens the **GNOME HIG colors** picker: an Adwaita
 Solutions muted palette and follow the Dark / Light theme.
 
 **Apply**, **Ok**, **Cancel**, and **Reset to Defaults** behave as labeled.
-Confirmed styles persist in `QSettings`.
+Confirmed styles persist in `QSettings`. Hidden traces are omitted from
+drawing, hover snapping, and frequency-marker hit testing.
+
+### Marker Style…
+
+Open **View → Marker Style…**, **Marker Style…** on a chart, or
+**Marker Style…** in the Markers panel. The dialog uses the same
+Igor-style two-pane layout as Trace Style: **M1**, **M2**, … on the left
+with color swatches, and **Color**, **Shape**, and **Size** on the right.
+
+Shapes are **Triangle** (default), **Inverted Triangle**, **Circle**,
+**Square**, **Diamond**, and **Cross**. Size accepts decimals from
+`4.0` to `18.0 px` (default `8.0 px`). Color uses the embedded GNOME HIG
+9×5 picker. Default colors follow the Dark / Light theme until a marker
+color is customized.
+
+Edits preview live. **Apply**, **Ok**, **Cancel**, and **Reset to
+Defaults** work as labeled. Closing the main window during an unconfirmed
+preview reverts the markers. Confirmed styles persist in `QSettings`.
 
 ### Axis Settings…
 
@@ -341,7 +372,8 @@ Minimum / Maximum accept decimals and SI prefixes. **Apply**, **Ok**,
 - **View → Dark theme** / **Light theme**
 - **Display settings…** for layout, theme, and per-pane plot type
 - `QSettings` stores window geometry, layout, theme, hover flags, trace
-  styles, axis style, pane overlays, sweep settings, and recent files
+  styles, marker styles, axis style, pane overlays, sweep settings, and
+  recent files
 
 ## Analysis tools and data export
 

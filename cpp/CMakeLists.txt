@@ -150,6 +150,10 @@ add_library(nanovna_chart_math STATIC
     src/ui/charts/AxisInteraction.hpp
     src/ui/charts/MarkerModel.cpp
     src/ui/charts/MarkerModel.hpp
+    src/ui/charts/MarkerStyle.cpp
+    src/ui/charts/MarkerStyle.hpp
+    src/ui/charts/MarkerHit.cpp
+    src/ui/charts/MarkerHit.hpp
     src/ui/charts/HoverReadout.cpp
     src/ui/charts/HoverReadout.hpp
     src/ui/charts/HoverMode.cpp
@@ -231,6 +235,8 @@ add_library(nanovna_ui STATIC
     src/ui/dialogs/GnomeColorPicker.hpp
     src/ui/dialogs/TraceStyleDialog.cpp
     src/ui/dialogs/TraceStyleDialog.hpp
+    src/ui/dialogs/MarkerStyleDialog.cpp
+    src/ui/dialogs/MarkerStyleDialog.hpp
     src/ui/dialogs/AxisSettingsDialog.cpp
     src/ui/dialogs/AxisSettingsDialog.hpp
     src/ui/charts/ChartPopoutWindow.cpp

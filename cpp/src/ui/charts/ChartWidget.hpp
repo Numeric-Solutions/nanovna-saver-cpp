@@ -26,7 +26,9 @@
 #include "ui/charts/ChartTypes.hpp"
 #include "ui/charts/ChartViewport.hpp"
 #include "ui/charts/HoverReadout.hpp"
+#include "ui/charts/MarkerHit.hpp"
 #include "ui/charts/MarkerModel.hpp"
+#include "ui/charts/MarkerStyle.hpp"
 #include "ui/charts/OverlaySignal.hpp"
 #include "ui/charts/TraceStyle.hpp"
 
@@ -100,6 +102,12 @@ public:
     [[nodiscard]] bool cursorInside() const noexcept { return hover_active_; }
     [[nodiscard]] HoverHit currentHover() const noexcept { return hover_; }
     void refreshHoverFromCursor();
+    [[nodiscard]] MarkerHit hoveredFrequencyMarker() const;
+    [[nodiscard]] PixelPoint frequencyMarkerPixel(int id) const;
+    [[nodiscard]] bool markerDragging() const noexcept { return marker_dragging_; }
+    [[nodiscard]] bool rubberBandActive() const noexcept { return boxing_; }
+    [[nodiscard]] bool panning() const noexcept { return panning_; }
+    void cancelRubberBand();
 
 signals:
     void hoverChanged(const QString &text);
@@ -107,8 +115,11 @@ signals:
     void hoverReadoutToggled(bool enabled);
     void crosshairsToggled(bool enabled);
     void markerNudgeRequested(int percent, int direction, bool all_enabled);
+    void markerDragRequested(int id, qint64 freq_hz, int trace_slot);
+    void markerActivated(int id);
     void popOutToggleRequested();
     void traceStyleRequested();
+    void markerStyleRequested();
     void axisSettingsRequested(int axis);
     void viewportChanged();
     void axisContextChanged();
@@ -135,12 +146,22 @@ protected:
     virtual void applyZoomAround(double pixel_x, double pixel_y, double factor);
     virtual void applyPan(double delta_x, double delta_y);
     virtual void applyBoxZoom(double x1, double y1, double x2, double y2);
+    [[nodiscard]] virtual bool drawsFrequencyMarkers() const;
+    [[nodiscard]] virtual PixelPoint markerAnchorPixel(const ChartMarker &marker) const;
+    [[nodiscard]] virtual bool markerAnchorDrawable(const ChartMarker &marker) const;
+    [[nodiscard]] virtual std::int64_t frequencyAtPixel(double pixel_x, double pixel_y) const;
+    [[nodiscard]] virtual MarkerTraceSlot nearestMarkerTraceSlot(std::int64_t freq_hz, double pixel_x,
+                                                                 double pixel_y,
+                                                                 MarkerTraceSlot current) const;
+    [[nodiscard]] virtual bool markerSlotVisible(MarkerTraceSlot slot) const;
 
     void drawBackground(QCanvasPainter *painter) const;
     void drawCrosshair(QCanvasPainter *painter) const;
     void drawReadoutPill(QCanvasPainter *painter) const;
     void drawSnapHighlight(QCanvasPainter *painter) const;
-    void drawMarkersCartesian(QCanvasPainter *painter, const std::vector<ChartPoint> &series) const;
+    void drawFrequencyMarkers(QCanvasPainter *painter) const;
+    void drawFrequencyMarkerShape(QCanvasPainter *painter, const ChartMarker &marker, const PixelPoint &pixel,
+                                  bool highlight) const;
     void drawStyledTrace(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
                          const TraceStyle &style) const;
     void drawStyledTraceRightY(QCanvasPainter *painter, const std::vector<ChartPoint> &series,
@@ -150,6 +171,10 @@ protected:
     void requestRepaint();
     void refreshHover();
     void syncHoverFromCursor();
+    void updateMarkerHoverCursor();
+    void applyMarkerDrag(double pixel_x, double pixel_y);
+    [[nodiscard]] bool plotContains(double pixel_x, double pixel_y) const;
+    [[nodiscard]] std::vector<MarkerAnchorSample> markerAnchorSamples() const;
 
     ChartTheme theme_ = ChartTheme::dark();
     TraceStyleSet trace_styles_ = defaultTraceStyles(ChartThemeMode::Dark);
@@ -175,6 +200,9 @@ protected:
     bool menu_crosshairs_ = true;
     bool panning_ = false;
     bool boxing_ = false;
+    bool marker_dragging_ = false;
+    int drag_marker_id_ = 0;
+    int hover_marker_id_ = 0;
     QPointF drag_last_{};
     QPointF box_start_{};
     QPointF box_end_{};

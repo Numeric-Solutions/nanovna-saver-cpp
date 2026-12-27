@@ -23,6 +23,7 @@
 #include "ui/charts/AxisStyle.hpp"
 #include "ui/charts/ChartTypes.hpp"
 #include "ui/charts/HoverMode.hpp"
+#include "ui/charts/MarkerModel.hpp"
 #include "ui/charts/OverlaySignal.hpp"
 #include "ui/charts/TraceDash.hpp"
 #include "ui/charts/TraceStyle.hpp"
@@ -30,6 +31,7 @@
 #include <QMainWindow>
 #include <array>
 #include <memory>
+#include <vector>
 
 class QAction;
 class QEvent;
@@ -49,6 +51,7 @@ class ChartPopoutPlaceholder;
 class ChartPopoutWindow;
 class ChartWidget;
 class MarkerControlWidget;
+class MarkerStyleDialog;
 class SerialControlWidget;
 class SweepControlWidget;
 class TraceStyleDialog;
@@ -84,6 +87,8 @@ public:
     TraceStyleDialog *traceStyleDialog();
     void showTraceStyleDialog();
     void showTraceStyleDialogForChart(ChartWidget *chart);
+    MarkerStyleDialog *markerStyleDialog();
+    void showMarkerStyleDialog();
     [[nodiscard]] AxisStyleSettings currentAxisStyle() const { return axis_style_; }
     void setAxisStyle(const AxisStyleSettings &style);
     AxisSettingsDialog *axisSettingsDialog();
@@ -159,6 +164,13 @@ private:
     void previewTraceStyles(const TraceStyleSet &styles);
     void commitTraceStyles(const TraceStyleSet &styles);
     void revertUnconfirmedTracePreview();
+    void applyMarkerStylesToCharts(bool sync_dialog);
+    void persistMarkerStyles();
+    void previewMarkerStyles(const std::vector<ChartMarker> &markers);
+    void commitMarkerStyles(const std::vector<ChartMarker> &markers);
+    void revertUnconfirmedMarkerPreview();
+    void handleMarkerDrag(int id, qint64 freq_hz, int trace_slot);
+    [[nodiscard]] bool cancelActiveRubberBand();
     void dockAllPoppedOutCharts();
     void closePopoutWindow(int index);
     void attachChartToPane(int index);
@@ -180,7 +192,9 @@ private:
     AnalysisDialog *analysis_dialog_ = nullptr;
     AboutDialog *about_dialog_ = nullptr;
     TraceStyleDialog *trace_style_dialog_ = nullptr;
+    MarkerStyleDialog *marker_style_dialog_ = nullptr;
     int trace_style_pane_index_ = -1;
+    std::vector<ChartMarker> committed_marker_styles_;
     AxisSettingsDialog *axis_settings_dialog_ = nullptr;
     QMenu *recent_menu_ = nullptr;
     QAction *hover_readout_action_ = nullptr;

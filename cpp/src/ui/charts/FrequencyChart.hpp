@@ -57,6 +57,11 @@ public:
     [[nodiscard]] const std::vector<ChartPoint> &secondarySeries() const noexcept { return secondary_series_; }
     [[nodiscard]] TraceStyle resolvedOverlayStyle() const;
     [[nodiscard]] std::vector<TraceStyleListEntry> traceStyleEntries() const override;
+    [[nodiscard]] bool drawsFrequencyMarkers() const override;
+    [[nodiscard]] PixelPoint markerAnchorPixel(const ChartMarker &marker) const override;
+    [[nodiscard]] bool markerSlotVisible(MarkerTraceSlot slot) const override;
+    [[nodiscard]] MarkerTraceSlot nearestMarkerTraceSlot(std::int64_t freq_hz, double pixel_x, double pixel_y,
+                                                         MarkerTraceSlot current) const override;
 
 protected:
     void updateLayout() override;
@@ -82,7 +87,6 @@ protected:
     void rebuildOverlaySeries();
     void applyOverlayAutoRange();
     [[nodiscard]] virtual double minimumYSpan() const;
-    [[nodiscard]] virtual bool drawsFrequencyMarkers() const;
     [[nodiscard]] virtual bool supportsFrequencyOverlay() const;
     [[nodiscard]] virtual SignalUnit primarySignalUnit() const;
     [[nodiscard]] virtual OverlayUnitContext overlayUnitContext() const;

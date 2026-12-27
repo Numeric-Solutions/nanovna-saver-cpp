@@ -26,12 +26,36 @@
 
 namespace nanovna {
 
+MarkerVisualStyle ChartMarker::visualStyle() const
+{
+    MarkerVisualStyle style;
+    style.color = color;
+    style.shape = shape;
+    style.size = size;
+    style.colorCustomized = color_customized;
+    return style;
+}
+
+void ChartMarker::applyVisualStyle(const MarkerVisualStyle &style)
+{
+    const MarkerVisualStyle clean =
+        sanitizeMarkerVisualStyle(style, defaultMarkerVisualStyle(ChartThemeMode::Dark, std::max(0, id - 1)));
+    color = clean.color;
+    shape = clean.shape;
+    size = clean.size;
+    color_customized = clean.colorCustomized;
+}
+
 int MarkerModel::addMarker(std::int64_t freq_hz, QColor color, QString name)
 {
     ChartMarker marker;
     marker.id = next_id_++;
     marker.freq_hz = freq_hz;
-    marker.color = color;
+    marker.applyVisualStyle(defaultMarkerVisualStyle(ChartThemeMode::Dark, static_cast<int>(markers_.size())));
+    if (color.isValid() && color.alpha() != 0) {
+        marker.color = color;
+        marker.color_customized = true;
+    }
     marker.name = name.isEmpty() ? QStringLiteral("M%1").arg(marker.id) : std::move(name);
     markers_.push_back(std::move(marker));
     return markers_.back().id;
@@ -77,6 +101,30 @@ void MarkerModel::setColor(int id, QColor color)
 {
     if (ChartMarker *marker = find(id)) {
         marker->color = color;
+        marker->color_customized = true;
+    }
+}
+
+void MarkerModel::setVisualStyle(int id, const MarkerVisualStyle &style)
+{
+    if (ChartMarker *marker = find(id)) {
+        marker->applyVisualStyle(style);
+    }
+}
+
+void MarkerModel::setTraceSlot(int id, MarkerTraceSlot slot)
+{
+    if (ChartMarker *marker = find(id)) {
+        marker->trace_slot = sanitizeMarkerTraceSlot(slot);
+    }
+}
+
+void MarkerModel::applyThemeDefaults(ChartThemeMode from_mode, ChartThemeMode to_mode)
+{
+    for (std::size_t i = 0; i < markers_.size(); ++i) {
+        MarkerVisualStyle style = markers_[i].visualStyle();
+        retargetMarkerVisualStyleColors(style, static_cast<int>(i), from_mode, to_mode);
+        markers_[i].applyVisualStyle(style);
     }
 }
 

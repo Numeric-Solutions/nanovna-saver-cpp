@@ -1,0 +1,369 @@
+// NanoVNASaver
+//
+// Qt 6 / C++ port of NanoVNA-Saver
+// Copyright (C) 2019, 2020 Rune B. Broberg
+// Copyright (C) 2020ff NanoVNA-Saver Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "ui/dialogs/MarkerStyleDialog.hpp"
+
+#include "ui/dialogs/GnomeColorPicker.hpp"
+
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QIcon>
+#include <QLabel>
+#include <QListWidget>
+#include <QListWidgetItem>
+#include <QPainter>
+#include <QPixmap>
+#include <QPushButton>
+#include <QSplitter>
+#include <QVBoxLayout>
+
+namespace nanovna {
+namespace {
+
+QIcon colorSwatchIcon(const QColor &color)
+{
+    QPixmap pixmap(12, 12);
+    pixmap.fill(color.isValid() ? color : QColor(0xf8, 0xe4, 0x5c));
+    QIcon icon;
+    icon.addPixmap(pixmap, QIcon::Normal);
+    icon.addPixmap(pixmap, QIcon::Selected);
+    icon.addPixmap(pixmap, QIcon::Active);
+    return icon;
+}
+
+int comboIndexForData(const QComboBox *combo, int value)
+{
+    if (combo == nullptr) {
+        return 0;
+    }
+    const int index = combo->findData(value);
+    return index >= 0 ? index : 0;
+}
+
+QPixmap previewPixmap(const ChartMarker &marker)
+{
+    QPixmap pixmap(96, 72);
+    pixmap.fill(QColor(0x1b, 0x1f, 0x24));
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    const double size = clampFrequencyMarkerSize(marker.size);
+    const double half = size * 0.5;
+    const QPointF c(48.0, 40.0);
+    painter.setPen(QPen(marker.color, 2.0));
+    painter.setBrush(marker.color);
+    switch (marker.shape) {
+    case MarkerShape::Triangle: {
+        const QPointF pts[] = {QPointF(c.x(), c.y() + half), QPointF(c.x() - half, c.y() - half),
+                               QPointF(c.x() + half, c.y() - half)};
+        painter.drawPolygon(pts, 3);
+        break;
+    }
+    case MarkerShape::InvertedTriangle: {
+        const QPointF pts[] = {QPointF(c.x(), c.y() - half), QPointF(c.x() - half, c.y() + half),
+                               QPointF(c.x() + half, c.y() + half)};
+        painter.drawPolygon(pts, 3);
+        break;
+    }
+    case MarkerShape::Circle:
+        painter.drawEllipse(c, half, half);
+        break;
+    case MarkerShape::Square:
+        painter.drawRect(QRectF(c.x() - half, c.y() - half, size, size));
+        break;
+    case MarkerShape::Diamond: {
+        const QPointF pts[] = {QPointF(c.x(), c.y() - half), QPointF(c.x() + half, c.y()),
+                               QPointF(c.x(), c.y() + half), QPointF(c.x() - half, c.y())};
+        painter.drawPolygon(pts, 4);
+        break;
+    }
+    case MarkerShape::Cross:
+        painter.drawLine(QPointF(c.x() - half, c.y()), QPointF(c.x() + half, c.y()));
+        painter.drawLine(QPointF(c.x(), c.y() - half), QPointF(c.x(), c.y() + half));
+        break;
+    }
+    painter.setPen(QColor(0xf5, 0xf7, 0xfa));
+    painter.drawText(QRectF(0.0, 4.0, 96.0, 16.0), Qt::AlignCenter, marker.name);
+    return pixmap;
+}
+
+}  // namespace
+
+MarkerStyleDialog::MarkerStyleDialog(std::vector<ChartMarker> markers, ChartThemeMode theme, QWidget *parent)
+    : QDialog(parent)
+    , theme_(theme)
+    , original_(std::move(markers))
+    , current_(original_)
+{
+    setObjectName(QStringLiteral("markerStyleDialog"));
+    setWindowTitle(QStringLiteral("Marker Style"));
+    setMinimumSize(520, 360);
+    buildUi();
+    setMarkers(current_);
+}
+
+void MarkerStyleDialog::buildUi()
+{
+    auto *root = new QVBoxLayout(this);
+    auto *splitter = new QSplitter(Qt::Horizontal, this);
+    splitter->setObjectName(QStringLiteral("markerStyleSplitter"));
+
+    auto *left = new QGroupBox(QStringLiteral("Markers"), splitter);
+    auto *left_layout = new QVBoxLayout(left);
+    marker_list_ = new QListWidget(left);
+    marker_list_->setObjectName(QStringLiteral("markerStyleList"));
+    marker_list_->setToolTip(QStringLiteral("Select a frequency marker to edit its appearance"));
+    left_layout->addWidget(marker_list_);
+
+    auto *right = new QGroupBox(QStringLiteral("Properties"), splitter);
+    auto *form = new QFormLayout(right);
+    color_ = new ColorSwatchButton(right);
+    color_->setObjectName(QStringLiteral("markerStyleColor"));
+    color_->setToolTip(QStringLiteral("Frequency marker color"));
+    shape_ = new QComboBox(right);
+    shape_->setObjectName(QStringLiteral("markerStyleShape"));
+    shape_->setToolTip(QStringLiteral("Frequency marker shape"));
+    shape_->addItem(QStringLiteral("Triangle"), static_cast<int>(MarkerShape::Triangle));
+    shape_->addItem(QStringLiteral("Inverted Triangle"), static_cast<int>(MarkerShape::InvertedTriangle));
+    shape_->addItem(QStringLiteral("Circle"), static_cast<int>(MarkerShape::Circle));
+    shape_->addItem(QStringLiteral("Square"), static_cast<int>(MarkerShape::Square));
+    shape_->addItem(QStringLiteral("Diamond"), static_cast<int>(MarkerShape::Diamond));
+    shape_->addItem(QStringLiteral("Cross"), static_cast<int>(MarkerShape::Cross));
+    size_ = new QDoubleSpinBox(right);
+    size_->setObjectName(QStringLiteral("markerStyleSize"));
+    size_->setRange(kFrequencyMarkerSizeMin, kFrequencyMarkerSizeMax);
+    size_->setSingleStep(0.5);
+    size_->setDecimals(1);
+    size_->setSuffix(QStringLiteral(" px"));
+    size_->setToolTip(QStringLiteral("Frequency marker size in pixels"));
+    preview_ = new QLabel(right);
+    preview_->setObjectName(QStringLiteral("markerStylePreview"));
+    preview_->setFixedSize(96, 72);
+    preview_->setToolTip(QStringLiteral("Live preview of the selected marker"));
+    form->addRow(QStringLiteral("Color"), color_);
+    form->addRow(QStringLiteral("Shape"), shape_);
+    form->addRow(QStringLiteral("Size"), size_);
+    form->addRow(QStringLiteral("Preview"), preview_);
+
+    splitter->addWidget(left);
+    splitter->addWidget(right);
+    splitter->setStretchFactor(1, 1);
+    root->addWidget(splitter);
+
+    auto *buttons = new QDialogButtonBox(this);
+    QPushButton *reset = buttons->addButton(QStringLiteral("Reset to Defaults"), QDialogButtonBox::ResetRole);
+    QPushButton *apply = buttons->addButton(QStringLiteral("Apply"), QDialogButtonBox::ApplyRole);
+    QPushButton *ok = buttons->addButton(QDialogButtonBox::Ok);
+    QPushButton *cancel = buttons->addButton(QDialogButtonBox::Cancel);
+    apply->setObjectName(QStringLiteral("markerStyleApply"));
+    ok->setObjectName(QStringLiteral("markerStyleOk"));
+    cancel->setObjectName(QStringLiteral("markerStyleCancel"));
+    reset->setObjectName(QStringLiteral("markerStyleReset"));
+    apply->setToolTip(QStringLiteral("Apply the current marker styles without closing"));
+    ok->setToolTip(QStringLiteral("Apply the current marker styles and close"));
+    cancel->setToolTip(QStringLiteral("Revert marker styles and close"));
+    reset->setToolTip(QStringLiteral("Restore the default marker colors, shapes, and sizes"));
+    root->addWidget(buttons);
+
+    connect(marker_list_, &QListWidget::currentRowChanged, this, [this](int) { onMarkerSelectionChanged(); });
+    connectLiveApply();
+    connect(apply, &QPushButton::clicked, this, [this]() {
+        applyStyles();
+        original_ = current_;
+        emit stylesCommitted(current_);
+    });
+    connect(ok, &QPushButton::clicked, this, [this]() {
+        applyStyles();
+        original_ = current_;
+        emit stylesCommitted(current_);
+        accept();
+    });
+    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    connect(reset, &QPushButton::clicked, this, &MarkerStyleDialog::resetToDefaults);
+}
+
+void MarkerStyleDialog::connectLiveApply()
+{
+    connect(color_, &ColorSwatchButton::colorChanged, this, [this](const QColor &) { applyStyles(); });
+    connect(shape_, &QComboBox::currentIndexChanged, this, [this](int) { applyStyles(); });
+    connect(size_, &QDoubleSpinBox::valueChanged, this, [this](double) { applyStyles(); });
+}
+
+int MarkerStyleDialog::selectedIndex() const
+{
+    for (std::size_t i = 0; i < current_.size(); ++i) {
+        if (current_[i].id == selected_id_) {
+            return static_cast<int>(i);
+        }
+    }
+    return current_.empty() ? -1 : 0;
+}
+
+void MarkerStyleDialog::refreshMarkerList()
+{
+    applying_ = true;
+    marker_list_->clear();
+    int selected_row = 0;
+    for (std::size_t i = 0; i < current_.size(); ++i) {
+        auto *item = new QListWidgetItem(colorSwatchIcon(current_[i].color), current_[i].name, marker_list_);
+        item->setData(Qt::UserRole, current_[i].id);
+        if (current_[i].id == selected_id_) {
+            selected_row = static_cast<int>(i);
+        }
+    }
+    if (!current_.empty()) {
+        marker_list_->setCurrentRow(selected_row);
+        selected_id_ = current_[static_cast<std::size_t>(selected_row)].id;
+    }
+    applying_ = false;
+}
+
+void MarkerStyleDialog::onMarkerSelectionChanged()
+{
+    if (applying_ || marker_list_ == nullptr) {
+        return;
+    }
+    commitEditorsToCurrent();
+    const QListWidgetItem *item = marker_list_->currentItem();
+    if (item == nullptr) {
+        return;
+    }
+    selected_id_ = item->data(Qt::UserRole).toInt();
+    const int index = selectedIndex();
+    if (index >= 0) {
+        loadEditors(current_[static_cast<std::size_t>(index)]);
+        refreshPreview();
+    }
+}
+
+void MarkerStyleDialog::loadEditors(const ChartMarker &marker)
+{
+    applying_ = true;
+    color_->setColor(marker.color);
+    shape_->setCurrentIndex(comboIndexForData(shape_, static_cast<int>(marker.shape)));
+    size_->setValue(marker.size);
+    applying_ = false;
+}
+
+void MarkerStyleDialog::commitEditorsToCurrent()
+{
+    const int index = selectedIndex();
+    if (index < 0) {
+        return;
+    }
+    ChartMarker &marker = current_[static_cast<std::size_t>(index)];
+    MarkerVisualStyle style = marker.visualStyle();
+    style.color = color_->color();
+    style.shape = static_cast<MarkerShape>(shape_->currentData().toInt());
+    style.size = size_->value();
+    style.colorCustomized = style.color.rgb()
+        != defaultFrequencyMarkerColor(theme_, index).rgb();
+    marker.applyVisualStyle(style);
+}
+
+void MarkerStyleDialog::refreshPreview()
+{
+    const int index = selectedIndex();
+    if (preview_ == nullptr || index < 0) {
+        return;
+    }
+    preview_->setPixmap(previewPixmap(current_[static_cast<std::size_t>(index)]));
+}
+
+void MarkerStyleDialog::setMarkers(const std::vector<ChartMarker> &markers)
+{
+    current_ = markers;
+    if (selected_id_ <= 0 && !current_.empty()) {
+        selected_id_ = current_.front().id;
+    }
+    refreshMarkerList();
+    const int index = selectedIndex();
+    if (index >= 0) {
+        loadEditors(current_[static_cast<std::size_t>(index)]);
+        refreshPreview();
+    }
+}
+
+void MarkerStyleDialog::setThemeMode(ChartThemeMode theme)
+{
+    theme_ = theme;
+}
+
+void MarkerStyleDialog::applyThemeChange(ChartThemeMode theme)
+{
+    for (std::size_t i = 0; i < original_.size(); ++i) {
+        MarkerVisualStyle style = original_[i].visualStyle();
+        retargetMarkerVisualStyleColors(style, static_cast<int>(i), theme_, theme);
+        original_[i].applyVisualStyle(style);
+    }
+    for (std::size_t i = 0; i < current_.size(); ++i) {
+        MarkerVisualStyle style = current_[i].visualStyle();
+        retargetMarkerVisualStyleColors(style, static_cast<int>(i), theme_, theme);
+        current_[i].applyVisualStyle(style);
+    }
+    theme_ = theme;
+    setMarkers(current_);
+}
+
+std::vector<ChartMarker> MarkerStyleDialog::markers() const
+{
+    return current_;
+}
+
+void MarkerStyleDialog::beginEdit()
+{
+    original_ = current_;
+}
+
+void MarkerStyleDialog::applyStyles()
+{
+    if (applying_) {
+        return;
+    }
+    commitEditorsToCurrent();
+    refreshMarkerList();
+    refreshPreview();
+    emit stylesApplied(current_);
+}
+
+void MarkerStyleDialog::resetToDefaults()
+{
+    for (std::size_t i = 0; i < current_.size(); ++i) {
+        current_[i].applyVisualStyle(defaultMarkerVisualStyle(theme_, static_cast<int>(i)));
+    }
+    setMarkers(current_);
+    applyStyles();
+}
+
+void MarkerStyleDialog::revertAndReject()
+{
+    current_ = original_;
+    setMarkers(current_);
+    emit stylesApplied(original_);
+}
+
+void MarkerStyleDialog::reject()
+{
+    revertAndReject();
+    QDialog::reject();
+}
+
+}  // namespace nanovna

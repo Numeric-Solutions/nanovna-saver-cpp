@@ -23,6 +23,7 @@
 #include "hardware/VnaFactory.h"
 #include "ui/charts/AxisStyle.hpp"
 #include "ui/charts/ChartTheme.hpp"
+#include "ui/charts/MarkerModel.hpp"
 #include "ui/charts/OverlaySignal.hpp"
 #include "ui/charts/TraceStyle.hpp"
 
@@ -30,6 +31,7 @@
 #include <QStringList>
 #include <array>
 #include <cstdint>
+#include <vector>
 
 class QSettings;
 
@@ -71,6 +73,10 @@ void savePaneOverlaySettings(QSettings &settings, const std::array<PaneOverlaySe
 void saveAxisStyleSettings(QSettings &settings, const AxisStyleSettings &style);
 [[nodiscard]] AxisStyleSettings loadAxisStyleSettings(const QSettings &settings);
 void resetAxisStyleSettings(QSettings &settings);
+
+void saveMarkerStyles(QSettings &settings, const std::vector<ChartMarker> &markers);
+void loadMarkerStyles(const QSettings &settings, MarkerModel &markers, ChartThemeMode mode);
+void resetMarkerStyles(QSettings &settings);
 
 void rememberRecentFile(QSettings &settings, const QString &path);
 void forgetRecentFile(QSettings &settings, const QString &path);

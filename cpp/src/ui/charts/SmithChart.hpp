@@ -41,6 +41,11 @@ public:
     void resetZoom() override;
     [[nodiscard]] QString chartTitle() const override;
     [[nodiscard]] std::vector<TraceStyleListEntry> traceStyleEntries() const override;
+    [[nodiscard]] PixelPoint markerAnchorPixel(const ChartMarker &marker) const override;
+    [[nodiscard]] bool markerSlotVisible(MarkerTraceSlot slot) const override;
+    [[nodiscard]] std::int64_t frequencyAtPixel(double pixel_x, double pixel_y) const override;
+    [[nodiscard]] MarkerTraceSlot nearestMarkerTraceSlot(std::int64_t freq_hz, double pixel_x, double pixel_y,
+                                                         MarkerTraceSlot current) const override;
 
 protected:
     void updateLayout() override;
@@ -55,7 +60,6 @@ private:
     void drawGrid(QCanvasPainter *painter) const;
     void drawGammaTrace(QCanvasPainter *painter, const std::vector<Datapoint> &sweep,
                         const TraceStyle &style) const;
-    void drawSmithMarkers(QCanvasPainter *painter) const;
     void strokeGammaArc(QCanvasPainter *painter, const SmithArc &arc) const;
     void strokeGammaCircle(QCanvasPainter *painter, const SmithCircle &circle) const;
 

@@ -49,6 +49,7 @@ public:
 
 signals:
     void activeMarkerChanged(int id);
+    void markerStyleRequested();
 
 private:
     struct MarkerRow {

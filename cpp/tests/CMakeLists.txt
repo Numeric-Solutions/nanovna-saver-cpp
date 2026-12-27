@@ -122,6 +122,7 @@ endfunction()
 
 nanovna_add_session_test(test_vna_controller test_vna_controller.cpp)
 nanovna_add_session_test(test_ui_models test_ui_models.cpp)
+nanovna_add_session_test(test_marker_style test_marker_style.cpp)
 
 qt_add_executable(test_marker_panel test_marker_panel.cpp)
 target_link_libraries(test_marker_panel
@@ -252,6 +253,25 @@ target_include_directories(test_serial_model
 nanovna_set_warnings(test_serial_model)
 add_test(NAME test_serial_model COMMAND test_serial_model)
 set_tests_properties(test_serial_model PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 60
+)
+
+qt_add_executable(test_marker_drag test_marker_drag.cpp)
+target_link_libraries(test_marker_drag
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_marker_drag
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_marker_drag)
+add_test(NAME test_marker_drag COMMAND test_marker_drag)
+set_tests_properties(test_marker_drag PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 60
 )
