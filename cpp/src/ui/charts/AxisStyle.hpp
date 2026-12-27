@@ -46,6 +46,10 @@ struct ChartAxisRange {
     bool autoRangeY = true;
     double yMin = 0.0;
     double yMax = 1.0;
+    bool autoRangeRightY = true;
+    double rightYMin = 0.0;
+    double rightYMax = 1.0;
+    bool hasRightY = false;
 
     bool operator==(const ChartAxisRange &) const = default;
 };

@@ -31,6 +31,9 @@ enum class AxisRegion {
     YAxisLower,
     YAxisMiddle,
     YAxisUpper,
+    YRightAxisLower,
+    YRightAxisMiddle,
+    YRightAxisUpper,
 };
 
 enum class AxisDragZone {
@@ -46,16 +49,19 @@ struct AxisLimits {
 
 [[nodiscard]] bool axisRegionIsX(AxisRegion region) noexcept;
 [[nodiscard]] bool axisRegionIsY(AxisRegion region) noexcept;
+[[nodiscard]] bool axisRegionIsYLeft(AxisRegion region) noexcept;
+[[nodiscard]] bool axisRegionIsYRight(AxisRegion region) noexcept;
 [[nodiscard]] AxisDragZone axisRegionZone(AxisRegion region) noexcept;
 
 // Hit-test the JMP 3-zone axes around a Cartesian plot rectangle.
 // X-axis: y >= plotBottom and plotLeft <= x <= plotRight, split into equal thirds.
-// Y-axis: x <= plotLeft and plotTop <= y <= plotBottom, split into equal thirds
+// Left Y-axis: x <= plotLeft and plotTop <= y <= plotBottom, split into equal thirds
 //         (Lower = bottom third, Upper = top third).
+// Right Y-axis (when right_y_active): x >= plotRight and plotTop <= y <= plotBottom.
 // Points inside the plot or outside the widget return None.
 [[nodiscard]] AxisRegion hitTestAxisRegion(double x, double y, double plot_left, double plot_top,
                                            double plot_width, double plot_height, double widget_width,
-                                           double widget_height);
+                                           double widget_height, bool right_y_active = false);
 
 // pixel_delta is movement toward increasing data (X: +dx, Y: -dy).
 // Middle pans while preserving span. Lower keeps max anchored. Upper keeps min anchored.

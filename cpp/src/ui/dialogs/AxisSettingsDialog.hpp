@@ -32,6 +32,7 @@ class QDoubleSpinBox;
 class QLineEdit;
 class QSpinBox;
 class QTabWidget;
+class QWidget;
 
 namespace nanovna {
 
@@ -56,7 +57,7 @@ public:
     void clearRangeEdited(int pane_index);
     void retakePaneSnapshot(int pane_index, const ChartAxisRange &range);
     void noteExternalRangeChange(int pane_index, const ChartAxisRange &range, bool *x_external = nullptr,
-                                 bool *y_external = nullptr);
+                                 bool *y_external = nullptr, bool *right_y_external = nullptr);
     void setApplyingPreview(bool applying) noexcept { preview_applying_ = applying; }
 
     [[nodiscard]] AxisStyleSettings style() const;
@@ -66,6 +67,7 @@ public:
     [[nodiscard]] int currentTab() const;
     [[nodiscard]] bool rangeEdited(int pane_index) const;
     [[nodiscard]] bool axisEdited(int pane_index, bool x_axis) const;
+    [[nodiscard]] bool rightYEdited(int pane_index) const;
     [[nodiscard]] static bool parseAxisNumber(const QString &text, double *value);
 
 signals:
@@ -84,7 +86,9 @@ protected:
 private:
     void loadStyleEditors(const AxisStyleSettings &style);
     void loadRangeEditors(const ChartAxisRange &range, bool force_text);
-    void loadRangeEditorsForExternalAxes(const ChartAxisRange &range, bool force_x, bool force_y);
+    void loadRangeEditorsForExternalAxes(const ChartAxisRange &range, bool force_x, bool force_y,
+                                         bool force_right_y);
+    void syncRightYTab();
     [[nodiscard]] static bool axisExternalUserChange(bool stored_auto, double stored_min, double stored_max,
                                                      bool incoming_auto, double incoming_min,
                                                      double incoming_max);
@@ -93,12 +97,13 @@ private:
     void onChartChanged(int index);
     void onAutoXToggled(bool checked);
     void onAutoYToggled(bool checked);
+    void onAutoRightYToggled(bool checked);
     void onRangeTextEdited();
     void onStyleEdited();
     [[nodiscard]] bool parseRangeEditors(ChartAxisRange *range, bool require_complete) const;
     [[nodiscard]] static QString formatAxisNumber(double value);
     [[nodiscard]] static bool isIncompleteNumber(const QString &text);
-    void markRangeEdited(bool x_axis, bool y_axis);
+    void markRangeEdited(bool x_axis, bool y_axis, bool right_y_axis = false);
     void clearEditedFlags();
 
     AxisStyleSettings original_style_{};
@@ -107,6 +112,7 @@ private:
     QVector<ChartAxisRange> original_ranges_;
     QHash<int, bool> x_edited_;
     QHash<int, bool> y_edited_;
+    QHash<int, bool> right_y_edited_;
     QHash<int, ChartAxisRange> last_live_ranges_;
     ChartAxisRange current_range_{};
     int current_pane_ = -1;
@@ -114,6 +120,7 @@ private:
     bool preview_applying_ = false;
     bool current_x_external_ = false;
     bool current_y_external_ = false;
+    bool current_right_y_external_ = false;
 
     QComboBox *chart_combo_ = nullptr;
     QTabWidget *tabs_ = nullptr;
@@ -127,6 +134,10 @@ private:
     QLineEdit *y_max_ = nullptr;
     QCheckBox *show_horizontal_grid_ = nullptr;
     QCheckBox *show_minor_y_ = nullptr;
+    QCheckBox *auto_right_y_ = nullptr;
+    QLineEdit *right_y_min_ = nullptr;
+    QLineEdit *right_y_max_ = nullptr;
+    QWidget *right_y_page_ = nullptr;
     QSpinBox *minor_ticks_ = nullptr;
     QDoubleSpinBox *font_size_ = nullptr;
 };

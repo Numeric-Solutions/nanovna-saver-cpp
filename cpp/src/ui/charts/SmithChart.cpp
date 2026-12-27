@@ -20,12 +20,16 @@
 #include "ui/charts/SmithChart.hpp"
 
 #include "ui/charts/MarkerModel.hpp"
+#include "ui/charts/OverlaySignal.hpp"
+
+#include "core/Formatting.hpp"
 
 #include <QAction>
 #include <QActionGroup>
 #include <QCanvasPainter>
 #include <QFont>
 #include <QMenu>
+#include <QRectF>
 
 #include <algorithm>
 #include <cmath>
@@ -46,6 +50,29 @@ void SmithChart::setGridMode(SmithGridMode mode)
 {
     grid_mode_ = mode;
     requestRepaint();
+}
+
+void SmithChart::setOverlayS21(bool enabled)
+{
+    overlay_s21_ = enabled;
+    refreshHover();
+    requestRepaint();
+    emit overlaySettingsChanged();
+}
+
+PaneOverlaySettings SmithChart::overlaySettings() const
+{
+    PaneOverlaySettings settings;
+    settings.smith_overlay_s21 = overlay_s21_;
+    return settings;
+}
+
+void SmithChart::setOverlaySettings(const PaneOverlaySettings &settings)
+{
+    overlay_s21_ = settings.smith_overlay_s21;
+    refreshHover();
+    requestRepaint();
+    emit overlaySettingsChanged();
 }
 
 void SmithChart::toggleUnits()
@@ -91,6 +118,7 @@ void SmithChart::paintChart(QCanvasPainter *painter)
     painter->setTextAlign(QCanvasPainter::TextAlign::Left);
     painter->setTextBaseline(QCanvasPainter::TextBaseline::Top);
     painter->fillText(chartTitle(), 8.0, 6.0);
+    drawLegend(painter);
 
     const PlotRect plot = viewport_.plotRect();
     painter->save();
@@ -98,6 +126,10 @@ void SmithChart::paintChart(QCanvasPainter *painter)
     drawGrid(painter);
     drawGammaTrace(painter, reference_, trace_styles_.reference);
     drawGammaTrace(painter, live_, trace_styles_.primary);
+    if (overlay_s21_ && !live_s21_.empty()) {
+        drawGammaTrace(painter, reference_s21_, trace_styles_.reference);
+        drawGammaTrace(painter, live_s21_, trace_styles_.overlay);
+    }
     painter->restore();
     painter->resetClipping();
     drawSmithMarkers(painter);
@@ -118,7 +150,26 @@ HoverHit SmithChart::hitTest(double pixel_x, double pixel_y) const
 {
     HoverHit hit = snapSmithTrace(live_, view_, pixel_x, pixel_y);
     if (hit.valid && !viewport_.containsPixel(hit.pixel_x, hit.pixel_y)) {
-        return {};
+        hit = {};
+    }
+    if (!hit.valid && overlay_s21_ && !live_s21_.empty()) {
+        hit = snapSmithTrace(live_s21_, view_, pixel_x, pixel_y);
+        if (hit.valid && !viewport_.containsPixel(hit.pixel_x, hit.pixel_y)) {
+            return {};
+        }
+    }
+    if (hit.valid && overlay_s21_ && !live_s21_.empty()) {
+        const int index = MarkerModel::nearestIndex(live_s21_, hit.freq_hz);
+        if (index >= 0 && static_cast<std::size_t>(index) < live_s21_.size()) {
+            const Datapoint &s21 = live_s21_[static_cast<std::size_t>(index)];
+            hit.text += QStringLiteral("  S21 Γ ");
+            hit.text += formatMagnitude(std::abs(s21.z()));
+            hit.text += QStringLiteral(" ∠ ");
+            hit.text += formatPhase(std::arg(s21.z()));
+        }
+        if (!hit.text.contains(QStringLiteral("S11"))) {
+            hit.text.replace(QStringLiteral("  Γ "), QStringLiteral("  S11 Γ "));
+        }
     }
     return hit;
 }
@@ -142,6 +193,35 @@ void SmithChart::populateContextMenu(QMenu *menu)
         const SmithGridMode mode = entry.first;
         connect(action, &QAction::triggered, this, [this, mode]() { setGridMode(mode); });
     }
+    QAction *overlay = menu->addAction(QStringLiteral("Overlay S21"));
+    overlay->setCheckable(true);
+    overlay->setChecked(overlay_s21_);
+    overlay->setToolTip(QStringLiteral("Draw S21 on the same Smith chart as S11"));
+    connect(overlay, &QAction::toggled, this, [this](bool enabled) { setOverlayS21(enabled); });
+}
+
+void SmithChart::drawLegend(QCanvasPainter *painter) const
+{
+    if (!overlay_s21_ || live_s21_.empty()) {
+        return;
+    }
+    const PlotRect plot = viewport_.plotRect();
+    painter->setFont(QFont(QStringLiteral("Sans Serif"), 9));
+    painter->setTextAlign(QCanvasPainter::TextAlign::Left);
+    painter->setTextBaseline(QCanvasPainter::TextBaseline::Middle);
+    double x = plot.x + plot.width - 8.0;
+    const auto draw_chip = [&](const QString &label, const QColor &color) {
+        const QRectF box = painter->textBoundingBox(label, 0.0, 0.0);
+        const double w = std::max(36.0, box.width() + 18.0);
+        x -= w;
+        painter->setFillStyle(color);
+        painter->fillRect(x, 22.0, 10.0, 4.0);
+        painter->setFillStyle(theme_.text);
+        painter->fillText(label, x + 14.0, 26.0);
+        x -= 10.0;
+    };
+    draw_chip(QStringLiteral("S21"), trace_styles_.overlay.lineColor);
+    draw_chip(QStringLiteral("S11"), trace_styles_.primary.lineColor);
 }
 
 void SmithChart::applyZoomAround(double pixel_x, double pixel_y, double factor)

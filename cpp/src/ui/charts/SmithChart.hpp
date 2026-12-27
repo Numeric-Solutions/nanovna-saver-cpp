@@ -33,6 +33,10 @@ public:
 
     void setGridMode(SmithGridMode mode);
     [[nodiscard]] SmithGridMode gridMode() const noexcept { return grid_mode_; }
+    void setOverlayS21(bool enabled);
+    [[nodiscard]] bool overlayS21() const noexcept { return overlay_s21_; }
+    [[nodiscard]] PaneOverlaySettings overlaySettings() const override;
+    void setOverlaySettings(const PaneOverlaySettings &settings) override;
     void toggleUnits() override;
     void resetZoom() override;
     [[nodiscard]] QString chartTitle() const override;
@@ -54,8 +58,11 @@ private:
     void strokeGammaArc(QCanvasPainter *painter, const SmithArc &arc) const;
     void strokeGammaCircle(QCanvasPainter *painter, const SmithCircle &circle) const;
 
+    void drawLegend(QCanvasPainter *painter) const;
+
     SmithView view_{};
     SmithGridMode grid_mode_ = SmithGridMode::Impedance;
+    bool overlay_s21_ = false;
 };
 
 }  // namespace nanovna

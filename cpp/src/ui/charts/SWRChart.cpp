@@ -66,7 +66,13 @@ void SWRChart::rebuildSeries()
         bounds.y_max = clamp_max_;
     }
     viewport_.setHomeBounds(bounds);
+    finalizeFrequencySeries();
     emit viewportChanged();
+}
+
+SignalUnit SWRChart::primarySignalUnit() const
+{
+    return SignalUnit::Swr;
 }
 
 void SWRChart::populateContextMenu(QMenu *menu)

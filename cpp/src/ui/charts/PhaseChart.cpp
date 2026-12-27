@@ -80,7 +80,21 @@ void PhaseChart::rebuildSeries()
         }
         viewport_.setHomeBounds(bounds);
     }
+    finalizeFrequencySeries();
     emit viewportChanged();
+}
+
+SignalUnit PhaseChart::primarySignalUnit() const
+{
+    return unit_ == PhaseUnit::Radians ? SignalUnit::Radians : SignalUnit::Degrees;
+}
+
+OverlayUnitContext PhaseChart::overlayUnitContext() const
+{
+    OverlayUnitContext context;
+    context.phase = unit_;
+    context.unwrap_phase = unwrap_;
+    return context;
 }
 
 void PhaseChart::populateContextMenu(QMenu *menu)

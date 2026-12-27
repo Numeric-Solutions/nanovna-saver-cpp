@@ -160,6 +160,8 @@ add_library(nanovna_chart_math STATIC
     src/ui/charts/SmithGridMath.hpp
     src/ui/charts/ChartData.cpp
     src/ui/charts/ChartData.hpp
+    src/ui/charts/OverlaySignal.cpp
+    src/ui/charts/OverlaySignal.hpp
 )
 add_library(nanovna::chart_math ALIAS nanovna_chart_math)
 target_include_directories(nanovna_chart_math
@@ -249,6 +251,8 @@ add_library(nanovna_ui STATIC
     src/ui/charts/TDRChart.hpp
     src/ui/charts/SmithChart.cpp
     src/ui/charts/SmithChart.hpp
+    src/ui/charts/RealImagChart.cpp
+    src/ui/charts/RealImagChart.hpp
 )
 add_library(nanovna::ui ALIAS nanovna_ui)
 target_include_directories(nanovna_ui

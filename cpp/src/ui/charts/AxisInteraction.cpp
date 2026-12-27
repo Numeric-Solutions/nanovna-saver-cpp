@@ -86,10 +86,21 @@ bool axisRegionIsX(AxisRegion region) noexcept
         || region == AxisRegion::XAxisUpper;
 }
 
-bool axisRegionIsY(AxisRegion region) noexcept
+bool axisRegionIsYLeft(AxisRegion region) noexcept
 {
     return region == AxisRegion::YAxisLower || region == AxisRegion::YAxisMiddle
         || region == AxisRegion::YAxisUpper;
+}
+
+bool axisRegionIsYRight(AxisRegion region) noexcept
+{
+    return region == AxisRegion::YRightAxisLower || region == AxisRegion::YRightAxisMiddle
+        || region == AxisRegion::YRightAxisUpper;
+}
+
+bool axisRegionIsY(AxisRegion region) noexcept
+{
+    return axisRegionIsYLeft(region) || axisRegionIsYRight(region);
 }
 
 AxisDragZone axisRegionZone(AxisRegion region) noexcept
@@ -97,12 +108,15 @@ AxisDragZone axisRegionZone(AxisRegion region) noexcept
     switch (region) {
     case AxisRegion::XAxisLower:
     case AxisRegion::YAxisLower:
+    case AxisRegion::YRightAxisLower:
         return AxisDragZone::Lower;
     case AxisRegion::XAxisMiddle:
     case AxisRegion::YAxisMiddle:
+    case AxisRegion::YRightAxisMiddle:
         return AxisDragZone::Middle;
     case AxisRegion::XAxisUpper:
     case AxisRegion::YAxisUpper:
+    case AxisRegion::YRightAxisUpper:
         return AxisDragZone::Upper;
     case AxisRegion::None:
         break;
@@ -111,7 +125,8 @@ AxisDragZone axisRegionZone(AxisRegion region) noexcept
 }
 
 AxisRegion hitTestAxisRegion(double x, double y, double plot_left, double plot_top, double plot_width,
-                             double plot_height, double widget_width, double widget_height)
+                             double plot_height, double widget_width, double widget_height,
+                             bool right_y_active)
 {
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(plot_left) || !std::isfinite(plot_top)
         || !std::isfinite(plot_width) || !std::isfinite(plot_height) || !std::isfinite(widget_width)
@@ -141,6 +156,16 @@ AxisRegion hitTestAxisRegion(double x, double y, double plot_left, double plot_t
             return AxisRegion::YAxisMiddle;
         }
         return AxisRegion::YAxisLower;
+    }
+    if (right_y_active && x >= plot_right && y >= plot_top && y <= plot_bottom) {
+        const double from_top = (y - plot_top) / plot_height;
+        if (from_top < 1.0 / 3.0) {
+            return AxisRegion::YRightAxisUpper;
+        }
+        if (from_top < 2.0 / 3.0) {
+            return AxisRegion::YRightAxisMiddle;
+        }
+        return AxisRegion::YRightAxisLower;
     }
     return AxisRegion::None;
 }

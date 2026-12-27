@@ -46,6 +46,8 @@ TraceStyleDialog::TraceStyleDialog(TraceStyleSet styles, ChartThemeMode theme, Q
     tabs_->addTab(buildTracePage(&primary_, QStringLiteral("primary")), QStringLiteral("Primary Trace"));
     tabs_->addTab(buildTracePage(&reference_, QStringLiteral("reference")),
                   QStringLiteral("Reference Trace"));
+    tabs_->addTab(buildTracePage(&overlay_, QStringLiteral("overlay")),
+                  QStringLiteral("Overlay / Secondary Trace"));
     root->addWidget(tabs_);
 
     auto *buttons = new QDialogButtonBox(this);
@@ -206,6 +208,7 @@ void TraceStyleDialog::setStyles(const TraceStyleSet &styles)
     current_ = styles;
     loadEditors(primary_, styles.primary);
     loadEditors(reference_, styles.reference);
+    loadEditors(overlay_, styles.overlay);
     applying_ = false;
 }
 
@@ -227,6 +230,7 @@ TraceStyleSet TraceStyleDialog::styles() const
     TraceStyleSet styles;
     styles.primary = readEditors(primary_, current_.primary);
     styles.reference = readEditors(reference_, current_.reference);
+    styles.overlay = readEditors(overlay_, current_.overlay);
     return styles;
 }
 

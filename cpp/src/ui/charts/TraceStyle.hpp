@@ -74,6 +74,7 @@ struct TraceStyle {
 struct TraceStyleSet {
     TraceStyle primary;
     TraceStyle reference;
+    TraceStyle overlay;
 
     [[nodiscard]] bool operator==(const TraceStyleSet &other) const;
     [[nodiscard]] bool operator!=(const TraceStyleSet &other) const { return !(*this == other); }
@@ -98,6 +99,7 @@ struct TraceStyleSet {
 
 [[nodiscard]] TraceStyle defaultPrimaryTraceStyle(ChartThemeMode mode);
 [[nodiscard]] TraceStyle defaultReferenceTraceStyle(ChartThemeMode mode);
+[[nodiscard]] TraceStyle defaultOverlayTraceStyle(ChartThemeMode mode);
 [[nodiscard]] TraceStyleSet defaultTraceStyles(ChartThemeMode mode);
 
 [[nodiscard]] QString colorToHex(const QColor &color);

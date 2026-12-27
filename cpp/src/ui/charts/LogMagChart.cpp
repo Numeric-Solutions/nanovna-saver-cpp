@@ -20,6 +20,7 @@
 #include "ui/charts/LogMagChart.hpp"
 
 #include "ui/charts/ChartData.hpp"
+#include "ui/charts/OverlaySignal.hpp"
 
 #include <QAction>
 #include <QMenu>
@@ -68,11 +69,24 @@ double LogMagChart::minimumYSpan() const
     return unit_ == LogMagUnit::Decibel ? 1.0 : 0.05;
 }
 
+SignalUnit LogMagChart::primarySignalUnit() const
+{
+    return unit_ == LogMagUnit::Linear ? SignalUnit::LinearMagnitude : SignalUnit::Decibel;
+}
+
+OverlayUnitContext LogMagChart::overlayUnitContext() const
+{
+    OverlayUnitContext context;
+    context.logmag = unit_;
+    return context;
+}
+
 void LogMagChart::rebuildSeries()
 {
     live_series_ = logMagSeries(live_, unit_, inverted_);
     reference_series_ = logMagSeries(reference_, unit_, inverted_);
     autoRangeFromSeries();
+    finalizeFrequencySeries();
 }
 
 void LogMagChart::populateContextMenu(QMenu *menu)

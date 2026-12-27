@@ -105,6 +105,8 @@ enum class ChartKind {
     GroupDelayS11,
     GroupDelayS21,
     Tdr,
+    RealImagS11,
+    RealImagS21,
 };
 
 [[nodiscard]] QString chartKindName(ChartKind kind);

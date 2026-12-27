@@ -23,6 +23,7 @@
 #include "ui/charts/AxisStyle.hpp"
 #include "ui/charts/ChartTypes.hpp"
 #include "ui/charts/HoverMode.hpp"
+#include "ui/charts/OverlaySignal.hpp"
 #include "ui/charts/TraceDash.hpp"
 #include "ui/charts/TraceStyle.hpp"
 
@@ -149,6 +150,8 @@ private:
     void teardownUiConnections();
     void applyTraceStylesToCharts(bool sync_dialog);
     void persistTraceStyles();
+    void persistPaneOverlays();
+    void applyPaneOverlay(int pane_index);
     void previewTraceStyles(const TraceStyleSet &styles);
     void commitTraceStyles(const TraceStyleSet &styles);
     void revertUnconfirmedTracePreview();
@@ -190,6 +193,7 @@ private:
     TraceStyleSet committed_trace_styles_{};
     AxisStyleSettings axis_style_{};
     AxisStyleSettings committed_axis_style_{};
+    std::array<PaneOverlaySettings, 4> pane_overlays_{};
     std::array<ChartAxisRange, 4> axis_range_snapshot_{};
     bool axis_edit_open_ = false;
     ChartThemeMode applied_theme_mode_ = ChartThemeMode::Dark;

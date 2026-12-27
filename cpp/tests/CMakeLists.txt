@@ -93,6 +93,7 @@ endfunction()
 nanovna_add_chart_test(test_chart_math test_chart_math.cpp)
 nanovna_add_chart_test(test_smith_geometry test_smith_geometry.cpp)
 nanovna_add_chart_test(test_trace_style test_trace_style.cpp)
+nanovna_add_chart_test(test_overlay_math test_overlay_math.cpp)
 nanovna_add_chart_test(test_axis_settings test_axis_settings.cpp)
 
 function(nanovna_add_session_test target)
@@ -213,6 +214,25 @@ target_include_directories(test_axis_dialog
 nanovna_set_warnings(test_axis_dialog)
 add_test(NAME test_axis_dialog COMMAND test_axis_dialog)
 set_tests_properties(test_axis_dialog PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 60
+)
+
+qt_add_executable(test_overlay_ui test_overlay_ui.cpp)
+target_link_libraries(test_overlay_ui
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_overlay_ui
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_overlay_ui)
+add_test(NAME test_overlay_ui COMMAND test_overlay_ui)
+set_tests_properties(test_overlay_ui PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 60
 )

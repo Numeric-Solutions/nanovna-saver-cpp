@@ -86,6 +86,34 @@ std::vector<ChartPoint> phaseSeries(const std::vector<Datapoint> &data, bool unw
     return series;
 }
 
+std::vector<ChartPoint> realSeries(const std::vector<Datapoint> &data)
+{
+    std::vector<ChartPoint> series;
+    series.reserve(data.size());
+    for (const Datapoint &point : data) {
+        ChartPoint sample;
+        sample.x = static_cast<double>(point.freq_hz);
+        sample.freq_hz = point.freq_hz;
+        sample.y = std::isfinite(point.re) ? point.re : std::numeric_limits<double>::quiet_NaN();
+        series.push_back(sample);
+    }
+    return series;
+}
+
+std::vector<ChartPoint> imagSeries(const std::vector<Datapoint> &data)
+{
+    std::vector<ChartPoint> series;
+    series.reserve(data.size());
+    for (const Datapoint &point : data) {
+        ChartPoint sample;
+        sample.x = static_cast<double>(point.freq_hz);
+        sample.freq_hz = point.freq_hz;
+        sample.y = std::isfinite(point.im) ? point.im : std::numeric_limits<double>::quiet_NaN();
+        series.push_back(sample);
+    }
+    return series;
+}
+
 double groupDelayScale(GroupDelayUnit unit)
 {
     switch (unit) {

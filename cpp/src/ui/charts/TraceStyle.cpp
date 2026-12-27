@@ -136,7 +136,7 @@ bool TraceStyle::operator==(const TraceStyle &other) const
 
 bool TraceStyleSet::operator==(const TraceStyleSet &other) const
 {
-    return primary == other.primary && reference == other.reference;
+    return primary == other.primary && reference == other.reference && overlay == other.overlay;
 }
 
 QString lineStyleName(LineStyle style)
@@ -402,11 +402,27 @@ TraceStyle defaultReferenceTraceStyle(ChartThemeMode mode)
     return style;
 }
 
+TraceStyle defaultOverlayTraceStyle(ChartThemeMode mode)
+{
+    TraceStyle style;
+    // Darker DAQ_2.0 secondary muted palette, paired against the primary trace.
+    style.lineColor = daqSecondaryColor(mode, 0);
+    style.lineWidth = kTraceLineWidthDefault;
+    style.lineStyle = LineStyle::Solid;
+    style.connected = true;
+    style.markerShape = PointMarkerShape::None;
+    style.markerSize = kTraceMarkerSizeDefault;
+    style.markerColor = style.lineColor;
+    style.markerUsesLineColor = true;
+    return style;
+}
+
 TraceStyleSet defaultTraceStyles(ChartThemeMode mode)
 {
     TraceStyleSet styles;
     styles.primary = defaultPrimaryTraceStyle(mode);
     styles.reference = defaultReferenceTraceStyle(mode);
+    styles.overlay = defaultOverlayTraceStyle(mode);
     return styles;
 }
 

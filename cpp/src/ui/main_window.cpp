@@ -33,6 +33,7 @@
 #include "ui/charts/GroupDelayChart.hpp"
 #include "ui/charts/LogMagChart.hpp"
 #include "ui/charts/PhaseChart.hpp"
+#include "ui/charts/RealImagChart.hpp"
 #include "ui/charts/SWRChart.hpp"
 #include "ui/charts/SmithChart.hpp"
 #include "ui/charts/TDRChart.hpp"
@@ -641,6 +642,10 @@ ChartWidget *MainWindow::makeChart(ChartKind kind, QWidget *parent, int pane_ind
     case ChartKind::Tdr:
         chart = new TDRChart(parent);
         break;
+    case ChartKind::RealImagS11:
+    case ChartKind::RealImagS21:
+        chart = new RealImagChart(parent);
+        break;
     }
     if (chart != nullptr) {
         chart->setChartKind(kind);
@@ -650,6 +655,7 @@ ChartWidget *MainWindow::makeChart(ChartKind kind, QWidget *parent, int pane_ind
         chart->setHoverDisplay(hover_mode_.hoverEnabled(), hover_mode_.crosshairsEnabled());
         chart->setHoverMenuState(hover_mode_.persistentHoverEnabled(),
                                  hover_mode_.persistentCrosshairsEnabled());
+        chart->setOverlaySettings(pane_overlays_[static_cast<std::size_t>(pane_index)]);
         connectChartSignals(chart, pane_index);
     }
     return chart;
@@ -691,6 +697,16 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
     });
     connect(chart, &ChartWidget::axisContextChanged, this, [this, pane_index]() {
         retakeAxisPaneSnapshot(pane_index);
+        if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+            refreshAxisSettingsDialogCharts();
+        }
+    });
+    connect(chart, &ChartWidget::overlaySettingsChanged, this, [this, pane_index]() {
+        ChartWidget *pane_chart = panes_[static_cast<std::size_t>(pane_index)].chart;
+        if (pane_chart != nullptr) {
+            pane_overlays_[static_cast<std::size_t>(pane_index)] = pane_chart->overlaySettings();
+            persistPaneOverlays();
+        }
         if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
             refreshAxisSettingsDialogCharts();
         }
@@ -780,8 +796,9 @@ void MainWindow::feedChart(ChartWidget *chart, ChartKind kind)
     if (chart == nullptr) {
         return;
     }
-    const bool use_s21 = kind == ChartKind::LogMagS21 || kind == ChartKind::PhaseS21
-        || kind == ChartKind::GroupDelayS21;
+    const bool use_s21 = chartKindUsesS21(kind);
+    chart->setPortSweeps(controller_->liveS11(), controller_->liveS21(), controller_->referenceS11(),
+                         controller_->referenceS21());
     chart->setLiveData(use_s21 ? controller_->liveS21() : controller_->liveS11());
     chart->setReferenceData(use_s21 ? controller_->referenceS21() : controller_->referenceS11());
     chart->markers().setMarkers(controller_->markers().markers());
@@ -871,6 +888,7 @@ void MainWindow::persistSettings()
     saveDisplayLayout(settings, layout_);
     saveTraceStyles(settings, committed_trace_styles_);
     saveAxisStyleSettings(settings, committed_axis_style_);
+    savePaneOverlaySettings(settings, pane_overlays_);
     PersistedHoverSettings hover;
     hover.show_hover_readout = hover_mode_.persistentHoverEnabled();
     hover.show_crosshairs = hover_mode_.persistentCrosshairsEnabled();
@@ -893,6 +911,7 @@ void MainWindow::restoreSettings()
     committed_trace_styles_ = trace_styles_;
     axis_style_ = loadAxisStyleSettings(settings);
     committed_axis_style_ = axis_style_;
+    pane_overlays_ = loadPaneOverlaySettings(settings);
     applied_theme_mode_ = layout_.theme;
     const PersistedHoverSettings hover = loadHoverSettings(settings);
     hover_mode_.setPersistentMode(sanitizeHoverMode(hover.show_hover_readout, hover.show_crosshairs));
@@ -1295,11 +1314,29 @@ void MainWindow::persistTraceStyles()
     saveTraceStyles(settings, committed_trace_styles_);
 }
 
+void MainWindow::persistPaneOverlays()
+{
+    QSettings settings;
+    savePaneOverlaySettings(settings, pane_overlays_);
+}
+
+void MainWindow::applyPaneOverlay(int pane_index)
+{
+    if (pane_index < 0 || pane_index >= 4) {
+        return;
+    }
+    ChartWidget *chart = panes_[static_cast<std::size_t>(pane_index)].chart;
+    if (chart != nullptr) {
+        chart->setOverlaySettings(pane_overlays_[static_cast<std::size_t>(pane_index)]);
+    }
+}
+
 void MainWindow::previewTraceStyles(const TraceStyleSet &styles)
 {
     trace_styles_.primary = sanitizeTraceStyle(styles.primary, defaultPrimaryTraceStyle(layout_.theme));
     trace_styles_.reference =
         sanitizeTraceStyle(styles.reference, defaultReferenceTraceStyle(layout_.theme));
+    trace_styles_.overlay = sanitizeTraceStyle(styles.overlay, defaultOverlayTraceStyle(layout_.theme));
     applyTraceStylesToCharts(false);
 }
 
