@@ -42,6 +42,7 @@ private slots:
     void singlePointFallbackDot();
     void perColorThemeRetarget();
     void enumNameRoundTrip();
+    void pointShapeHiddenAndTertiaryDefaults();
 };
 
 void TestTraceStyle::defaultsMatchDaqPalette()
@@ -108,7 +109,9 @@ void TestTraceStyle::clampAndSanitize()
     QCOMPARE(nanovna::clampTraceLineWidth(9.0), nanovna::kTraceLineWidthMax);
     QCOMPARE(nanovna::clampTraceLineWidth(std::numeric_limits<double>::quiet_NaN()),
              nanovna::kTraceLineWidthDefault);
-    QCOMPARE(nanovna::clampTraceMarkerSize(1.0), nanovna::kTraceMarkerSizeMin);
+    QCOMPARE(nanovna::clampTraceMarkerSize(0.1), nanovna::kTraceMarkerSizeMin);
+    QCOMPARE(nanovna::clampTraceMarkerSize(0.5), 0.5);
+    QCOMPARE(nanovna::clampTraceMarkerSize(1.0), 1.0);
     QCOMPARE(nanovna::clampTraceMarkerSize(20.0), nanovna::kTraceMarkerSizeMax);
 
     const nanovna::TraceStyle fallback = nanovna::defaultPrimaryTraceStyle(nanovna::ChartThemeMode::Dark);
@@ -241,6 +244,7 @@ void TestTraceStyle::perColorThemeRetarget()
                                          nanovna::ChartThemeMode::Dark);
     QCOMPARE(styles.primary.lineColor, QColor(0xff, 0x78, 0x00));
     QCOMPARE(styles.reference.lineColor, QColor(0xf8, 0xe4, 0x5c));
+    QCOMPARE(styles.tertiary.lineColor, QColor(0x57, 0xe3, 0x89));
 }
 
 void TestTraceStyle::enumNameRoundTrip()
@@ -253,9 +257,47 @@ void TestTraceStyle::enumNameRoundTrip()
     QCOMPARE(nanovna::pointMarkerShapeFromName(QStringLiteral("Diamond"), &ok),
              nanovna::PointMarkerShape::Diamond);
     QVERIFY(ok);
+    QCOMPARE(nanovna::pointMarkerShapeFromName(QStringLiteral("Point"), &ok),
+             nanovna::PointMarkerShape::Point);
+    QVERIFY(ok);
+    QCOMPARE(nanovna::pointMarkerShapeName(nanovna::PointMarkerShape::Point), QStringLiteral("Point"));
     QCOMPARE(nanovna::colorFromHex(QStringLiteral("not-a-color"), QColor(0x11, 0x22, 0x33)),
              QColor(0x11, 0x22, 0x33));
     QCOMPARE(nanovna::colorToHex(QColor(0x99, 0xc1, 0xf1)), QStringLiteral("#99c1f1"));
+}
+
+void TestTraceStyle::pointShapeHiddenAndTertiaryDefaults()
+{
+    const nanovna::TraceStyle dark_tertiary =
+        nanovna::defaultTertiaryTraceStyle(nanovna::ChartThemeMode::Dark);
+    const nanovna::TraceStyle light_tertiary =
+        nanovna::defaultTertiaryTraceStyle(nanovna::ChartThemeMode::Light);
+    QCOMPARE(dark_tertiary.lineColor, QColor(0x57, 0xe3, 0x89));
+    QCOMPARE(light_tertiary.lineColor, QColor(0x26, 0xa2, 0x69));
+    QVERIFY(!dark_tertiary.hidden);
+
+    nanovna::TraceStyle dirty = nanovna::defaultPrimaryTraceStyle(nanovna::ChartThemeMode::Dark);
+    dirty.markerShape = nanovna::PointMarkerShape::Point;
+    dirty.markerSize = 0.5;
+    dirty.hidden = true;
+    const nanovna::TraceStyle clean =
+        nanovna::sanitizeTraceStyle(dirty, nanovna::defaultPrimaryTraceStyle(nanovna::ChartThemeMode::Dark));
+    QCOMPARE(clean.markerShape, nanovna::PointMarkerShape::Point);
+    QCOMPARE(clean.markerSize, 0.5);
+    QVERIFY(clean.hidden);
+
+    nanovna::TraceStyleSet styles = nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark);
+    styles.tertiary.lineWidth = 3.5;
+    styles.tertiary.markerShape = nanovna::PointMarkerShape::Point;
+    nanovna::retargetTraceStyleSetColors(styles, nanovna::ChartThemeMode::Dark,
+                                         nanovna::ChartThemeMode::Light);
+    QCOMPARE(styles.tertiary.lineColor, QColor(0x26, 0xa2, 0x69));
+    QCOMPARE(styles.tertiary.lineWidth, 3.5);
+    QCOMPARE(styles.tertiary.markerShape, nanovna::PointMarkerShape::Point);
+
+    const auto entries = nanovna::globalTraceStyleEntries();
+    QCOMPARE(static_cast<int>(entries.size()), 4);
+    QCOMPARE(entries[2].slot, nanovna::TraceStyleSlot::Tertiary);
 }
 
 QTEST_MAIN(TestTraceStyle)

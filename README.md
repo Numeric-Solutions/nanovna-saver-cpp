@@ -41,8 +41,9 @@ Plotting and UI upgrades in this fork:
 - Smith Chart 3-way grid (**Impedance**, **Admittance**, **Both**) and
   optional **Overlay S21**
 - Pop-out chart windows (**Pop Out Chart** / **Dock Back to Main Window**)
-- Igor-style **Trace Style…** dialog with an embedded 45-swatch GNOME HIG
-  9×5 color picker and the Numeric Solutions muted dark-theme palette
+- Igor-style two-pane **Trace Style…** dialog with an embedded 45-swatch
+  GNOME HIG 9×5 color picker, Point markers, Hide trace, and a dedicated
+  3rd-trace slot for Real / Imag overlays
 - Igor-style **Axis Settings…** dialog (horizontal/vertical gridlines, X/Y
   minor ticks, axis font size, per-chart Auto/Manual range). Double-click
   any Cartesian axis to configure it. SAS JMP-style 3-zone axis hover/drag:

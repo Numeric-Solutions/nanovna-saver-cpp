@@ -212,6 +212,7 @@ void saveOneTraceStyle(QSettings &settings, const QString &role, const TraceStyl
     settings.setValue(prefix + QStringLiteral("markerSize"), style.markerSize);
     settings.setValue(prefix + QStringLiteral("markerColor"), colorToHex(style.markerColor));
     settings.setValue(prefix + QStringLiteral("markerUsesLineColor"), style.markerUsesLineColor);
+    settings.setValue(prefix + QStringLiteral("hidden"), style.hidden);
 }
 
 QColor loadTraceColor(const QVariant &value, const QColor &fallback)
@@ -282,6 +283,9 @@ TraceStyle loadOneTraceStyle(const QSettings &settings, const QString &role, con
         style.markerUsesLineColor = loadStrictBool(
             settings.value(prefix + QStringLiteral("markerUsesLineColor")), fallback.markerUsesLineColor);
     }
+    if (settings.contains(prefix + QStringLiteral("hidden"))) {
+        style.hidden = loadStrictBool(settings.value(prefix + QStringLiteral("hidden")), fallback.hidden);
+    }
     return sanitizeTraceStyle(style, fallback);
 }
 
@@ -292,6 +296,7 @@ void saveTraceStyles(QSettings &settings, const TraceStyleSet &styles)
     saveOneTraceStyle(settings, QStringLiteral("primary"), styles.primary);
     saveOneTraceStyle(settings, QStringLiteral("reference"), styles.reference);
     saveOneTraceStyle(settings, QStringLiteral("overlay"), styles.overlay);
+    saveOneTraceStyle(settings, QStringLiteral("tertiary"), styles.tertiary);
 }
 
 TraceStyleSet loadTraceStyles(const QSettings &settings, ChartThemeMode mode)
@@ -301,6 +306,7 @@ TraceStyleSet loadTraceStyles(const QSettings &settings, ChartThemeMode mode)
     styles.primary = loadOneTraceStyle(settings, QStringLiteral("primary"), defaults.primary);
     styles.reference = loadOneTraceStyle(settings, QStringLiteral("reference"), defaults.reference);
     styles.overlay = loadOneTraceStyle(settings, QStringLiteral("overlay"), defaults.overlay);
+    styles.tertiary = loadOneTraceStyle(settings, QStringLiteral("tertiary"), defaults.tertiary);
     return styles;
 }
 

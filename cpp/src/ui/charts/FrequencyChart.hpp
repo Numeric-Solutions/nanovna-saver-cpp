@@ -56,6 +56,7 @@ public:
     [[nodiscard]] QString overlayUnitLabel() const;
     [[nodiscard]] const std::vector<ChartPoint> &secondarySeries() const noexcept { return secondary_series_; }
     [[nodiscard]] TraceStyle resolvedOverlayStyle() const;
+    [[nodiscard]] std::vector<TraceStyleListEntry> traceStyleEntries() const override;
 
 protected:
     void updateLayout() override;

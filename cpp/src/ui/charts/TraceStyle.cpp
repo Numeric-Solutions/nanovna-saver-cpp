@@ -131,12 +131,58 @@ bool TraceStyle::operator==(const TraceStyle &other) const
         && lineStyle == other.lineStyle && connected == other.connected
         && markerShape == other.markerShape && markerSize == other.markerSize
         && colorsEqual(markerColor, other.markerColor)
-        && markerUsesLineColor == other.markerUsesLineColor;
+        && markerUsesLineColor == other.markerUsesLineColor && hidden == other.hidden;
 }
 
 bool TraceStyleSet::operator==(const TraceStyleSet &other) const
 {
-    return primary == other.primary && reference == other.reference && overlay == other.overlay;
+    return primary == other.primary && reference == other.reference && overlay == other.overlay
+        && tertiary == other.tertiary;
+}
+
+TraceStyle &traceStyleForSlot(TraceStyleSet &styles, TraceStyleSlot slot)
+{
+    switch (slot) {
+    case TraceStyleSlot::Overlay:
+        return styles.overlay;
+    case TraceStyleSlot::Tertiary:
+        return styles.tertiary;
+    case TraceStyleSlot::Reference:
+        return styles.reference;
+    case TraceStyleSlot::Primary:
+        break;
+    }
+    return styles.primary;
+}
+
+const TraceStyle &traceStyleForSlot(const TraceStyleSet &styles, TraceStyleSlot slot)
+{
+    switch (slot) {
+    case TraceStyleSlot::Overlay:
+        return styles.overlay;
+    case TraceStyleSlot::Tertiary:
+        return styles.tertiary;
+    case TraceStyleSlot::Reference:
+        return styles.reference;
+    case TraceStyleSlot::Primary:
+        break;
+    }
+    return styles.primary;
+}
+
+void setTraceStyleForSlot(TraceStyleSet &styles, TraceStyleSlot slot, const TraceStyle &style)
+{
+    traceStyleForSlot(styles, slot) = style;
+}
+
+std::vector<TraceStyleListEntry> globalTraceStyleEntries()
+{
+    return {
+        {QStringLiteral("Primary Trace"), TraceStyleSlot::Primary},
+        {QStringLiteral("Secondary / Overlay Trace"), TraceStyleSlot::Overlay},
+        {QStringLiteral("3rd Trace (Overlay on Re/Im)"), TraceStyleSlot::Tertiary},
+        {QStringLiteral("Reference Trace"), TraceStyleSlot::Reference},
+    };
 }
 
 QString lineStyleName(LineStyle style)
@@ -196,6 +242,8 @@ QString pointMarkerShapeName(PointMarkerShape shape)
     switch (shape) {
     case PointMarkerShape::None:
         return QStringLiteral("None");
+    case PointMarkerShape::Point:
+        return QStringLiteral("Point");
     case PointMarkerShape::Circle:
         return QStringLiteral("Circle");
     case PointMarkerShape::Square:
@@ -215,13 +263,14 @@ PointMarkerShape pointMarkerShapeFromName(const QString &name, bool *ok)
     const QString trimmed = name.trimmed();
     const std::pair<const char *, PointMarkerShape> entries[] = {
         {"None", PointMarkerShape::None},
+        {"Point", PointMarkerShape::Point},
         {"Circle", PointMarkerShape::Circle},
         {"Square", PointMarkerShape::Square},
         {"Triangle", PointMarkerShape::Triangle},
         {"Cross", PointMarkerShape::Cross},
         {"Diamond", PointMarkerShape::Diamond},
     };
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
         if (trimmed.compare(QLatin1String(entries[i].first), Qt::CaseInsensitive) == 0
             || trimmed == QString::number(i)) {
             if (ok != nullptr) {
@@ -384,6 +433,7 @@ TraceStyle defaultPrimaryTraceStyle(ChartThemeMode mode)
     style.markerSize = kTraceMarkerSizeDefault;
     style.markerColor = style.lineColor;
     style.markerUsesLineColor = true;
+    style.hidden = false;
     return style;
 }
 
@@ -399,6 +449,7 @@ TraceStyle defaultReferenceTraceStyle(ChartThemeMode mode)
     style.markerSize = kTraceMarkerSizeDefault;
     style.markerColor = style.lineColor;
     style.markerUsesLineColor = true;
+    style.hidden = false;
     return style;
 }
 
@@ -414,6 +465,23 @@ TraceStyle defaultOverlayTraceStyle(ChartThemeMode mode)
     style.markerSize = kTraceMarkerSizeDefault;
     style.markerColor = style.lineColor;
     style.markerUsesLineColor = true;
+    style.hidden = false;
+    return style;
+}
+
+TraceStyle defaultTertiaryTraceStyle(ChartThemeMode mode)
+{
+    TraceStyle style;
+    // DAQ_2.0 muted green for the 3rd overlay on Real / Imag charts.
+    style.lineColor = mode == ChartThemeMode::Light ? QColor(0x26, 0xa2, 0x69) : QColor(0x57, 0xe3, 0x89);
+    style.lineWidth = kTraceLineWidthDefault;
+    style.lineStyle = LineStyle::Solid;
+    style.connected = true;
+    style.markerShape = PointMarkerShape::None;
+    style.markerSize = kTraceMarkerSizeDefault;
+    style.markerColor = style.lineColor;
+    style.markerUsesLineColor = true;
+    style.hidden = false;
     return style;
 }
 
@@ -423,6 +491,7 @@ TraceStyleSet defaultTraceStyles(ChartThemeMode mode)
     styles.primary = defaultPrimaryTraceStyle(mode);
     styles.reference = defaultReferenceTraceStyle(mode);
     styles.overlay = defaultOverlayTraceStyle(mode);
+    styles.tertiary = defaultTertiaryTraceStyle(mode);
     return styles;
 }
 

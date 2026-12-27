@@ -387,15 +387,48 @@ TraceStyle FrequencyChart::resolvedOverlayStyle() const
 
 TraceStyle FrequencyChart::overlayDrawStyle() const
 {
-    TraceStyle style = trace_styles_.overlay;
     if (usesSecondaryLeftTrace() && overlayDataAvailable()) {
-        style.lineColor = theme_.mode == ChartThemeMode::Light ? QColor(0x26, 0xa2, 0x69)
-                                                              : QColor(0x57, 0xe3, 0x89);
-        if (style.markerUsesLineColor) {
-            style.markerColor = style.lineColor;
+        return trace_styles_.tertiary;
+    }
+    return trace_styles_.overlay;
+}
+
+std::vector<TraceStyleListEntry> FrequencyChart::traceStyleEntries() const
+{
+    std::vector<TraceStyleListEntry> entries;
+    const bool secondary = usesSecondaryLeftTrace();
+    const bool overlay = overlayDataAvailable();
+    const bool axis_tags = secondary || overlay;
+    const bool right_y = hasRightYAxis();
+
+    QString primary_name;
+    QString secondary_name;
+    if (secondary) {
+        const bool s21 = chart_kind_ == ChartKind::RealImagS21;
+        primary_name = s21 ? QStringLiteral("S21 Real") : QStringLiteral("S11 Real");
+        secondary_name = s21 ? QStringLiteral("S21 Imag") : QStringLiteral("S11 Imag");
+    } else {
+        primary_name = primaryLegendName();
+    }
+    if (axis_tags) {
+        primary_name += QStringLiteral(" (Left Y)");
+        if (secondary) {
+            secondary_name += QStringLiteral(" (Left Y)");
         }
     }
-    return style;
+
+    entries.push_back({primary_name, TraceStyleSlot::Primary});
+    if (secondary) {
+        entries.push_back({secondary_name, TraceStyleSlot::Overlay});
+    }
+    if (overlay) {
+        QString overlay_name = overlaySignalName(overlay_.signal);
+        overlay_name += right_y ? QStringLiteral(" (Right Y)") : QStringLiteral(" (Left Y)");
+        entries.push_back(
+            {overlay_name, secondary ? TraceStyleSlot::Tertiary : TraceStyleSlot::Overlay});
+    }
+    entries.push_back({QStringLiteral("Reference"), TraceStyleSlot::Reference});
+    return entries;
 }
 
 void FrequencyChart::drawOverlayTraces(QCanvasPainter *painter) const
@@ -442,7 +475,7 @@ void FrequencyChart::drawLegend(QCanvasPainter *painter) const
         painter->fillText(label, x + 14.0, y + chip_h * 0.25);
         x -= 10.0;
     };
-    if (show_overlay) {
+    if (show_overlay && !overlayDrawStyle().hidden) {
         QString overlay_label = overlaySignalName(overlay_.signal);
         if (right_y) {
             overlay_label += QStringLiteral(" (R)");
@@ -451,14 +484,16 @@ void FrequencyChart::drawLegend(QCanvasPainter *painter) const
         }
         draw_chip(overlay_label, overlayDrawStyle().lineColor);
     }
-    if (show_secondary) {
+    if (show_secondary && !trace_styles_.overlay.hidden) {
         QString secondary = secondaryLegendName();
         if (right_y) {
             secondary += QStringLiteral(" (L)");
         }
         draw_chip(secondary, trace_styles_.overlay.lineColor);
     }
-    draw_chip(primary, trace_styles_.primary.lineColor);
+    if (!trace_styles_.primary.hidden) {
+        draw_chip(primary, trace_styles_.primary.lineColor);
+    }
 }
 
 HoverHit FrequencyChart::snapSeries(const std::vector<ChartPoint> &series, bool right_y, double pixel_x,
@@ -499,16 +534,19 @@ HoverHit FrequencyChart::snapSeries(const std::vector<ChartPoint> &series, bool 
 
 HoverHit FrequencyChart::hitTest(double pixel_x, double pixel_y) const
 {
-    HoverHit best = snapSeries(live_series_, false, pixel_x, pixel_y);
+    HoverHit best;
+    if (!trace_styles_.primary.hidden) {
+        best = snapSeries(live_series_, false, pixel_x, pixel_y);
+    }
     const auto consider = [&](const HoverHit &candidate) {
         if (candidate.valid && (!best.valid || candidate.pixel_distance < best.pixel_distance)) {
             best = candidate;
         }
     };
-    if (usesSecondaryLeftTrace()) {
+    if (usesSecondaryLeftTrace() && !trace_styles_.overlay.hidden) {
         consider(snapSeries(secondary_series_, false, pixel_x, pixel_y));
     }
-    if (overlayDataAvailable()) {
+    if (overlayDataAvailable() && !overlayDrawStyle().hidden) {
         consider(snapSeries(overlay_series_, resolved_axis_ == ResolvedOverlayAxis::RightY, pixel_x, pixel_y));
     }
     if (best.valid) {
@@ -520,16 +558,18 @@ HoverHit FrequencyChart::hitTest(double pixel_x, double pixel_y) const
 QString FrequencyChart::formatOverlayReadout(const HoverHit &hit) const
 {
     QString text = formatFrequencySpace(static_cast<double>(hit.freq_hz));
-    const double primary_y = seriesValueAt(live_series_, hit.index);
-    text += QStringLiteral("  ");
-    text += primaryLegendName();
-    text += QLatin1Char(' ');
-    if (std::isfinite(primary_y)) {
-        text += formatYAxis(primary_y, y_axis_title_);
-    } else {
-        text += QStringLiteral("—");
+    if (!trace_styles_.primary.hidden) {
+        const double primary_y = seriesValueAt(live_series_, hit.index);
+        text += QStringLiteral("  ");
+        text += primaryLegendName();
+        text += QLatin1Char(' ');
+        if (std::isfinite(primary_y)) {
+            text += formatYAxis(primary_y, y_axis_title_);
+        } else {
+            text += QStringLiteral("—");
+        }
     }
-    if (usesSecondaryLeftTrace()) {
+    if (usesSecondaryLeftTrace() && !trace_styles_.overlay.hidden) {
         const double secondary_y = seriesValueAt(secondary_series_, hit.index);
         text += QStringLiteral("  ");
         text += secondaryLegendName();
@@ -540,7 +580,7 @@ QString FrequencyChart::formatOverlayReadout(const HoverHit &hit) const
             text += QStringLiteral("—");
         }
     }
-    if (overlayDataAvailable()) {
+    if (overlayDataAvailable() && !overlayDrawStyle().hidden) {
         const double overlay_y = seriesValueAt(overlay_series_, hit.index);
         text += QStringLiteral("  ");
         text += overlaySignalName(overlay_.signal);

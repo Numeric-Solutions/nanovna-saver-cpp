@@ -24,11 +24,12 @@
 #include "ui/charts/TraceStyle.hpp"
 
 #include <QDialog>
+#include <vector>
 
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
-class QTabWidget;
+class QListWidget;
 
 namespace nanovna {
 
@@ -44,8 +45,11 @@ public:
     void setStyles(const TraceStyleSet &styles);
     void setThemeMode(ChartThemeMode theme);
     void applyThemeChange(ChartThemeMode theme);
+    void setTraceEntries(const std::vector<TraceStyleListEntry> &entries);
     [[nodiscard]] TraceStyleSet styles() const;
     [[nodiscard]] TraceStyleSet originalStyles() const noexcept { return original_; }
+    [[nodiscard]] std::vector<TraceStyleListEntry> traceEntries() const { return entries_; }
+    [[nodiscard]] TraceStyleSlot selectedSlot() const noexcept { return selected_slot_; }
 
 signals:
     void stylesApplied(const TraceStyleSet &styles);
@@ -61,30 +65,31 @@ protected:
     void reject() override;
 
 private:
-    struct TraceEditors {
-        ColorSwatchButton *line_color = nullptr;
-        QDoubleSpinBox *line_width = nullptr;
-        QComboBox *line_style = nullptr;
-        QCheckBox *connected = nullptr;
-        QComboBox *marker_shape = nullptr;
-        QDoubleSpinBox *marker_size = nullptr;
-        ColorSwatchButton *marker_color = nullptr;
-        QCheckBox *match_line = nullptr;
-    };
-
-    QWidget *buildTracePage(TraceEditors *editors, const QString &prefix);
-    void loadEditors(TraceEditors &editors, const TraceStyle &style);
-    [[nodiscard]] TraceStyle readEditors(const TraceEditors &editors, const TraceStyle &fallback) const;
-    void connectLiveApply(TraceEditors &editors);
-    void syncMarkerColorEnabled(TraceEditors &editors);
+    void buildUi();
+    void loadEditors(const TraceStyle &style);
+    void commitEditorsToCurrent();
+    [[nodiscard]] TraceStyle readEditors(const TraceStyle &fallback) const;
+    void connectLiveApply();
+    void syncMarkerColorEnabled();
+    void refreshTraceList();
+    void onTraceSelectionChanged();
+    [[nodiscard]] int indexOfSlot(TraceStyleSlot slot) const;
 
     ChartThemeMode theme_ = ChartThemeMode::Dark;
     TraceStyleSet original_;
     TraceStyleSet current_;
-    QTabWidget *tabs_ = nullptr;
-    TraceEditors primary_{};
-    TraceEditors reference_{};
-    TraceEditors overlay_{};
+    std::vector<TraceStyleListEntry> entries_;
+    TraceStyleSlot selected_slot_ = TraceStyleSlot::Primary;
+    QListWidget *trace_list_ = nullptr;
+    ColorSwatchButton *line_color_ = nullptr;
+    QCheckBox *hidden_ = nullptr;
+    QCheckBox *connected_ = nullptr;
+    QDoubleSpinBox *line_width_ = nullptr;
+    QComboBox *line_style_ = nullptr;
+    QComboBox *marker_shape_ = nullptr;
+    QDoubleSpinBox *marker_size_ = nullptr;
+    ColorSwatchButton *marker_color_ = nullptr;
+    QCheckBox *match_line_ = nullptr;
     bool applying_ = false;
 };
 

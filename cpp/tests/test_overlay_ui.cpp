@@ -39,7 +39,7 @@
 #include <QMouseEvent>
 #include <QSettings>
 #include <QStandardPaths>
-#include <QTabWidget>
+#include <QListWidget>
 #include <QtTest>
 
 #include <cmath>
@@ -59,8 +59,9 @@ private slots:
     void rightYDialogCancelAndResetZoom();
     void sessionSettingsRoundTripAndCorruptFallback();
     void popOutPreservesOverlayAndRightY();
-    void traceStyleDialogHasOverlayTab();
+    void traceStyleDialogHasOverlayTrace();
     void smithHoverUsesNearestTraceAndCorrectLabels();
+    void hiddenSmithTraceOmitsS11Readout();
     void emptyPrimaryLeftOverlayDoesNotGrowRange();
     void reImOverlayUsesDistinctColorAndLegendData();
     void hoverSnapsImAndLeftOverlay();
@@ -408,14 +409,15 @@ void TestOverlayUi::popOutPreservesOverlayAndRightY()
     QVERIFY(docked->hasRightYAxis());
 }
 
-void TestOverlayUi::traceStyleDialogHasOverlayTab()
+void TestOverlayUi::traceStyleDialogHasOverlayTrace()
 {
     nanovna::TraceStyleDialog dialog(nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark),
                                      nanovna::ChartThemeMode::Dark);
-    auto *tabs = dialog.findChild<QTabWidget *>(QStringLiteral("traceStyleTabs"));
-    QVERIFY(tabs != nullptr);
-    QCOMPARE(tabs->count(), 3);
-    QCOMPARE(tabs->tabText(2), QStringLiteral("Overlay / Secondary Trace"));
+    auto *list = dialog.findChild<QListWidget *>(QStringLiteral("traceStyleList"));
+    QVERIFY(list != nullptr);
+    QCOMPARE(list->count(), 4);
+    QCOMPARE(list->item(1)->text(), QStringLiteral("Secondary / Overlay Trace"));
+    QCOMPARE(list->item(2)->text(), QStringLiteral("3rd Trace (Overlay on Re/Im)"));
 }
 
 void TestOverlayUi::smithHoverUsesNearestTraceAndCorrectLabels()
@@ -444,6 +446,44 @@ void TestOverlayUi::smithHoverUsesNearestTraceAndCorrectLabels()
     QCOMPARE(chart.currentHover().freq_hz, s11.freq_hz);
     QVERIFY(text.contains(nanovna::formatMagnitude(std::abs(s11.z()))));
     QVERIFY(text.contains(nanovna::formatMagnitude(std::abs(sampleS21().front().z()))));
+}
+
+void TestOverlayUi::hiddenSmithTraceOmitsS11Readout()
+{
+    nanovna::SmithChart chart;
+    chart.setPortSweeps(sampleS11(), sampleS21(), {}, {});
+    chart.setLiveData(sampleS11());
+    chart.setOverlayS21(true);
+    chart.setTraceStyles(nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark));
+    prepareChart(&chart);
+
+    const nanovna::PlotRect plot = chart.plotRect();
+    nanovna::SmithView view;
+    view.center_x = plot.x + plot.width * 0.5;
+    view.center_y = plot.y + plot.height * 0.5;
+    view.radius_px = 0.46 * std::min(plot.width, plot.height);
+    const nanovna::PixelPoint s21_pixel = nanovna::gammaToPixel(sampleS21().front().z(), view);
+    QTest::mouseMove(&chart, QPoint(static_cast<int>(std::lround(s21_pixel.x)),
+                                   static_cast<int>(std::lround(s21_pixel.y))));
+    QApplication::processEvents();
+    QVERIFY(chart.currentHover().valid);
+    QVERIFY(chart.currentHover().text.contains(QStringLiteral("S11 Γ")));
+    QVERIFY(chart.currentHover().text.contains(QStringLiteral("VSWR")));
+
+    nanovna::TraceStyleSet hidden = chart.traceStyles();
+    hidden.primary.hidden = true;
+    chart.setTraceStyles(hidden);
+    QApplication::processEvents();
+    QVERIFY(!chart.currentHover().valid || !chart.currentHover().text.contains(QStringLiteral("S11")));
+
+    QTest::mouseMove(&chart, QPoint(static_cast<int>(std::lround(s21_pixel.x)),
+                                   static_cast<int>(std::lround(s21_pixel.y))));
+    QApplication::processEvents();
+    QVERIFY(chart.currentHover().valid);
+    QVERIFY(!chart.currentHover().text.contains(QStringLiteral("S11")));
+    QVERIFY(!chart.currentHover().text.contains(QStringLiteral("VSWR")));
+    QVERIFY(!chart.currentHover().text.contains(QStringLiteral(" RL ")));
+    QVERIFY(chart.currentHover().text.contains(QStringLiteral("S21 Γ")));
 }
 
 void TestOverlayUi::emptyPrimaryLeftOverlayDoesNotGrowRange()
@@ -483,6 +523,7 @@ void TestOverlayUi::reImOverlayUsesDistinctColorAndLegendData()
     QVERIFY(!chart.overlaySeries().empty());
     QVERIFY(!chart.secondarySeries().empty());
     QCOMPARE(chart.resolvedOverlayStyle().lineColor, QColor(0x57, 0xe3, 0x89));
+    QCOMPARE(chart.resolvedOverlayStyle().lineColor, chart.traceStyles().tertiary.lineColor);
     QVERIFY(chart.resolvedOverlayStyle().lineColor != chart.traceStyles().overlay.lineColor);
     QVERIFY(chart.resolvedOverlayStyle().lineColor != chart.traceStyles().primary.lineColor);
 }

@@ -40,6 +40,7 @@ public:
     void toggleUnits() override;
     void resetZoom() override;
     [[nodiscard]] QString chartTitle() const override;
+    [[nodiscard]] std::vector<TraceStyleListEntry> traceStyleEntries() const override;
 
 protected:
     void updateLayout() override;

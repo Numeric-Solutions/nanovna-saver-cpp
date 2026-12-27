@@ -291,16 +291,26 @@ Chart-focused arrows apply only while a chart has keyboard focus.
 
 ### Trace Style…
 
-Open **View → Trace Style…** or **Trace Style…** on a chart. Tabs:
+Open **View → Trace Style…** or **Trace Style…** on a chart. The dialog uses
+an Igor-style two-pane layout: a **Traces** list on the left and live
+**Properties** on the right.
+
+**View → Trace Style…** lists every style slot:
 
 - **Primary Trace**
+- **Secondary / Overlay Trace**
+- **3rd Trace (Overlay on Re/Im)**
 - **Reference Trace**
-- **Overlay / Secondary Trace**
 
-Each tab edits line color, line width, line style (**Solid**, **Dashed**,
-**Dotted**, **None**), **Connect points**, marker shape (**None**,
-**Circle**, **Square**, **Triangle**, **Cross**, **Diamond**), marker size,
-marker color, and **Match line color**.
+A chart context menu lists the traces actually drawn on that pane, for
+example `S11 Real (Left Y)`, `S11 Imag (Left Y)`, `S11 Phase (Right Y)`,
+and `Reference` on an S11 Real / Imag plot with a Right-Y overlay.
+
+Each selected trace edits color, **Hide trace**, **Connected**, line width
+(`0.5`–`6.0 px`), line style (**Solid**, **Dashed**, **Dotted**, **None**),
+point marker (**None**, **Point**, **Circle**, **Square**, **Triangle**,
+**Cross**, **Diamond**), marker size (`0.5`–`12.0 px`), marker color, and
+**Match line color**.
 
 Clicking a color swatch opens the **GNOME HIG colors** picker: an Adwaita
 9×5 palette (45 swatches) plus **Custom…**. Defaults use the Numeric

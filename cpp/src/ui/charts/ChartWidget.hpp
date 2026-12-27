@@ -87,6 +87,7 @@ public:
     virtual void resetZoom();
     virtual void toggleUnits();
     [[nodiscard]] virtual QString chartTitle() const;
+    [[nodiscard]] virtual std::vector<TraceStyleListEntry> traceStyleEntries() const;
 
     void setChartKind(ChartKind kind);
     [[nodiscard]] ChartKind chartKind() const noexcept { return chart_kind_; }
