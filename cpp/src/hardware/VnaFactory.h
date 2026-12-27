@@ -22,6 +22,7 @@
 #include "hardware/Transport.h"
 #include "hardware/VNA.h"
 
+#include <QMetaType>
 #include <QString>
 #include <memory>
 
@@ -44,10 +45,29 @@ struct DetectedVna {
     QString firmware_info;
 };
 
+// User-selectable driver family. Auto keeps VID/PID + probe detection.
+// Upstream Hardware.py / NanoVNA_V2.py do not identify VNA6000 from board
+// revision or hardware ID, so Auto still treats a V2 indicate reply as S-A-A-2.
+enum class VnaDriverOverride {
+    Auto = 0,
+    NanoVNA_V1 = 1,
+    NanoVNA_V2 = 2,
+    VNA6000 = 3,
+    LiteVNA64 = 4,
+};
+
 [[nodiscard]] QString probeIndicate(ITransport &transport);
 [[nodiscard]] QString readV1Info(ITransport &transport);
 [[nodiscard]] DetectedVna detectVna(ITransport &transport);
 [[nodiscard]] std::unique_ptr<VNA> createVna(ITransport &transport, VnaKind kind);
 [[nodiscard]] std::unique_ptr<VNA> detectAndCreateVna(ITransport &transport);
+[[nodiscard]] std::unique_ptr<VNA> createVnaWithOverride(
+    ITransport &transport, VnaDriverOverride driver_override = VnaDriverOverride::Auto);
+[[nodiscard]] bool isValidVnaDriverOverride(int value) noexcept;
+[[nodiscard]] VnaDriverOverride vnaDriverOverrideFromInt(int value) noexcept;
+[[nodiscard]] QString vnaDriverOverrideKey(VnaDriverOverride driver_override);
+[[nodiscard]] VnaDriverOverride vnaDriverOverrideFromKey(const QString &key, bool *ok = nullptr);
 
 }  // namespace nanovna
+
+Q_DECLARE_METATYPE(nanovna::VnaDriverOverride)

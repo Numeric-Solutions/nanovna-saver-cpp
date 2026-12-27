@@ -32,6 +32,11 @@ HardwareWorker::HardwareWorker(QObject *parent)
 {
 }
 
+void HardwareWorker::setTransportFactory(TransportFactory factory)
+{
+    transport_factory_ = std::move(factory);
+}
+
 HardwareWorker::~HardwareWorker()
 {
     if (sweep_.isRunning()) {
@@ -101,7 +106,7 @@ void HardwareWorker::connectReplay(const QString &touchstone_path)
     }
 }
 
-void HardwareWorker::connectSerial(const QString &port_name)
+void HardwareWorker::connectSerial(const QString &port_name, VnaDriverOverride driver_override)
 {
     try {
         if (sweep_.isRunning()) {
@@ -110,15 +115,22 @@ void HardwareWorker::connectSerial(const QString &port_name)
         }
         closeHardware();
 
-        SerialSettings settings;
-        settings.port_name = port_name;
-        transport_ = std::make_unique<SerialTransport>(settings);
+        if (transport_factory_) {
+            transport_ = transport_factory_(port_name);
+        } else {
+            SerialSettings settings;
+            settings.port_name = port_name;
+            transport_ = std::make_unique<SerialTransport>(settings);
+        }
+        if (!transport_) {
+            throw HardwareError(QStringLiteral("Failed to create transport for %1").arg(port_name));
+        }
         if (!transport_->open()) {
             throw HardwareError(transport_->lastError().isEmpty()
                                     ? QStringLiteral("Failed to open %1").arg(port_name)
                                     : transport_->lastError());
         }
-        std::unique_ptr<VNA> created = detectAndCreateVna(*transport_);
+        std::unique_ptr<VNA> created = createVnaWithOverride(*transport_, driver_override);
         vna_ = std::shared_ptr<VNA>(created.release());
         replay_mode_ = false;
         port_name_ = port_name;
@@ -157,6 +169,9 @@ void HardwareWorker::setDevicePoints(int points)
         return;
     }
     try {
+        if (vna_->datapoints() == points) {
+            return;
+        }
         vna_->setDatapoints(points);
         emit deviceSettingsChanged(currentInfo());
     } catch (const std::exception &ex) {
@@ -171,6 +186,9 @@ void HardwareWorker::setDeviceBandwidth(int bandwidth_hz)
         return;
     }
     try {
+        if (vna_->bandwidth() == bandwidth_hz) {
+            return;
+        }
         vna_->setBandwidth(bandwidth_hz);
         emit deviceSettingsChanged(currentInfo());
     } catch (const std::exception &ex) {

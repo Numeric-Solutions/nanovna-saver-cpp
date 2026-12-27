@@ -24,7 +24,7 @@ generate golden vectors in [`cpp/tests/golden/`](cpp/tests/golden/). See
 | --- | --- |
 | Runtime | Native C++20 / Qt 6.12 desktop application. No Python, NumPy, SciPy, or PySide6 runtime is required to run the GUI. |
 | Charts | GPU-accelerated Qt Canvas Painter (`QCanvasPainterWidget` / QRhi). |
-| Hardware | NanoVNA / NanoVNA-H / NanoVNA-H4 (V1 ASCII), NanoVNA-V2 (V2 binary; auto-detect currently uses S-A-A-2 limits of 3–4.4 GHz), LiteVNA 64 / LiteVNA 67 (binary), plus **ReplayVNA** offline mode. The 6 GHz NanoRFE VNA6000 driver profile exists in `nanovna_hardware` and is not yet selectable from the GUI. **LibreVNA is out of scope.** |
+| Hardware | NanoVNA / NanoVNA-H / NanoVNA-H4 (V1 ASCII), NanoVNA-V2 (V2 binary; auto-detect currently uses S-A-A-2 limits of 3–4.4 GHz), LiteVNA 64 / LiteVNA 67 (binary), plus **ReplayVNA** offline mode. **NanoRFE VNA6000 (6 GHz)** is selectable via the **Model** dropdown in Serial port control (**Auto-detect** is the default). **LibreVNA is out of scope.** |
 | Python reference | Upstream Python sources stay under `src/NanoVNASaver/` as the golden numerical reference. |
 | Plotting & UI (PRs #10–#14) | See the list below. |
 

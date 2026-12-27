@@ -18,7 +18,9 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "core/Touchstone.hpp"
+#include "hardware/MockTransport.h"
 #include "session/VnaController.hpp"
+#include "mock_devices.hpp"
 
 #include <QFile>
 #include <QSignalSpy>
@@ -27,6 +29,7 @@
 #include <QtTest>
 
 #include <cmath>
+#include <memory>
 
 class TestVnaController : public QObject
 {
@@ -45,6 +48,8 @@ private slots:
     void continuousStartStopAndDisconnectDoNotDeadlock();
     void boundedReplayContinuousMode();
     void disconnectAndDestroyWhileSweeping();
+    void vna6000OverrideSweepsToSixGigahertz();
+    void reconnectPreservesVna6000Override();
 };
 
 namespace {
@@ -358,6 +363,72 @@ void TestVnaController::disconnectAndDestroyWhileSweeping()
         QTest::qWait(40);
         delete controller;
     }
+}
+
+namespace {
+
+void installV2MockFactory(nanovna::VnaController &controller,
+                          const std::shared_ptr<mock::V2Device> &device)
+{
+    controller.setTransportFactory([device](const QString &port_name) {
+        auto transport = std::make_unique<nanovna::MockTransport>(port_name);
+        device->attach(*transport);
+        return transport;
+    });
+}
+
+}  // namespace
+
+void TestVnaController::vna6000OverrideSweepsToSixGigahertz()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V2Device>();
+    device->hw_rev = 5;
+    installV2MockFactory(controller, device);
+
+    controller.connectToPort(QStringLiteral("mock-vna6000"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    QCOMPARE(controller.deviceInfo().name, QStringLiteral("NanoVNA-V2"));
+    QCOMPARE(controller.deviceInfo().max_freq_hz, std::int64_t{4400000000});
+    controller.disconnectDevice();
+
+    controller.connectToPort(QStringLiteral("mock-vna6000"), nanovna::VnaDriverOverride::VNA6000);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    QCOMPARE(controller.driverOverride(), nanovna::VnaDriverOverride::VNA6000);
+    QCOMPARE(controller.deviceInfo().name, QStringLiteral("VNA6000"));
+    QCOMPARE(controller.deviceInfo().min_freq_hz, std::int64_t{50000});
+    QCOMPARE(controller.deviceInfo().max_freq_hz, std::int64_t{6000000000});
+
+    controller.setDevicePoints(11);
+    controller.setSweepRange(50000, 6000000000, 1, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+    QVERIFY(waitSweepFinished(controller));
+    QCOMPARE(static_cast<int>(controller.liveS11().size()), 11);
+    QCOMPARE(controller.liveS11().front().freq_hz, std::int64_t{50000});
+    QCOMPARE(controller.liveS11().back().freq_hz, std::int64_t{6000000000});
+    QVERIFY(controller.liveS11().back().freq_hz > 4400000000);
+    controller.disconnectDevice();
+}
+
+void TestVnaController::reconnectPreservesVna6000Override()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V2Device>();
+    device->hw_rev = 5;
+    installV2MockFactory(controller, device);
+
+    controller.connectToPort(QStringLiteral("mock-vna6000"), nanovna::VnaDriverOverride::VNA6000);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    QCOMPARE(controller.deviceInfo().max_freq_hz, std::int64_t{6000000000});
+    controller.disconnectDevice();
+    QVERIFY(!controller.isConnected());
+    QCOMPARE(controller.driverOverride(), nanovna::VnaDriverOverride::VNA6000);
+
+    controller.connectToPort(controller.lastSerialPort(), controller.driverOverride());
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    QCOMPARE(controller.deviceInfo().name, QStringLiteral("VNA6000"));
+    QCOMPARE(controller.deviceInfo().max_freq_hz, std::int64_t{6000000000});
+    controller.disconnectDevice();
 }
 
 QTEST_MAIN(TestVnaController)

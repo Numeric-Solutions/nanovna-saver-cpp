@@ -37,6 +37,7 @@
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QFile>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
@@ -64,6 +65,7 @@ private slots:
     void plotTypeContextMenuSwitchesPane();
     void contextMenuEventPlotTypeSwitchDoesNotCrash();
     void tooltipsOnKeyControls();
+    void sweepRevalidatePreservesCenterSpanErrorsAndHalfTypedInput();
 };
 
 namespace {
@@ -367,6 +369,10 @@ void TestUiPolish::tooltipsOnKeyControls()
     QApplication::processEvents();
 
     requireTooltip(window.findChild<QComboBox *>(QStringLiteral("serialPort")), "serialPort");
+    QComboBox *serial_model = window.findChild<QComboBox *>(QStringLiteral("serialModel"));
+    requireTooltip(serial_model, "serialModel");
+    QVERIFY(serial_model->toolTip().contains(QStringLiteral("Auto-detect")));
+    QVERIFY(serial_model->toolTip().contains(QStringLiteral("VNA6000")));
     requireTooltip(window.findChild<QPushButton *>(QStringLiteral("serialRescan")), "serialRescan");
     requireTooltip(window.findChild<QPushButton *>(QStringLiteral("serialConnect")), "serialConnect");
     requireTooltip(window.findChild<QSpinBox *>(QStringLiteral("serialPoints")), "serialPoints");
@@ -419,6 +425,63 @@ void TestUiPolish::tooltipsOnKeyControls()
         QVERIFY2(!button->toolTip().trimmed().isEmpty(),
                  qPrintable(button->objectName() + QLatin1Char(' ') + button->text()));
     }
+}
+
+void TestUiPolish::sweepRevalidatePreservesCenterSpanErrorsAndHalfTypedInput()
+{
+    nanovna::VnaController controller;
+    nanovna::SweepControlWidget sweep(&controller);
+    sweep.show();
+    controller.connectReplay();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+
+    auto *center = sweep.findChild<QLineEdit *>(QStringLiteral("sweepCenter"));
+    auto *span = sweep.findChild<QLineEdit *>(QStringLiteral("sweepSpan"));
+    auto *start = sweep.findChild<QLineEdit *>(QStringLiteral("sweepStart"));
+    QVERIFY(center != nullptr);
+    QVERIFY(span != nullptr);
+    QVERIFY(start != nullptr);
+
+    center->setText(QStringLiteral("not-a-frequency"));
+    QVERIFY(QMetaObject::invokeMethod(center, "editingFinished"));
+    QLabel *validation = nullptr;
+    for (QLabel *label : sweep.findChildren<QLabel *>()) {
+        if (!label->text().trimmed().isEmpty()
+            && label->styleSheet().contains(QLatin1String("c62828"))) {
+            validation = label;
+            break;
+        }
+    }
+    QVERIFY(validation != nullptr);
+    const QString center_error = validation->text();
+    QVERIFY(!center_error.isEmpty());
+
+    controller.setDevicePoints(201);
+    QTRY_COMPARE_WITH_TIMEOUT(controller.deviceInfo().datapoints, 201, 5000);
+    QCOMPARE(validation->text(), center_error);
+    QVERIFY(center->styleSheet().contains(QLatin1String("c62828")));
+
+    center->setText(QStringLiteral("1.5 MHz"));
+    span->setText(QStringLiteral("1 MHz"));
+    QVERIFY(QMetaObject::invokeMethod(center, "editingFinished"));
+    QVERIFY(validation->text().isEmpty());
+
+    const auto committed = sweep.persistedSettings();
+    start->setFocus();
+    start->setText(QStringLiteral("1."));
+    controller.setDevicePoints(101);
+    QTRY_COMPARE_WITH_TIMEOUT(controller.deviceInfo().datapoints, 101, 5000);
+    QCOMPARE(start->text(), QStringLiteral("1."));
+    QVERIFY(!start->styleSheet().contains(QLatin1String("c62828")));
+    QCOMPARE(sweep.persistedSettings().start_hz, committed.start_hz);
+
+    controller.disconnectDevice();
+    controller.connectReplay();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    QCOMPARE(start->text(), QStringLiteral("1."));
+    QVERIFY(!start->styleSheet().contains(QLatin1String("c62828")));
+    QCOMPARE(sweep.persistedSettings().start_hz, committed.start_hz);
+    controller.disconnectDevice();
 }
 
 QTEST_MAIN(TestUiPolish)

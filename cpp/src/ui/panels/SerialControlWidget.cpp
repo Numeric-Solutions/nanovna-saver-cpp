@@ -24,10 +24,12 @@
 
 #include <QComboBox>
 #include <QFileDialog>
+#include <QMetaType>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -39,6 +41,7 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     : QGroupBox(QStringLiteral("Serial port control"), parent)
     , controller_(controller)
 {
+    qRegisterMetaType<VnaDriverOverride>("nanovna::VnaDriverOverride");
     auto *layout = new QVBoxLayout(this);
     auto *port_row = new QHBoxLayout();
     port_combo_ = new QComboBox(this);
@@ -52,6 +55,27 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     port_row->addWidget(port_combo_, 1);
     port_row->addWidget(rescan_button_);
     layout->addLayout(port_row);
+
+    auto *model_row = new QHBoxLayout();
+    model_combo_ = new QComboBox(this);
+    model_combo_->setObjectName(QStringLiteral("serialModel"));
+    model_combo_->setMinimumWidth(180);
+    model_combo_->setToolTip(QStringLiteral(
+        "Applies to serial VNAs only. Auto-detect works for most VNAs. "
+        "Select NanoRFE VNA6000 (6 GHz) to enable the full 50 kHz–6 GHz range "
+        "on VNA6000 hardware."));
+    model_combo_->addItem(QStringLiteral("Auto-detect"), static_cast<int>(VnaDriverOverride::Auto));
+    model_combo_->addItem(QStringLiteral("NanoVNA / H4 (V1)"),
+                          static_cast<int>(VnaDriverOverride::NanoVNA_V1));
+    model_combo_->addItem(QStringLiteral("NanoVNA-V2 / S-A-A-2"),
+                          static_cast<int>(VnaDriverOverride::NanoVNA_V2));
+    model_combo_->addItem(QStringLiteral("NanoRFE VNA6000 (6 GHz)"),
+                          static_cast<int>(VnaDriverOverride::VNA6000));
+    model_combo_->addItem(QStringLiteral("LiteVNA 64 / 67 (6.3 GHz)"),
+                          static_cast<int>(VnaDriverOverride::LiteVNA64));
+    model_row->addWidget(new QLabel(QStringLiteral("Model"), this));
+    model_row->addWidget(model_combo_, 1);
+    layout->addLayout(model_row);
 
     connect_button_ = new QPushButton(QStringLiteral("Connect"), this);
     connect_button_->setObjectName(QStringLiteral("serialConnect"));
@@ -91,6 +115,12 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     });
     connect(connect_button_, &QPushButton::clicked, this, &SerialControlWidget::toggleConnect);
     connect(load_replay_button_, &QPushButton::clicked, this, &SerialControlWidget::loadReplayFile);
+    connect(model_combo_, &QComboBox::currentIndexChanged, this, [this](int) {
+        emit driverOverrideChanged(driverOverride());
+    });
+    connect(port_combo_, &QComboBox::currentIndexChanged, this, [this](int) {
+        updateModelComboEnabled();
+    });
     connect(points_spin_, &QSpinBox::editingFinished, this, [this]() {
         if (controller_ != nullptr && controller_->isConnected()) {
             controller_->setDevicePoints(points_spin_->value());
@@ -111,6 +141,22 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     refresh();
 }
 
+SerialControlWidget::~SerialControlWidget()
+{
+    if (points_spin_ != nullptr) {
+        disconnect(points_spin_, nullptr, this, nullptr);
+    }
+    if (bandwidth_spin_ != nullptr) {
+        disconnect(bandwidth_spin_, nullptr, this, nullptr);
+    }
+    if (model_combo_ != nullptr) {
+        disconnect(model_combo_, nullptr, this, nullptr);
+    }
+    if (port_combo_ != nullptr) {
+        disconnect(port_combo_, nullptr, this, nullptr);
+    }
+}
+
 void SerialControlWidget::rebuildPorts()
 {
     const QString current = port_combo_->currentData().toString();
@@ -128,6 +174,26 @@ void SerialControlWidget::rebuildPorts()
     if (index >= 0) {
         port_combo_->setCurrentIndex(index);
     }
+    updateModelComboEnabled();
+}
+
+bool SerialControlWidget::replaySelected() const
+{
+    if (port_combo_ == nullptr) {
+        return true;
+    }
+    const QString id = port_combo_->currentData().toString();
+    return id == QLatin1String("replay") || id.isEmpty();
+}
+
+void SerialControlWidget::updateModelComboEnabled()
+{
+    if (model_combo_ == nullptr) {
+        return;
+    }
+    const bool connecting = controller_ != nullptr && controller_->isConnecting();
+    const bool connected = controller_ != nullptr && controller_->isConnected();
+    model_combo_->setEnabled(!connecting && !connected && !replaySelected());
 }
 
 void SerialControlWidget::toggleConnect()
@@ -143,7 +209,7 @@ void SerialControlWidget::toggleConnect()
     if (id == QLatin1String("replay") || id.isEmpty()) {
         controller_->connectReplay();
     } else {
-        controller_->connectSerial(id);
+        controller_->connectToPort(id, driverOverride());
     }
     refresh();
 }
@@ -179,30 +245,57 @@ int SerialControlWidget::points() const
     return points_spin_->value();
 }
 
+void SerialControlWidget::setDriverOverride(VnaDriverOverride driver_override)
+{
+    if (model_combo_ == nullptr) {
+        return;
+    }
+    const int index = model_combo_->findData(static_cast<int>(vnaDriverOverrideFromInt(
+        static_cast<int>(driver_override))));
+    const QSignalBlocker blocker(model_combo_);
+    model_combo_->setCurrentIndex(index >= 0 ? index : 0);
+}
+
+VnaDriverOverride SerialControlWidget::driverOverride() const
+{
+    if (model_combo_ == nullptr) {
+        return VnaDriverOverride::Auto;
+    }
+    return vnaDriverOverrideFromInt(model_combo_->currentData().toInt());
+}
+
 void SerialControlWidget::refresh()
 {
+    if (refreshing_) {
+        return;
+    }
+    refreshing_ = true;
     const bool connecting = controller_ != nullptr && controller_->isConnecting();
     const bool connected = controller_ != nullptr && controller_->isConnected();
     if (connecting) {
         connect_button_->setText(QStringLiteral("Connecting…"));
         connect_button_->setEnabled(false);
         port_combo_->setEnabled(false);
+        updateModelComboEnabled();
         rescan_button_->setEnabled(false);
         points_spin_->setEnabled(false);
         bandwidth_spin_->setEnabled(false);
         load_replay_button_->setEnabled(false);
         status_label_->setText(QStringLiteral("Connecting…"));
+        refreshing_ = false;
         return;
     }
     connect_button_->setEnabled(true);
     connect_button_->setText(connected ? QStringLiteral("Disconnect") : QStringLiteral("Connect"));
     port_combo_->setEnabled(!connected);
+    updateModelComboEnabled();
     rescan_button_->setEnabled(!connected);
     points_spin_->setEnabled(connected);
     bandwidth_spin_->setEnabled(connected);
     load_replay_button_->setEnabled(true);
     if (!connected) {
         status_label_->setText(QStringLiteral("Disconnected"));
+        refreshing_ = false;
         return;
     }
     const DeviceInfo &info = controller_->deviceInfo();
@@ -210,6 +303,8 @@ void SerialControlWidget::refresh()
     for (const int points : info.valid_datapoints) {
         max_points = std::max(max_points, points);
     }
+    const QSignalBlocker points_blocker(points_spin_);
+    const QSignalBlocker bandwidth_blocker(bandwidth_spin_);
     points_spin_->setMaximum(std::max(max_points, 4096));
     status_label_->setText(
         QStringLiteral("%1\nFirmware %2\n%3 – %4\n%5 points, %6 Hz IF")
@@ -217,33 +312,35 @@ void SerialControlWidget::refresh()
                  formatFrequency(static_cast<double>(info.max_freq_hz)))
             .arg(info.datapoints)
             .arg(info.bandwidth_hz));
-    int points = points_spin_->value();
-    if (!info.valid_datapoints.empty()) {
-        int best = info.valid_datapoints.front();
-        int best_delta = std::abs(best - points);
-        for (const int candidate : info.valid_datapoints) {
-            const int delta = std::abs(candidate - points);
-            if (delta < best_delta) {
-                best = candidate;
-                best_delta = delta;
+    const bool editing_points = points_spin_->hasFocus();
+    int points = editing_points ? info.datapoints : points_spin_->value();
+    if (!editing_points) {
+        if (!info.valid_datapoints.empty()) {
+            int best = info.valid_datapoints.front();
+            int best_delta = std::abs(best - points);
+            for (const int candidate : info.valid_datapoints) {
+                const int delta = std::abs(candidate - points);
+                if (delta < best_delta) {
+                    best = candidate;
+                    best_delta = delta;
+                }
             }
+            points = best;
+        } else {
+            points = std::clamp(points, points_spin_->minimum(), points_spin_->maximum());
         }
-        points = best;
-    } else {
-        points = std::clamp(points, points_spin_->minimum(), points_spin_->maximum());
+        points_spin_->setValue(points);
     }
-    points_spin_->blockSignals(true);
-    bandwidth_spin_->blockSignals(true);
-    points_spin_->setValue(points);
-    if (info.bandwidth_hz > 0) {
+    if (!bandwidth_spin_->hasFocus() && info.bandwidth_hz > 0) {
         bandwidth_spin_->setValue(info.bandwidth_hz);
     }
-    points_spin_->blockSignals(false);
-    bandwidth_spin_->blockSignals(false);
-    controller_->setDevicePoints(points);
-    controller_->setSweepRange(controller_->sweepSettings().startHz(),
-                               controller_->sweepSettings().endHz(),
-                               controller_->sweepSettings().segments(), points);
+    if (!editing_points && points != info.datapoints) {
+        controller_->setDevicePoints(points);
+        controller_->setSweepRange(controller_->sweepSettings().startHz(),
+                                   controller_->sweepSettings().endHz(),
+                                   controller_->sweepSettings().segments(), points);
+    }
+    refreshing_ = false;
 }
 
 }  // namespace nanovna

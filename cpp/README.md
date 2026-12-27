@@ -187,9 +187,9 @@ Supported bench instruments:
 
 1. NanoVNA / NanoVNA-H / NanoVNA-H4 — V1 ASCII (`ch>` prompt, `scan` / scan-mask)
 2. NanoVNA V2 — V2 register protocol, 64-bit Hz. Auto-detect currently uses
-   S-A-A-2 limits (3–4.4 GHz). The 6 GHz NanoRFE VNA6000 driver profile
-   exists in `nanovna_hardware` (`NanoVNA_VNA6000`) and is not yet
-   selectable from the GUI.
+   S-A-A-2 limits (3–4.4 GHz). **NanoRFE VNA6000 (6 GHz)** is selectable via
+   the **Model** dropdown in Serial port control (**Auto-detect** is the
+   default) and uses the `NanoVNA_VNA6000` 50 kHz–6 GHz profile.
 3. LiteVNA 64 / 67 — V2 protocol, 50 kHz–6.3 GHz, average register `0x40`
 
 Frequencies are `int64_t` hertz. Protocol number parsing uses
@@ -206,7 +206,7 @@ are thread-safe direct methods and must not be queued behind `startSweep()`.
 Phase 2 CTest suites (MockTransport / ReplayVNA, no USB hardware):
 
 - `test_vna_v1` — ASCII framing, H4 features, detection, errors
-- `test_vna_v2` — register bytes, FIFO decode, LiteVNA/VNA6000 detect
+- `test_vna_v2` — register bytes, FIFO decode, LiteVNA/VNA6000 detect and driver overrides
 - `test_sweep_worker` — QThread sweeps, stitching, averaging, calibration,
   Freeze / Pause / Resume, cancellation
 

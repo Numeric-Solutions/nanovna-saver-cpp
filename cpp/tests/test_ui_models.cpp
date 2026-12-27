@@ -53,6 +53,8 @@ private slots:
     void corruptTraceStyleSettingsFallBackSafely();
     void axisStyleSettingsRoundTrip();
     void corruptAxisStyleSettingsFallBackSafely();
+    void driverOverrideSettingsRoundTrip();
+    void corruptDriverOverrideFallsBackToAuto();
 };
 
 void TestUiModels::startStopCenterSpanSync()
@@ -383,6 +385,45 @@ void TestUiModels::corruptAxisStyleSettingsFallBackSafely()
     const nanovna::AxisStyleSettings nan_loaded = nanovna::loadAxisStyleSettings(nan_settings);
     QCOMPARE(nan_loaded.axisFontSizePt, defaults.axisFontSizePt);
     QCOMPARE(nan_loaded.minorTicksPerMajor, defaults.minorTicksPerMajor);
+}
+
+void TestUiModels::driverOverrideSettingsRoundTrip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("driver.ini")), QSettings::IniFormat);
+    QCOMPARE(nanovna::loadDriverOverride(settings), nanovna::VnaDriverOverride::Auto);
+
+    nanovna::saveDriverOverride(settings, nanovna::VnaDriverOverride::VNA6000);
+    settings.sync();
+    QCOMPARE(nanovna::loadDriverOverride(settings), nanovna::VnaDriverOverride::VNA6000);
+
+    nanovna::saveDriverOverride(settings, nanovna::VnaDriverOverride::NanoVNA_V1);
+    QCOMPARE(nanovna::loadDriverOverride(settings), nanovna::VnaDriverOverride::NanoVNA_V1);
+    nanovna::saveDriverOverride(settings, nanovna::VnaDriverOverride::NanoVNA_V2);
+    QCOMPARE(nanovna::loadDriverOverride(settings), nanovna::VnaDriverOverride::NanoVNA_V2);
+    nanovna::saveDriverOverride(settings, nanovna::VnaDriverOverride::LiteVNA64);
+    QCOMPARE(nanovna::loadDriverOverride(settings), nanovna::VnaDriverOverride::LiteVNA64);
+    nanovna::saveDriverOverride(settings, nanovna::VnaDriverOverride::Auto);
+    QCOMPARE(nanovna::loadDriverOverride(settings), nanovna::VnaDriverOverride::Auto);
+}
+
+void TestUiModels::corruptDriverOverrideFallsBackToAuto()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("driver-corrupt.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("hardware/driverOverride"), QStringLiteral("vna9000"));
+    QCOMPARE(nanovna::loadDriverOverride(settings), nanovna::VnaDriverOverride::Auto);
+
+    settings.setValue(QStringLiteral("hardware/driverOverride"), QStringLiteral(""));
+    QCOMPARE(nanovna::loadDriverOverride(settings), nanovna::VnaDriverOverride::Auto);
+
+    settings.setValue(QStringLiteral("hardware/driverOverride"), 99);
+    QCOMPARE(nanovna::loadDriverOverride(settings), nanovna::VnaDriverOverride::Auto);
+
+    settings.setValue(QStringLiteral("hardware/driverOverride"), QStringLiteral("VNA6000"));
+    QCOMPARE(nanovna::loadDriverOverride(settings), nanovna::VnaDriverOverride::VNA6000);
 }
 
 QTEST_MAIN(TestUiModels)

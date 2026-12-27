@@ -142,6 +142,32 @@ PersistedSweepSettings loadSweepSettings(const QSettings &settings)
     return sweep;
 }
 
+void saveDriverOverride(QSettings &settings, VnaDriverOverride driver_override)
+{
+    const VnaDriverOverride clean = vnaDriverOverrideFromInt(static_cast<int>(driver_override));
+    settings.setValue(QStringLiteral("hardware/driverOverride"), vnaDriverOverrideKey(clean));
+}
+
+VnaDriverOverride loadDriverOverride(const QSettings &settings)
+{
+    const QString key = QStringLiteral("hardware/driverOverride");
+    if (!settings.contains(key)) {
+        return VnaDriverOverride::Auto;
+    }
+    const QVariant value = settings.value(key);
+    bool int_ok = false;
+    const int as_int = value.toInt(&int_ok);
+    if (int_ok && value.metaType().id() != QMetaType::QString && isValidVnaDriverOverride(as_int)) {
+        return vnaDriverOverrideFromInt(as_int);
+    }
+    bool key_ok = false;
+    const VnaDriverOverride parsed = vnaDriverOverrideFromKey(value.toString(), &key_ok);
+    if (!key_ok) {
+        return VnaDriverOverride::Auto;
+    }
+    return parsed;
+}
+
 void saveHoverSettings(QSettings &settings, const PersistedHoverSettings &hover)
 {
     const bool hover_on = hover.show_hover_readout || hover.show_crosshairs;

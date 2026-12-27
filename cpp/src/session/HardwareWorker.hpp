@@ -21,16 +21,18 @@
 
 #include "hardware/SweepSettings.h"
 #include "hardware/SweepWorker.h"
+#include "hardware/Transport.h"
+#include "hardware/VnaFactory.h"
 #include "session/VnaController.hpp"
 
 #include <QObject>
 #include <QString>
+#include <functional>
 #include <memory>
 
 namespace nanovna {
 
 class ReplayVNA;
-class SerialTransport;
 class VNA;
 
 // Lives on the dedicated worker QThread. SerialTransport and VNA are created,
@@ -45,9 +47,13 @@ public:
 
     SweepWorker *sweepWorker() noexcept { return &sweep_; }
 
+    using TransportFactory = std::function<std::unique_ptr<ITransport>(const QString &port_name)>;
+    void setTransportFactory(TransportFactory factory);
+
 public slots:
     void connectReplay(const QString &touchstone_path);
-    void connectSerial(const QString &port_name);
+    void connectSerial(const QString &port_name,
+                       VnaDriverOverride driver_override = VnaDriverOverride::Auto);
     void disconnectDevice();
     void applySweepSettings(SweepSettings settings);
     void startSweep();
@@ -67,7 +73,8 @@ private:
     [[nodiscard]] DeviceInfo currentInfo() const;
 
     SweepWorker sweep_;
-    std::unique_ptr<SerialTransport> transport_;
+    TransportFactory transport_factory_;
+    std::unique_ptr<ITransport> transport_;
     std::shared_ptr<VNA> vna_;
     std::shared_ptr<ReplayVNA> replay_;
     QString port_name_;

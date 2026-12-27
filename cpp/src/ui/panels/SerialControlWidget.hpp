@@ -19,6 +19,8 @@
 
 #pragma once
 
+#include "hardware/VnaFactory.h"
+
 #include <QGroupBox>
 
 class QComboBox;
@@ -36,24 +38,35 @@ class SerialControlWidget : public QGroupBox
 
 public:
     explicit SerialControlWidget(VnaController *controller, QWidget *parent = nullptr);
+    ~SerialControlWidget() override;
 
     void refresh();
     void setPoints(int points);
     [[nodiscard]] int points() const;
+    void setDriverOverride(VnaDriverOverride driver_override);
+    [[nodiscard]] VnaDriverOverride driverOverride() const;
+
+signals:
+    void driverOverrideChanged(nanovna::VnaDriverOverride driver_override);
 
 private:
     void rebuildPorts();
     void toggleConnect();
     void loadReplayFile();
 
+    void updateModelComboEnabled();
+    [[nodiscard]] bool replaySelected() const;
+
     VnaController *controller_ = nullptr;
     QComboBox *port_combo_ = nullptr;
+    QComboBox *model_combo_ = nullptr;
     QPushButton *rescan_button_ = nullptr;
     QPushButton *connect_button_ = nullptr;
     QPushButton *load_replay_button_ = nullptr;
     QLabel *status_label_ = nullptr;
     QSpinBox *points_spin_ = nullptr;
     QSpinBox *bandwidth_spin_ = nullptr;
+    bool refreshing_ = false;
 };
 
 }  // namespace nanovna
