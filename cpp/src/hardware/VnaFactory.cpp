@@ -279,6 +279,22 @@ VnaDriverOverride vnaDriverOverrideFromKey(const QString &key, bool *ok)
     return parsed;
 }
 
+namespace {
+
+void requireV2BinaryIndicate(ITransport &transport, const QString &driver_name)
+{
+    const QString version = probeIndicate(transport);
+    if (version == QLatin1String("v2") || version == QLatin1String("lite_vna_64")) {
+        return;
+    }
+    const QString reply = version.isEmpty() ? QStringLiteral("no reply") : version;
+    throw HardwareError(
+        QStringLiteral("Selected %1 driver requires a V2 binary indicate reply on %2 (got %3)")
+            .arg(driver_name, transport.portName(), reply));
+}
+
+}  // namespace
+
 std::unique_ptr<VNA> createVnaWithOverride(ITransport &transport, VnaDriverOverride driver_override)
 {
     switch (driver_override) {
@@ -293,10 +309,13 @@ std::unique_ptr<VNA> createVnaWithOverride(ITransport &transport, VnaDriverOverr
         return createVna(transport, VnaKind::NanoVNA_H4);
     }
     case VnaDriverOverride::NanoVNA_V2:
+        requireV2BinaryIndicate(transport, QStringLiteral("NanoVNA-V2"));
         return createVna(transport, VnaKind::NanoVNA_V2);
     case VnaDriverOverride::VNA6000:
+        requireV2BinaryIndicate(transport, QStringLiteral("NanoRFE VNA6000"));
         return createVna(transport, VnaKind::VNA6000);
     case VnaDriverOverride::LiteVNA64:
+        requireV2BinaryIndicate(transport, QStringLiteral("LiteVNA 64 / 67"));
         return createVna(transport, VnaKind::LiteVNA64);
     default:
         throw HardwareError(QStringLiteral("unsupported VNA driver override"));

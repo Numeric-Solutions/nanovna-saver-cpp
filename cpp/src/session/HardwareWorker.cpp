@@ -56,7 +56,6 @@ void HardwareWorker::closeHardware()
         transport_.reset();
     }
     port_name_.clear();
-    driver_override_ = VnaDriverOverride::Auto;
     replay_mode_ = false;
 }
 
@@ -135,7 +134,6 @@ void HardwareWorker::connectSerial(const QString &port_name, VnaDriverOverride d
         vna_ = std::shared_ptr<VNA>(created.release());
         replay_mode_ = false;
         port_name_ = port_name;
-        driver_override_ = driver_override;
         sweep_.setVna(vna_);
         emit connected(currentInfo());
     } catch (const std::exception &ex) {
@@ -171,6 +169,9 @@ void HardwareWorker::setDevicePoints(int points)
         return;
     }
     try {
+        if (vna_->datapoints() == points) {
+            return;
+        }
         vna_->setDatapoints(points);
         emit deviceSettingsChanged(currentInfo());
     } catch (const std::exception &ex) {
@@ -185,6 +186,9 @@ void HardwareWorker::setDeviceBandwidth(int bandwidth_hz)
         return;
     }
     try {
+        if (vna_->bandwidth() == bandwidth_hz) {
+            return;
+        }
         vna_->setBandwidth(bandwidth_hz);
         emit deviceSettingsChanged(currentInfo());
     } catch (const std::exception &ex) {

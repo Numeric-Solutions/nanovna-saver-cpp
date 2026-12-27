@@ -41,6 +41,7 @@ class SweepControlWidget : public QGroupBox
 
 public:
     explicit SweepControlWidget(VnaController *controller, QWidget *parent = nullptr);
+    ~SweepControlWidget() override;
 
     void refresh();
     [[nodiscard]] SweepRange currentRange() const;
@@ -73,6 +74,9 @@ private:
     QProgressBar *progress_ = nullptr;
     QLabel *validation_label_ = nullptr;
     SweepRange last_valid_range_{};
+    std::int64_t validated_min_hz_ = 1;
+    std::int64_t validated_max_hz_ = 0;
+    bool validated_connected_ = false;
     bool syncing_ = false;
 };
 

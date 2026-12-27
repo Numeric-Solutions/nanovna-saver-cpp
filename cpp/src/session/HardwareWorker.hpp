@@ -78,7 +78,6 @@ private:
     std::shared_ptr<VNA> vna_;
     std::shared_ptr<ReplayVNA> replay_;
     QString port_name_;
-    VnaDriverOverride driver_override_ = VnaDriverOverride::Auto;
     bool replay_mode_ = false;
 };
 

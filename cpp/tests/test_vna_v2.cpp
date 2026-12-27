@@ -38,6 +38,7 @@ private slots:
     void liteVnaFrequencyRangeAndUsbMode();
     void detectV2LiteAndVna6000();
     void driverOverrideCreatesExpectedProfiles();
+    void forcedVna6000RejectsV1AndDrainsLeftoverBytes();
     void shortReadAndTimeout();
     void sixtyFourBitFrequencies();
     void delayedRegisterReplies();
@@ -220,6 +221,45 @@ void TestVnaV2::driverOverrideCreatesExpectedProfiles()
     QCOMPARE(nanovna::vnaDriverOverrideFromKey(QStringLiteral("nope"), &ok),
              nanovna::VnaDriverOverride::Auto);
     QVERIFY(!ok);
+}
+
+void TestVnaV2::forcedVna6000RejectsV1AndDrainsLeftoverBytes()
+{
+    {
+        nanovna::MockTransport port;
+        mock::V1Device device;
+        device.attach(port);
+        QVERIFY(port.open());
+        bool rejected = false;
+        QString message;
+        try {
+            auto vna = nanovna::createVnaWithOverride(port, nanovna::VnaDriverOverride::VNA6000);
+            Q_UNUSED(vna);
+        } catch (const nanovna::HardwareError &ex) {
+            rejected = true;
+            message = ex.qmessage();
+        }
+        QVERIFY(rejected);
+        QVERIFY(message.contains(QStringLiteral("V2 binary indicate")));
+        QVERIFY(message.contains(QStringLiteral("VNA6000")));
+    }
+    {
+        nanovna::MockTransport port;
+        mock::V2Device device;
+        device.hw_rev = 5;
+        device.attach(port);
+        QVERIFY(port.open());
+        QByteArray leftover;
+        leftover.append(static_cast<char>(0xFF));
+        leftover.append(static_cast<char>(0x00));
+        leftover.append(static_cast<char>(0xFF));
+        port.queueIncoming(leftover);
+        auto vna = nanovna::createVnaWithOverride(port, nanovna::VnaDriverOverride::VNA6000);
+        QCOMPARE(vna->name(), QStringLiteral("VNA6000"));
+        QCOMPARE(vna->sweepMaxFreqHz(), std::int64_t{6000000000});
+        QVERIFY(vna->version() != QStringLiteral("0.0.0"));
+        QVERIFY(vna->isValid());
+    }
 }
 
 void TestVnaV2::shortReadAndTimeout()

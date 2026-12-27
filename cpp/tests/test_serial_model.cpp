@@ -26,6 +26,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QtTest>
 
 #include <memory>
@@ -38,6 +39,7 @@ private slots:
     void modelComboDefaultsAndEmitsOverride();
     void modelComboDisabledWhileConnectingAndConnected();
     void connectPassesSelectedVna6000Override();
+    void connectedRefreshDoesNotSpinAndAllowsPoints201();
 };
 
 void TestSerialModel::modelComboDefaultsAndEmitsOverride()
@@ -53,9 +55,10 @@ void TestSerialModel::modelComboDefaultsAndEmitsOverride()
     QCOMPARE(model->itemText(3), QStringLiteral("NanoRFE VNA6000 (6 GHz)"));
     QCOMPARE(model->itemText(4), QStringLiteral("LiteVNA 64 / 67 (6.3 GHz)"));
     QCOMPARE(widget.driverOverride(), nanovna::VnaDriverOverride::Auto);
-    QVERIFY(model->isEnabled());
+    QVERIFY(!model->isEnabled());
     QVERIFY(model->toolTip().contains(QStringLiteral("Auto-detect")));
     QVERIFY(model->toolTip().contains(QStringLiteral("VNA6000")));
+    QVERIFY(model->toolTip().contains(QStringLiteral("serial VNAs only")));
 
     QSignalSpy spy(&widget, &nanovna::SerialControlWidget::driverOverrideChanged);
     widget.setDriverOverride(nanovna::VnaDriverOverride::VNA6000);
@@ -79,7 +82,7 @@ void TestSerialModel::modelComboDisabledWhileConnectingAndConnected()
     QVERIFY(model != nullptr);
     QVERIFY(port != nullptr);
     QVERIFY(connect != nullptr);
-    QVERIFY(model->isEnabled());
+    QVERIFY(!model->isEnabled());
     QVERIFY(port->isEnabled());
 
     widget.setDriverOverride(nanovna::VnaDriverOverride::VNA6000);
@@ -98,8 +101,8 @@ void TestSerialModel::modelComboDisabledWhileConnectingAndConnected()
     connect->click();
     QTRY_VERIFY_WITH_TIMEOUT(!controller.isConnected(), 5000);
     widget.refresh();
-    QVERIFY(model->isEnabled());
-    QCOMPARE(model->isEnabled(), port->isEnabled());
+    QVERIFY(!model->isEnabled());
+    QVERIFY(port->isEnabled());
     QCOMPARE(widget.driverOverride(), nanovna::VnaDriverOverride::VNA6000);
 }
 
@@ -133,6 +136,33 @@ void TestSerialModel::connectPassesSelectedVna6000Override()
         }
     }
     QVERIFY(saw_limits);
+    controller.disconnectDevice();
+}
+
+void TestSerialModel::connectedRefreshDoesNotSpinAndAllowsPoints201()
+{
+    nanovna::VnaController controller;
+    nanovna::SerialControlWidget widget(&controller);
+    widget.show();
+    controller.connectReplay();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    widget.refresh();
+
+    QSignalSpy info_spy(&controller, &nanovna::VnaController::deviceInfoChanged);
+    QTest::qWait(250);
+    QVERIFY2(info_spy.count() < 8,
+             qPrintable(QStringLiteral("idle deviceInfoChanged count %1").arg(info_spy.count())));
+
+    auto *points = widget.findChild<QSpinBox *>(QStringLiteral("serialPoints"));
+    QVERIFY(points != nullptr);
+    points->setFocus();
+    points->setValue(201);
+    QCOMPARE(widget.points(), 201);
+    QTest::qWait(50);
+    QCOMPARE(widget.points(), 201);
+    QMetaObject::invokeMethod(points, "editingFinished");
+    QTRY_COMPARE_WITH_TIMEOUT(controller.deviceInfo().datapoints, 201, 5000);
+    QCOMPARE(widget.points(), 201);
     controller.disconnectDevice();
 }
 

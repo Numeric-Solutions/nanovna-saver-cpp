@@ -38,6 +38,7 @@ class SerialControlWidget : public QGroupBox
 
 public:
     explicit SerialControlWidget(VnaController *controller, QWidget *parent = nullptr);
+    ~SerialControlWidget() override;
 
     void refresh();
     void setPoints(int points);
@@ -53,6 +54,9 @@ private:
     void toggleConnect();
     void loadReplayFile();
 
+    void updateModelComboEnabled();
+    [[nodiscard]] bool replaySelected() const;
+
     VnaController *controller_ = nullptr;
     QComboBox *port_combo_ = nullptr;
     QComboBox *model_combo_ = nullptr;
@@ -62,6 +66,7 @@ private:
     QLabel *status_label_ = nullptr;
     QSpinBox *points_spin_ = nullptr;
     QSpinBox *bandwidth_spin_ = nullptr;
+    bool refreshing_ = false;
 };
 
 }  // namespace nanovna
