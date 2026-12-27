@@ -503,6 +503,31 @@ QString pointMarkerShapeName(PointMarkerShape shape)
         return QStringLiteral("Cross");
     case PointMarkerShape::Diamond:
         return QStringLiteral("Diamond");
+    case PointMarkerShape::FilledCircle:
+        return QStringLiteral("FilledCircle");
+    }
+    return QStringLiteral("None");
+}
+
+QString pointMarkerShapeUiName(PointMarkerShape shape)
+{
+    switch (shape) {
+    case PointMarkerShape::None:
+        return QStringLiteral("None");
+    case PointMarkerShape::Point:
+        return QStringLiteral("Point");
+    case PointMarkerShape::Circle:
+        return QStringLiteral("Open Circle");
+    case PointMarkerShape::FilledCircle:
+        return QStringLiteral("Filled Circle");
+    case PointMarkerShape::Square:
+        return QStringLiteral("Square");
+    case PointMarkerShape::Triangle:
+        return QStringLiteral("Triangle");
+    case PointMarkerShape::Cross:
+        return QStringLiteral("Cross");
+    case PointMarkerShape::Diamond:
+        return QStringLiteral("Diamond");
     }
     return QStringLiteral("None");
 }
@@ -514,24 +539,146 @@ PointMarkerShape pointMarkerShapeFromName(const QString &name, bool *ok)
         {"None", PointMarkerShape::None},
         {"Point", PointMarkerShape::Point},
         {"Circle", PointMarkerShape::Circle},
+        {"Open Circle", PointMarkerShape::Circle},
+        {"OpenCircle", PointMarkerShape::Circle},
         {"Square", PointMarkerShape::Square},
         {"Triangle", PointMarkerShape::Triangle},
         {"Cross", PointMarkerShape::Cross},
         {"Diamond", PointMarkerShape::Diamond},
+        {"FilledCircle", PointMarkerShape::FilledCircle},
+        {"Filled Circle", PointMarkerShape::FilledCircle},
     };
-    for (int i = 0; i < 7; ++i) {
-        if (trimmed.compare(QLatin1String(entries[i].first), Qt::CaseInsensitive) == 0
-            || trimmed == QString::number(i)) {
+    for (const auto &entry : entries) {
+        if (trimmed.compare(QLatin1String(entry.first), Qt::CaseInsensitive) == 0) {
             if (ok != nullptr) {
                 *ok = true;
             }
-            return entries[i].second;
+            return entry.second;
         }
+    }
+    bool int_ok = false;
+    const int value = trimmed.toInt(&int_ok);
+    if (int_ok && value >= static_cast<int>(PointMarkerShape::None)
+        && value <= static_cast<int>(PointMarkerShape::FilledCircle)) {
+        if (ok != nullptr) {
+            *ok = true;
+        }
+        return static_cast<PointMarkerShape>(value);
     }
     if (ok != nullptr) {
         *ok = false;
     }
     return PointMarkerShape::None;
+}
+
+bool pointMarkerShapeIsPlotMarker(PointMarkerShape shape) noexcept
+{
+    return shape != PointMarkerShape::None && shape != PointMarkerShape::Point;
+}
+
+TraceDrawMode traceDrawMode(const TraceStyle &style) noexcept
+{
+    const bool draws_line = style.connected && style.lineStyle != LineStyle::None;
+    if (!draws_line) {
+        return pointMarkerShapeIsPlotMarker(style.markerShape) ? TraceDrawMode::Markers
+                                                               : TraceDrawMode::Dots;
+    }
+    if (style.markerShape == PointMarkerShape::None) {
+        return TraceDrawMode::LinesBetweenPoints;
+    }
+    return TraceDrawMode::LinesAndMarkers;
+}
+
+void applyTraceQuickEdit(TraceStyle &target, TraceQuickEditField field, const TraceStyle &patch)
+{
+    switch (field) {
+    case TraceQuickEditField::Hidden:
+        target.hidden = patch.hidden;
+        break;
+    case TraceQuickEditField::DrawMode:
+        target = applyTraceDrawMode(target, traceDrawMode(patch));
+        break;
+    case TraceQuickEditField::LineStyle:
+        target.lineStyle = patch.lineStyle;
+        break;
+    case TraceQuickEditField::LineWidth:
+        target.lineWidth = clampTraceLineWidth(patch.lineWidth);
+        break;
+    case TraceQuickEditField::MarkerShape:
+        target.markerShape = patch.markerShape;
+        break;
+    case TraceQuickEditField::MarkerSize:
+        target.markerSize = clampTraceMarkerSize(patch.markerSize);
+        break;
+    case TraceQuickEditField::Color:
+        target.lineColor = patch.lineColor;
+        target.markerColor = patch.markerColor;
+        target.markerUsesLineColor = patch.markerUsesLineColor;
+        break;
+    }
+}
+
+bool traceStyleHasVisibleGeometry(const TraceStyle &style) noexcept
+{
+    if (style.hidden) {
+        return false;
+    }
+    const bool draws_line = style.connected && style.lineStyle != LineStyle::None;
+    if (draws_line) {
+        return true;
+    }
+    if (style.markerShape != PointMarkerShape::None) {
+        return true;
+    }
+    // Disconnected traces with marker None still draw fallback dots.
+    return !style.connected;
+}
+
+TraceStyle applyTraceDrawMode(TraceStyle style, TraceDrawMode mode)
+{
+    const PointMarkerShape kept_marker = pointMarkerShapeIsPlotMarker(style.markerShape)
+                                             ? style.markerShape
+                                             : PointMarkerShape::Circle;
+    switch (mode) {
+    case TraceDrawMode::LinesBetweenPoints:
+        style.connected = true;
+        style.markerShape = PointMarkerShape::None;
+        if (style.lineStyle == LineStyle::None) {
+            style.lineStyle = LineStyle::Solid;
+        }
+        break;
+    case TraceDrawMode::Dots:
+        style.connected = false;
+        style.markerShape = PointMarkerShape::Point;
+        break;
+    case TraceDrawMode::Markers:
+        style.connected = false;
+        style.markerShape = kept_marker;
+        break;
+    case TraceDrawMode::LinesAndMarkers:
+        style.connected = true;
+        style.markerShape = kept_marker;
+        if (style.lineStyle == LineStyle::None) {
+            style.lineStyle = LineStyle::Solid;
+        }
+        break;
+    }
+    return style;
+}
+
+QString traceDrawModeName(TraceDrawMode mode)
+{
+    switch (mode) {
+    case TraceDrawMode::LinesBetweenPoints:
+        return QStringLiteral("Lines between points");
+    case TraceDrawMode::Dots:
+        return QStringLiteral("Dots");
+    case TraceDrawMode::Markers:
+        return QStringLiteral("Markers");
+    case TraceDrawMode::LinesAndMarkers:
+        return QStringLiteral("Lines and markers");
+    }
+    return QStringLiteral("Lines between points");
 }
 
 double clampTraceLineWidth(double width) noexcept
@@ -564,7 +711,7 @@ TraceStyle sanitizeTraceStyle(TraceStyle style, const TraceStyle &fallback)
         style.lineStyle = fallback.lineStyle;
     }
     if (static_cast<int>(style.markerShape) < static_cast<int>(PointMarkerShape::None)
-        || static_cast<int>(style.markerShape) > static_cast<int>(PointMarkerShape::Diamond)) {
+        || static_cast<int>(style.markerShape) > static_cast<int>(PointMarkerShape::FilledCircle)) {
         style.markerShape = fallback.markerShape;
     }
     if (!std::isfinite(style.markerSize)) {

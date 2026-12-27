@@ -41,6 +41,7 @@ public:
     void resetZoom() override;
     [[nodiscard]] QString chartTitle() const override;
     [[nodiscard]] std::vector<TraceStyleListEntry> traceStyleEntries() const override;
+    [[nodiscard]] std::vector<TraceHitPolyline> traceHitPolylines() const override;
     [[nodiscard]] PixelPoint markerAnchorPixel(const ChartMarker &marker) const override;
     [[nodiscard]] bool markerSlotVisible(MarkerTraceSlot slot) const override;
     [[nodiscard]] std::int64_t frequencyAtPixel(double pixel_x, double pixel_y) const override;

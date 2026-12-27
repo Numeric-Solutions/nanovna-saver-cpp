@@ -57,6 +57,7 @@ private slots:
     void corruptDriverOverrideFallsBackToAuto();
     void colorPickerPaletteSettingsRoundTrip();
     void corruptColorPickerPaletteFallsBackToClassicMaterial();
+    void filledCircleTraceStyleRoundTripAndCircleCompat();
 };
 
 void TestUiModels::startStopCenterSpanSync()
@@ -484,6 +485,34 @@ void TestUiModels::corruptColorPickerPaletteFallsBackToClassicMaterial()
 
     settings.setValue(QStringLiteral("display/colorPickerPalette"), QStringLiteral("GNOME HIG"));
     QCOMPARE(nanovna::loadColorPickerPalette(settings), nanovna::ColorPaletteId::GnomeHig);
+}
+
+void TestUiModels::filledCircleTraceStyleRoundTripAndCircleCompat()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("trace-filled.ini")), QSettings::IniFormat);
+    nanovna::TraceStyleSet styles = nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark);
+    styles.primary.markerShape = nanovna::PointMarkerShape::FilledCircle;
+    styles.overlay.markerShape = nanovna::PointMarkerShape::Circle;
+    nanovna::saveTraceStyles(settings, styles);
+    settings.sync();
+    QCOMPARE(settings.value(QStringLiteral("trace/primary/markerShape")).toString(),
+             QStringLiteral("FilledCircle"));
+    QCOMPARE(settings.value(QStringLiteral("trace/overlay/markerShape")).toString(),
+             QStringLiteral("Circle"));
+
+    const nanovna::TraceStyleSet loaded =
+        nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark);
+    QCOMPARE(loaded.primary.markerShape, nanovna::PointMarkerShape::FilledCircle);
+    QCOMPARE(loaded.overlay.markerShape, nanovna::PointMarkerShape::Circle);
+
+    settings.setValue(QStringLiteral("trace/primary/markerShape"), QStringLiteral("Circle"));
+    settings.setValue(QStringLiteral("trace/reference/markerShape"), QStringLiteral("Filled Circle"));
+    const nanovna::TraceStyleSet compat =
+        nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark);
+    QCOMPARE(compat.primary.markerShape, nanovna::PointMarkerShape::Circle);
+    QCOMPARE(compat.reference.markerShape, nanovna::PointMarkerShape::FilledCircle);
 }
 
 QTEST_MAIN(TestUiModels)

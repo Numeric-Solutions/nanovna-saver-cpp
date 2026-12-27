@@ -95,6 +95,7 @@ nanovna_add_chart_test(test_smith_geometry test_smith_geometry.cpp)
 nanovna_add_chart_test(test_trace_style test_trace_style.cpp)
 nanovna_add_chart_test(test_overlay_math test_overlay_math.cpp)
 nanovna_add_chart_test(test_axis_settings test_axis_settings.cpp)
+nanovna_add_chart_test(test_trace_hit test_trace_hit.cpp)
 
 function(nanovna_add_session_test target)
     qt_add_executable(${target} ${ARGN})
@@ -272,6 +273,25 @@ target_include_directories(test_marker_drag
 nanovna_set_warnings(test_marker_drag)
 add_test(NAME test_marker_drag COMMAND test_marker_drag)
 set_tests_properties(test_marker_drag PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 60
+)
+
+qt_add_executable(test_trace_context_menu test_trace_context_menu.cpp)
+target_link_libraries(test_trace_context_menu
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_trace_context_menu
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_trace_context_menu)
+add_test(NAME test_trace_context_menu COMMAND test_trace_context_menu)
+set_tests_properties(test_trace_context_menu PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 60
 )

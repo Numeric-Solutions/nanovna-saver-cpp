@@ -30,6 +30,7 @@
 #include "ui/charts/MarkerModel.hpp"
 #include "ui/charts/MarkerStyle.hpp"
 #include "ui/charts/OverlaySignal.hpp"
+#include "ui/charts/TraceHit.hpp"
 #include "ui/charts/TraceStyle.hpp"
 
 #include <QCanvasPainterWidget>
@@ -94,6 +95,12 @@ public:
     void setChartKind(ChartKind kind);
     [[nodiscard]] ChartKind chartKind() const noexcept { return chart_kind_; }
     void fillContextMenu(QMenu *menu);
+    void fillTraceContextMenu(QMenu *menu, TraceStyleSlot slot);
+    [[nodiscard]] TraceContextHit hitTestVisibleTrace(double pixel_x, double pixel_y) const;
+    [[nodiscard]] virtual std::vector<TraceHitPolyline> traceHitPolylines() const;
+    [[nodiscard]] virtual bool canMoveTraceToOppositeAxis(TraceStyleSlot slot) const;
+    virtual void moveTraceToOppositeAxis(TraceStyleSlot slot);
+    [[nodiscard]] QString traceContextTitle(TraceStyleSlot slot) const;
 
     void setHoverDisplay(bool show_hover, bool show_crosshairs);
     void setHoverMenuState(bool persistent_hover, bool persistent_crosshairs);
@@ -119,6 +126,8 @@ signals:
     void markerActivated(int id);
     void popOutToggleRequested();
     void traceStyleRequested();
+    void traceModifyRequested(int slot);
+    void traceQuickEditRequested(int slot, int field, const TraceStyle &patch);
     void markerStyleRequested();
     void axisSettingsRequested(int axis);
     void viewportChanged();
@@ -178,6 +187,10 @@ protected:
     void applyMarkerDrag(double pixel_x, double pixel_y);
     [[nodiscard]] bool plotContains(double pixel_x, double pixel_y) const;
     [[nodiscard]] std::vector<MarkerAnchorSample> markerAnchorSamples() const;
+    void seriesToHitPixels(const std::vector<ChartPoint> &series, bool right_y,
+                           std::vector<PixelPoint> *pixels, std::vector<char> *valid) const;
+    void applyTraceQuickEditField(TraceStyleSlot slot, TraceQuickEditField field, const TraceStyle &patch);
+    void closeContextMenus(QMenu *menu) const;
 
     ChartTheme theme_ = ChartTheme::dark();
     TraceStyleSet trace_styles_ = defaultTraceStyles(ChartThemeMode::Dark);

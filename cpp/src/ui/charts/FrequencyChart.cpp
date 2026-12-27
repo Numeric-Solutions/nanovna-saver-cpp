@@ -40,6 +40,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <utility>
 
 namespace nanovna {
 namespace {
@@ -672,6 +673,55 @@ QString FrequencyChart::formatOverlayReadout(const HoverHit &hit) const
         }
     }
     return text;
+}
+
+std::vector<TraceHitPolyline> FrequencyChart::traceHitPolylines() const
+{
+    std::vector<TraceHitPolyline> traces;
+    const auto append = [&](TraceStyleSlot slot, const std::vector<ChartPoint> &series, bool right_y) {
+        const TraceStyle &style = traceStyleForSlot(trace_styles_, slot);
+        if (!traceStyleHasVisibleGeometry(style) || series.empty()) {
+            return;
+        }
+        TraceHitPolyline poly;
+        poly.slot = slot;
+        poly.visible = true;
+        poly.connected = style.connected && style.lineStyle != LineStyle::None;
+        seriesToHitPixels(series, right_y, &poly.pixels, &poly.valid);
+        traces.push_back(std::move(poly));
+    };
+    append(TraceStyleSlot::Reference, reference_series_, false);
+    append(TraceStyleSlot::Primary, live_series_, false);
+    if (usesSecondaryLeftTrace()) {
+        append(TraceStyleSlot::Reference, secondary_reference_series_, false);
+        append(TraceStyleSlot::Overlay, secondary_series_, false);
+    }
+    if (overlayDataAvailable()) {
+        const bool right_y = resolved_axis_ == ResolvedOverlayAxis::RightY;
+        const TraceStyleSlot overlay_slot =
+            usesSecondaryLeftTrace() ? TraceStyleSlot::Tertiary : TraceStyleSlot::Overlay;
+        append(TraceStyleSlot::Reference, overlay_reference_series_, right_y);
+        append(overlay_slot, overlay_series_, right_y);
+    }
+    return traces;
+}
+
+bool FrequencyChart::canMoveTraceToOppositeAxis(TraceStyleSlot slot) const
+{
+    if (!overlayDataAvailable()) {
+        return false;
+    }
+    const TraceStyleSlot overlay_slot =
+        usesSecondaryLeftTrace() ? TraceStyleSlot::Tertiary : TraceStyleSlot::Overlay;
+    return slot == overlay_slot;
+}
+
+void FrequencyChart::moveTraceToOppositeAxis(TraceStyleSlot slot)
+{
+    if (!canMoveTraceToOppositeAxis(slot)) {
+        return;
+    }
+    setOverlayAxis(hasRightYAxis() ? OverlayAxis::LeftY : OverlayAxis::RightY);
 }
 
 void FrequencyChart::populateContextMenu(QMenu *menu)

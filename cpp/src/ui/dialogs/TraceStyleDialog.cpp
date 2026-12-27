@@ -184,13 +184,22 @@ void TraceStyleDialog::buildUi()
     marker_shape_ = new QComboBox(right);
     marker_shape_->setObjectName(QStringLiteral("traceMarkerShape"));
     marker_shape_->setToolTip(QStringLiteral("Marker drawn at each sample"));
-    marker_shape_->addItem(QStringLiteral("None"), static_cast<int>(PointMarkerShape::None));
-    marker_shape_->addItem(QStringLiteral("Point"), static_cast<int>(PointMarkerShape::Point));
-    marker_shape_->addItem(QStringLiteral("Circle"), static_cast<int>(PointMarkerShape::Circle));
-    marker_shape_->addItem(QStringLiteral("Square"), static_cast<int>(PointMarkerShape::Square));
-    marker_shape_->addItem(QStringLiteral("Triangle"), static_cast<int>(PointMarkerShape::Triangle));
-    marker_shape_->addItem(QStringLiteral("Cross"), static_cast<int>(PointMarkerShape::Cross));
-    marker_shape_->addItem(QStringLiteral("Diamond"), static_cast<int>(PointMarkerShape::Diamond));
+    marker_shape_->addItem(pointMarkerShapeUiName(PointMarkerShape::None),
+                           static_cast<int>(PointMarkerShape::None));
+    marker_shape_->addItem(pointMarkerShapeUiName(PointMarkerShape::Point),
+                           static_cast<int>(PointMarkerShape::Point));
+    marker_shape_->addItem(pointMarkerShapeUiName(PointMarkerShape::Circle),
+                           static_cast<int>(PointMarkerShape::Circle));
+    marker_shape_->addItem(pointMarkerShapeUiName(PointMarkerShape::FilledCircle),
+                           static_cast<int>(PointMarkerShape::FilledCircle));
+    marker_shape_->addItem(pointMarkerShapeUiName(PointMarkerShape::Square),
+                           static_cast<int>(PointMarkerShape::Square));
+    marker_shape_->addItem(pointMarkerShapeUiName(PointMarkerShape::Triangle),
+                           static_cast<int>(PointMarkerShape::Triangle));
+    marker_shape_->addItem(pointMarkerShapeUiName(PointMarkerShape::Cross),
+                           static_cast<int>(PointMarkerShape::Cross));
+    marker_shape_->addItem(pointMarkerShapeUiName(PointMarkerShape::Diamond),
+                           static_cast<int>(PointMarkerShape::Diamond));
 
     marker_size_ = new DecimalSpinBox(right);
     marker_size_->setObjectName(QStringLiteral("traceMarkerSize"));
@@ -397,6 +406,40 @@ void TraceStyleDialog::setTraceEntries(const std::vector<TraceStyleListEntry> &e
         const bool previous_applying = applying_;
         applying_ = true;
         loadEditors(traceStyleForSlot(current_, selected_slot_));
+        applying_ = previous_applying;
+    }
+}
+
+void TraceStyleDialog::selectSlot(TraceStyleSlot slot)
+{
+    const int row = indexOfSlot(slot);
+    if (row < 0 || trace_list_ == nullptr) {
+        return;
+    }
+    if (trace_list_->currentRow() != row) {
+        trace_list_->setCurrentRow(row);
+        return;
+    }
+    selected_slot_ = slot;
+    const bool previous_applying = applying_;
+    applying_ = true;
+    loadEditors(traceStyleForSlot(current_, selected_slot_));
+    applying_ = previous_applying;
+}
+
+void TraceStyleDialog::syncQuickEdit(TraceStyleSlot slot, TraceQuickEditField field, const TraceStyle &patch)
+{
+    TraceStyle original_slot = traceStyleForSlot(original_, slot);
+    TraceStyle current_slot = traceStyleForSlot(current_, slot);
+    applyTraceQuickEdit(original_slot, field, patch);
+    applyTraceQuickEdit(current_slot, field, patch);
+    setTraceStyleForSlot(original_, slot, original_slot);
+    setTraceStyleForSlot(current_, slot, current_slot);
+    refreshTraceList();
+    if (selected_slot_ == slot) {
+        const bool previous_applying = applying_;
+        applying_ = true;
+        loadEditors(current_slot);
         applying_ = previous_applying;
     }
 }
