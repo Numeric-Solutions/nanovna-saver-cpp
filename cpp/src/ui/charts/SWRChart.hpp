@@ -42,6 +42,9 @@ protected:
     void adjustAutoLeftYBounds(double &y_min, double &y_max) const override;
 
 private:
+    [[nodiscard]] bool leftOverlayHasValueBelow(double threshold) const;
+    void floorAutoSwrYMin(double &y_min) const;
+
     double clamp_max_ = kSwrDisplayClamp;
 };
 

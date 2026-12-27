@@ -1291,9 +1291,30 @@ void TestAxisDialog::autoScaleYPaddingAndSpecialCharts()
     QVERIFY(delay.viewport().yMax() > delay.viewport().yMin());
 
     nanovna::SWRChart swr;
-    swr.setLiveData(sweep);
-    QVERIFY(swr.viewport().yMin() <= 1.0);
+    const std::vector<nanovna::Datapoint> swr_sweep{
+        {1000000, 0.0196078431372549, 0.0},
+        {2000000, 0.3, 0.0},
+        {3000000, 0.6666666666666666, 0.0},
+    };
+    swr.setLiveData(swr_sweep);
+    QCOMPARE(swr.viewport().yMin(), 1.0);
     QVERIFY(swr.viewport().yMax() >= 3.0);
+    nanovna::ChartAxisRange manual_swr = swr.cartesianAxisRange();
+    manual_swr.autoRangeY = false;
+    manual_swr.yMin = -0.5;
+    manual_swr.yMax = 6.0;
+    swr.applyCartesianAxisRange(manual_swr);
+    QCOMPARE(swr.viewport().yMin(), -0.5);
+    QCOMPARE(swr.viewport().yMax(), 6.0);
+
+    nanovna::SWRChart swr_overlay;
+    swr_overlay.setChartKind(nanovna::ChartKind::Swr);
+    swr_overlay.setPortSweeps(swr_sweep, swr_sweep, {}, {});
+    swr_overlay.setLiveData(swr_sweep);
+    swr_overlay.setOverlaySignal(nanovna::OverlaySignal::S11Real);
+    swr_overlay.setOverlayAxis(nanovna::OverlayAxis::LeftY);
+    QCOMPARE(swr_overlay.resolvedOverlayAxis(), nanovna::ResolvedOverlayAxis::LeftY);
+    QVERIFY(swr_overlay.viewport().yMin() < 1.0);
 
     nanovna::PhaseChart phase;
     phase.setChartKind(nanovna::ChartKind::PhaseS11);

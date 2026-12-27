@@ -45,6 +45,14 @@ int decimalsForStep(double step)
     return std::clamp(decimals, 0, 12);
 }
 
+QString stripSignedZero(QString text)
+{
+    if (text == QLatin1String("-0")) {
+        return QStringLiteral("0");
+    }
+    return text;
+}
+
 }  // namespace
 
 double nice125Step(double raw_step)
@@ -86,10 +94,7 @@ QString formatLinearTick(double value, double step)
             text.chop(1);
         }
     }
-    if (value < 0.0 && !text.startsWith(QLatin1Char('-'))) {
-        text.prepend(QLatin1Char('-'));
-    }
-    return text;
+    return stripSignedZero(std::move(text));
 }
 
 QString formatFrequencyTick(double freq_hz, double step_hz)
@@ -138,10 +143,7 @@ QString formatFrequencyTick(double freq_hz, double step_hz)
             text.chop(1);
         }
     }
-    if (freq_hz < 0.0 && !text.startsWith(QLatin1Char('-'))) {
-        text.prepend(QLatin1Char('-'));
-    }
-    return text + suffix;
+    return stripSignedZero(std::move(text)) + suffix;
 }
 
 double niceTickStep(double min_value, double max_value, int target_count)

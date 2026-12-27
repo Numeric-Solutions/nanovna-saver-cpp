@@ -260,7 +260,7 @@ DataBounds seriesBounds(const std::vector<ChartPoint> &series, double pad_fracti
             bounds.x_max += x_pad;
         }
     }
-    const double y_pad = std::max(bounds.ySpan() * pad_fraction, 1e-9);
+    const double y_pad = std::max(bounds.ySpan() * pad, 1e-9);
     bounds.y_min -= y_pad;
     bounds.y_max += y_pad;
     if (min_y_span > 0.0 && bounds.ySpan() < min_y_span) {

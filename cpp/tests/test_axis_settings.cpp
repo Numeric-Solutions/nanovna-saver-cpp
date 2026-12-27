@@ -405,6 +405,8 @@ void TestAxisSettings::negativeFrequencyTickLabelsKeepMinus()
     QVERIFY(nanovna::formatFrequencyTick(-5.0e7, 0.0).startsWith(QLatin1Char('-')));
     QCOMPARE(nanovna::formatLinearTick(-1.25, 0.05), QStringLiteral("-1.25"));
     QCOMPARE(nanovna::formatLinearTick(-3.0, 1.0), QStringLiteral("-3"));
+    QCOMPARE(nanovna::formatLinearTick(-0.04, 0.1), QStringLiteral("0"));
+    QCOMPARE(nanovna::formatFrequencyTick(-100.0, 1.0e7), QStringLiteral("0M"));
 
     const auto ticks = nanovna::generateNiceTicks(-2.0e8, 2.0e8, 4, nanovna::TickKind::FrequencyHz);
     QVERIFY(ticks.size() >= 2);
