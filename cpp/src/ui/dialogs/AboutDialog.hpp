@@ -24,6 +24,7 @@
 #include <QUrl>
 
 class QLabel;
+class QShowEvent;
 
 namespace nanovna {
 
@@ -37,8 +38,14 @@ public:
     [[nodiscard]] static QUrl repositoryUrl();
     [[nodiscard]] static QUrl userGuideUrl();
     [[nodiscard]] QString aboutHtml() const;
+    [[nodiscard]] QLabel *bodyLabel() const noexcept { return body_; }
+
+protected:
+    void showEvent(QShowEvent *event) override;
 
 private:
+    void fitToContents();
+
     QLabel *body_ = nullptr;
 };
 

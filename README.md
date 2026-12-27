@@ -24,7 +24,7 @@ generate golden vectors in [`cpp/tests/golden/`](cpp/tests/golden/). See
 | --- | --- |
 | Runtime | Native C++20 / Qt 6.12 desktop application. No Python, NumPy, SciPy, or PySide6 runtime is required to run the GUI. |
 | Charts | GPU-accelerated Qt Canvas Painter (`QCanvasPainterWidget` / QRhi). |
-| Hardware | NanoVNA / NanoVNA-H4 (V1 ASCII), NanoVNA-V2 / NanoRFE VNA6000 (V2 binary), LiteVNA 64 / LiteVNA 67 (binary), plus **ReplayVNA** offline mode. **LibreVNA is out of scope.** |
+| Hardware | NanoVNA / NanoVNA-H / NanoVNA-H4 (V1 ASCII), NanoVNA-V2 (V2 binary; auto-detect currently uses S-A-A-2 limits of 3–4.4 GHz), LiteVNA 64 / LiteVNA 67 (binary), plus **ReplayVNA** offline mode. The 6 GHz NanoRFE VNA6000 driver profile exists in `nanovna_hardware` and is not yet selectable from the GUI. **LibreVNA is out of scope.** |
 | Python reference | Upstream Python sources stay under `src/NanoVNASaver/` as the golden numerical reference. |
 | Plotting & UI (PRs #10–#14) | See the list below. |
 
@@ -65,10 +65,11 @@ Optional: `libhdf5-dev` for Igor Pro `.h5xp` export
 ### Linux
 
 ```bash
-sudo apt-get install -y ninja-build pkg-config libhdf5-dev \
+sudo apt-get install -y cmake g++ ninja-build pkg-config libhdf5-dev \
   libgl1-mesa-dev libglu1-mesa-dev libegl1-mesa-dev \
   libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
   '^libxcb.*-dev' libx11-xcb-dev libfontconfig1-dev
+# Clang is also supported: install clang instead of, or in addition to, g++.
 
 cmake -S cpp -B cpp/build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
@@ -88,6 +89,7 @@ cmake -S cpp -B cpp/build -G Ninja ^
   -DCMAKE_PREFIX_PATH=C:\Qt\6.12.1\msvc2022_64 ^
   -DNANOVNA_ENABLE_IGOR_H5XP=OFF
 cmake --build cpp/build --config Release
+set PATH=C:\Qt\6.12.1\msvc2022_64\bin;%PATH%
 ctest --test-dir cpp/build --output-on-failure -C Release
 ```
 

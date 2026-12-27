@@ -23,9 +23,14 @@
 #include "core/version.hpp"
 
 #include <QDialogButtonBox>
+#include <QFrame>
 #include <QLabel>
+#include <QScrollArea>
+#include <QShowEvent>
 #include <QVBoxLayout>
 #include <QtGlobal>
+
+#include <algorithm>
 
 namespace nanovna {
 
@@ -44,9 +49,8 @@ AboutDialog::AboutDialog(QWidget *parent)
     : QDialog(parent)
 {
     setObjectName(QStringLiteral("aboutDialog"));
-    setWindowTitle(QStringLiteral("About NanoVNA Saver"));
+    setWindowTitle(QStringLiteral("About NanoVNA-Saver C++"));
     setModal(true);
-    resize(560, 480);
 
     auto *layout = new QVBoxLayout(this);
     auto *title = new QLabel(QStringLiteral("<h2>NanoVNA Saver (C++20 / Qt 6.12)</h2>"), this);
@@ -64,6 +68,7 @@ AboutDialog::AboutDialog(QWidget *parent)
     body_->setTextFormat(Qt::RichText);
     body_->setOpenExternalLinks(true);
     body_->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    body_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     body_->setText(
         QStringLiteral(
             "<p>Numeric Solutions fork of NanoVNA-Saver.<br>"
@@ -74,9 +79,11 @@ AboutDialog::AboutDialog(QWidget *parent)
             "Qt Canvas Painter charts. No Python runtime is required.</p>"
             "<p><b>Highlights</b></p>"
             "<ul>"
-            "<li>Supported VNAs: NanoVNA / NanoVNA-H4 (V1 ASCII), NanoVNA-V2 / "
-            "NanoRFE VNA6000 (V2 binary), LiteVNA 64 / LiteVNA 67, plus ReplayVNA "
-            "offline mode. LibreVNA is out of scope.</li>"
+            "<li>Supported VNAs: NanoVNA / NanoVNA-H / NanoVNA-H4 (V1 ASCII), "
+            "NanoVNA-V2 (V2 binary; auto-detect currently uses S-A-A-2 limits of "
+            "3–4.4 GHz), LiteVNA 64 / LiteVNA 67, plus ReplayVNA offline mode. "
+            "The 6 GHz NanoRFE VNA6000 driver profile exists in nanovna_hardware "
+            "and is not yet selectable from the GUI. LibreVNA is out of scope.</li>"
             "<li>Signal overlays and an independent Right Y-axis</li>"
             "<li>SAS JMP-style 3-zone axis drag</li>"
             "<li>Igor-style Trace Style and Axis Settings dialogs</li>"
@@ -98,11 +105,42 @@ AboutDialog::AboutDialog(QWidget *parent)
             "<a href=\"%6\">User Guide</a></p>")
             .arg(coreVersion(), coreLicense(), QString::fromLatin1(qVersion()), h5xp,
                  repositoryUrl().toString(), userGuideUrl().toString()));
-    layout->addWidget(body_, 1);
+
+    auto *scroll = new QScrollArea(this);
+    scroll->setObjectName(QStringLiteral("aboutScroll"));
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setWidget(body_);
+    layout->addWidget(scroll, 1);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     layout->addWidget(buttons);
+
+    fitToContents();
+}
+
+void AboutDialog::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    fitToContents();
+}
+
+void AboutDialog::fitToContents()
+{
+    if (body_ == nullptr) {
+        return;
+    }
+    constexpr int kContentWidth = 560;
+    body_->setMinimumWidth(kContentWidth);
+    const int body_height = std::max(body_->heightForWidth(kContentWidth), body_->sizeHint().height());
+    body_->setMinimumHeight(body_height);
+
+    const int title_height = 48;
+    const int button_height = 40;
+    const int chrome = 36;
+    resize(kContentWidth + 48, title_height + body_height + button_height + chrome);
 }
 
 QString AboutDialog::aboutHtml() const

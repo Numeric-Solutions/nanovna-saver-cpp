@@ -27,6 +27,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QtTest>
@@ -54,6 +55,7 @@ class TestHelpAbout : public QObject
 private slots:
     void initTestCase();
     void aboutDialogRichTextAndLinks();
+    void aboutDialogBodyFitsHeightForWidth();
     void helpMenuActionsExistAndAreWired();
     void userGuideActionOpensGuideUrlWithoutBrowser();
 };
@@ -85,12 +87,15 @@ void TestHelpAbout::initTestCase()
     QStandardPaths::setTestModeEnabled(true);
     QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
     QApplication::setApplicationName(QStringLiteral("test_help_about"));
+    QSettings settings;
+    settings.clear();
 }
 
 void TestHelpAbout::aboutDialogRichTextAndLinks()
 {
     nanovna::AboutDialog dialog;
     QCOMPARE(dialog.objectName(), QStringLiteral("aboutDialog"));
+    QCOMPARE(dialog.windowTitle(), QStringLiteral("About NanoVNA-Saver C++"));
 
     auto *title = dialog.findChild<QLabel *>(QStringLiteral("aboutTitle"));
     QVERIFY(title != nullptr);
@@ -110,6 +115,8 @@ void TestHelpAbout::aboutDialogRichTextAndLinks()
     QVERIFY(html.contains(QStringLiteral("NanoVNA-Saver/nanovna-saver")));
     QVERIFY(html.contains(QStringLiteral("Qt Canvas Painter")));
     QVERIFY(html.contains(QStringLiteral("LiteVNA 64 / LiteVNA 67")));
+    QVERIFY(html.contains(QStringLiteral("S-A-A-2")));
+    QVERIFY(html.contains(QStringLiteral("VNA6000")));
     QVERIFY(html.contains(QStringLiteral("Right Y-axis")));
     QVERIFY(html.contains(QStringLiteral("JMP-style 3-zone")));
     QVERIFY(html.contains(QStringLiteral(".itx")));
@@ -121,6 +128,26 @@ void TestHelpAbout::aboutDialogRichTextAndLinks()
     QCOMPARE(nanovna::AboutDialog::userGuideUrl(),
              QUrl(QStringLiteral(
                  "https://github.com/Numeric-Solutions/nanovna-saver-cpp/blob/main/docs/USER_GUIDE.md")));
+}
+
+void TestHelpAbout::aboutDialogBodyFitsHeightForWidth()
+{
+    nanovna::AboutDialog dialog;
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    QCoreApplication::processEvents();
+
+    QLabel *body = dialog.bodyLabel();
+    QVERIFY(body != nullptr);
+    QVERIFY(body->width() > 0);
+    const int needed = body->heightForWidth(body->width());
+    QVERIFY2(needed > 0, "About body heightForWidth should be positive");
+    QVERIFY2(body->height() >= needed,
+             qPrintable(QStringLiteral("About body height %1 is less than heightForWidth %2")
+                            .arg(body->height())
+                            .arg(needed)));
+    QVERIFY(dialog.aboutHtml().contains(QStringLiteral("GitHub repository")));
+    QVERIFY(dialog.aboutHtml().contains(QStringLiteral("User Guide")));
 }
 
 void TestHelpAbout::helpMenuActionsExistAndAreWired()
@@ -145,6 +172,9 @@ void TestHelpAbout::helpMenuActionsExistAndAreWired()
     QVERIFY(dialog != nullptr);
     QVERIFY(dialog->isVisible());
     QVERIFY(dialog->aboutHtml().contains(nanovna::AboutDialog::userGuideUrl().toString()));
+    QLabel *body = dialog->bodyLabel();
+    QVERIFY(body != nullptr);
+    QVERIFY(body->height() >= body->heightForWidth(body->width()));
     dialog->hide();
 }
 

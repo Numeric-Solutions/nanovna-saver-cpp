@@ -25,14 +25,17 @@ Supported families:
 | Family | Protocol |
 | --- | --- |
 | NanoVNA / NanoVNA-H / NanoVNA-H4 | V1 ASCII |
-| NanoVNA-V2 / NanoRFE VNA6000 | V2 binary |
+| NanoVNA-V2 | V2 binary. Auto-detect currently uses S-A-A-2 limits (3–4.4 GHz). |
 | LiteVNA 64 / LiteVNA 67 | LiteVNA binary (50 kHz–6.3 GHz) |
 
-**LibreVNA is not supported.** After connect, the panel shows the device
-name, firmware, frequency limits, point count, and IF bandwidth.
+The 6 GHz NanoRFE VNA6000 driver profile exists in `nanovna_hardware` and
+is not yet selectable from the GUI. **LibreVNA is not supported.** After
+connect, the panel shows the device name, firmware, frequency limits,
+point count, and IF bandwidth.
 
-**Points** (11–4096, default 101) and **Bandwidth** (Hz) apply while
-connected.
+**Points** defaults to 11–4096 (initial value 101). After connect, the
+maximum rises to the device's highest valid point count, up to 25601 on
+LiteVNA. **Bandwidth** (Hz) applies while connected.
 
 ### Open a Touchstone file or ReplayVNA
 
@@ -43,6 +46,7 @@ connected.
   **Clear Recent** empties the list.
 - **Load Replay Touchstone…** loads a file into ReplayVNA. If ReplayVNA is
   not already connected, this also connects it.
+- **File → Quit** closes the application.
 
 ReplayVNA is the offline / demo backend. It can replay a Touchstone file or
 run a synthetic sweep without USB hardware.
@@ -65,7 +69,7 @@ Buttons and shortcuts:
 | Control | Action |
 | --- | --- |
 | **Sweep** | Start a sweep in the selected mode |
-| **Stop** / `Esc` | Stop the current sweep |
+| **Stop** / **Sweep → Stop** / `Esc` | Stop the current sweep |
 | `F5` or **Sweep → Single Sweep** | Force a single sweep |
 | **Freeze / Pause** / `Space` | Pause acquisition and display updates. `Space` works unless focus is in a line edit, spin box, combo box, or button. The button reads **Resume** while frozen. |
 
@@ -94,8 +98,8 @@ Then:
 
 - **Apply** — compute and apply calibration (stop the sweep first)
 - **Reset** — clear captured standards and calibration
-- **Save .cal** / **Load .cal** — calibration files; `.cal` is appended when
-  the chosen path has no suffix
+- **Save .cal** / **Load .cal** — calibration files; `.cal` is appended
+  whenever the filename does not already end in `.cal`
 
 The status bar shows **1-port SOL** or **2-port SOLT** after a successful
 apply.
@@ -155,6 +159,11 @@ the left Y-axis (legend **Re** and **Im**).
 floating window and a **Dock Back** button. Closing the floating window
 docks the chart back. **Dock Back to Main Window** on the chart menu does
 the same.
+
+Main-window shortcuts (`F5`, `Esc`, `Space`, `Ctrl+0`, `Ctrl+O` / `Ctrl+S` /
+`Ctrl+E`) apply when the main window is focused. Chart-local shortcuts
+(`H`, hold `C` / `X`, chart arrow keys, and `Alt+Arrows`) also work inside
+a focused pop-out chart window.
 
 ## Signal overlays and Right Y-axis
 
@@ -239,24 +248,27 @@ enabled. Click a marker row to make it the active marker (highlighted).
 
 ### Shortcut reference
 
-| Shortcut | Action |
-| --- | --- |
-| `F5` | Single Sweep |
-| `Esc` | Stop |
-| `Ctrl+0` | Reset All Zooms |
-| `Ctrl+O` | Open sweep (Touchstone) |
-| `Ctrl+S` | Save Touchstone |
-| `Ctrl+E` | Export CSV |
-| `Space` | Freeze / Pause, unless focus is in a line edit, spin box, combo box, or button |
-| `H` | Cycle persistent hover mode |
-| Hold `C` | Momentary hover readout |
-| Hold `X` | Momentary hover + crosshairs |
-| `Alt+Left` / `Alt+Right` | Step the active marker by 1% of the sweep span |
-| `Alt+Up` / `Alt+Down` | Step the active marker by 5% of the sweep span |
-| `Alt+Shift+Arrows` | Step every enabled marker by the same 1% / 5% |
-| Chart-focused `Left` / `Right` | Step the active marker by 1% |
-| Chart-focused `Up` / `Down` | Step the active marker by 5% |
-| Chart-focused `Shift+Arrows` | Step every enabled marker |
+Main-window shortcuts apply when the main window is focused. Chart-local
+shortcuts also work inside a focused pop-out chart window.
+
+| Shortcut | Scope | Action |
+| --- | --- | --- |
+| `F5` | Main window | Single Sweep |
+| `Esc` | Main window | Stop |
+| `Ctrl+0` | Main window | Reset All Zooms |
+| `Ctrl+O` | Main window | Open sweep (Touchstone) |
+| `Ctrl+S` | Main window | Save Touchstone |
+| `Ctrl+E` | Main window | Export CSV |
+| `Space` | Main window | Freeze / Pause, unless focus is in a line edit, spin box, combo box, or button |
+| `H` | Main window or focused pop-out chart | Cycle persistent hover mode |
+| Hold `C` | Main window or focused pop-out chart | Momentary hover readout |
+| Hold `X` | Main window or focused pop-out chart | Momentary hover + crosshairs |
+| `Alt+Left` / `Alt+Right` | Main window or focused pop-out chart | Step the active marker by 1% of the sweep span |
+| `Alt+Up` / `Alt+Down` | Main window or focused pop-out chart | Step the active marker by 5% of the sweep span |
+| `Alt+Shift+Arrows` | Main window or focused pop-out chart | Step every enabled marker by the same 1% / 5% |
+| Chart-focused `Left` / `Right` | Focused chart, including a pop-out | Step the active marker by 1% |
+| Chart-focused `Up` / `Down` | Focused chart, including a pop-out | Step the active marker by 5% |
+| Chart-focused `Shift+Arrows` | Focused chart, including a pop-out | Step every enabled marker |
 
 Plain `Left` / `Right` still move the cursor in a marker frequency field.
 Chart-focused arrows apply only while a chart has keyboard focus.
@@ -320,8 +332,8 @@ Minimum / Maximum accept decimals and SI prefixes. **Apply**, **Ok**,
 - Resonance
 - Cable Loss
 
-**Run analysis** writes a text report. Filter analyses use the first
-marker frequency when a marker is present.
+**Run analysis** writes a text report. Band Pass, Low Pass, and High Pass
+use the first marker. Band Stop finds the S21 peak automatically.
 
 ### Files and export
 
@@ -332,11 +344,11 @@ overwrite an existing file, the application asks first.
 | Menu | Format |
 | --- | --- |
 | **File → Save Touchstone…** (`Ctrl+S`) | `.s1p` if the live sweep has no S21, otherwise `.s2p` |
-| **File → Save .s1p…** / **Save .s2p…** | Touchstone 1-port or 2-port |
+| **File → Save .s1p…** / **Save .s2p…** | Touchstone 1-port or 2-port. Saved `.s2p` files write measured S11 and S21 and zeroed S12 / S22. |
 | **File → Export → CSV (.csv)…** (`Ctrl+E`) | CSV |
 | **File → Export → Igor Pro Text (.itx)…** | Igor Pro text waves |
 | **File → Export → Igor Pro HDF5 (.h5xp)…** | Igor Pro 9+ packed HDF5; disabled when HDF5 was not compiled in |
-| **File → Export → Chart Grid PNG (.png)…** | PNG of the current chart grid |
+| **File → Export → Chart Grid PNG (.png)…** | PNG of the current chart grid. Popped-out panes appear as their grid placeholders. |
 | **File → Save screenshot…** | Same chart-grid PNG export |
 
 CSV columns for a 1-port sweep:

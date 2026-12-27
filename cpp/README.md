@@ -131,6 +131,7 @@ cmake -S cpp -B cpp/build -G Ninja ^
   -DCMAKE_PREFIX_PATH=C:\Qt\6.12.1\msvc2022_64 ^
   -DNANOVNA_ENABLE_IGOR_H5XP=OFF
 cmake --build cpp/build --config Release
+$env:PATH = "C:\Qt\6.12.1\msvc2022_64\bin;$env:PATH"
 ctest --test-dir cpp/build --output-on-failure -C Release
 ```
 
@@ -184,10 +185,11 @@ or Canvas Painter.
 
 Supported bench instruments:
 
-1. NanoVNA / NanoVNA-H4 — V1 ASCII (`ch>` prompt, `scan` / scan-mask)
-2. NanoVNA V2 — V2 register protocol, 64-bit Hz. VNA6000 6 GHz support is
-   available when configured explicitly; auto-detect follows `NanoVNA_V2.py`
-   until a hardware-confirmed identification rule exists.
+1. NanoVNA / NanoVNA-H / NanoVNA-H4 — V1 ASCII (`ch>` prompt, `scan` / scan-mask)
+2. NanoVNA V2 — V2 register protocol, 64-bit Hz. Auto-detect currently uses
+   S-A-A-2 limits (3–4.4 GHz). The 6 GHz NanoRFE VNA6000 driver profile
+   exists in `nanovna_hardware` (`NanoVNA_VNA6000`) and is not yet
+   selectable from the GUI.
 3. LiteVNA 64 / 67 — V2 protocol, 50 kHz–6.3 GHz, average register `0x40`
 
 Frequencies are `int64_t` hertz. Protocol number parsing uses
@@ -222,9 +224,10 @@ subclass Qt 6.12 `QCanvasPainterWidget` and paint with `QCanvasPainter`.
 | Series | `ChartData.*` | LogMag, SWR, phase, group delay, TDR unit transforms |
 | Widgets | `ChartWidget.*`, `FrequencyChart.*`, `SmithChart.*`, … | GPU charts with crosshair, markers, reference traces |
 
-The preview `MainWindow` shows a 2×2 grid fed by a continuous `ReplayVNA`
-sweep (`tests/data/valid.s2p` when available). Freeze / Pause, chart-type
-combos, unit toggles, and Reset zoom are on the toolbar.
+The main toolbar buttons are **Open**, **Save**, **Calibration**,
+**Analysis**, and **Display**. Freeze / Pause, chart-type switching, unit
+toggles, and Reset zoom live on the sweep panel, chart context menus, and
+**View** menu.
 
 Phase 3 CTest suites (headless, no GPU widget):
 
@@ -355,4 +358,3 @@ overlays, and export, lives in [`../docs/USER_GUIDE.md`](../docs/USER_GUIDE.md).
 ## License
 
 GPL-3.0-or-later. See [`../licenses/LICENSE.txt`](../licenses/LICENSE.txt).
-

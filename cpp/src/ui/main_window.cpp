@@ -52,6 +52,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QColor>
 #include <QComboBox>
 #include <QEvent>
 #include <QFileDialog>
@@ -868,6 +869,11 @@ void MainWindow::applyTheme()
     palette.setColor(QPalette::Text, theme.text);
     palette.setColor(QPalette::Button, theme.plot_background);
     palette.setColor(QPalette::ButtonText, theme.text);
+    palette.setColor(QPalette::Link, layout_.theme == ChartThemeMode::Light ? QColor(0x1a, 0x5f, 0xb4)
+                                                                            : QColor(0x99, 0xc1, 0xf1));
+    palette.setColor(QPalette::LinkVisited,
+                     layout_.theme == ChartThemeMode::Light ? QColor(0x1a, 0x5f, 0xb4)
+                                                            : QColor(0x99, 0xc1, 0xf1));
     qApp->setPalette(palette);
     applySweepToCharts();
 }
