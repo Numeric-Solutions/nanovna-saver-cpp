@@ -405,8 +405,8 @@ TraceStyle defaultReferenceTraceStyle(ChartThemeMode mode)
 TraceStyle defaultOverlayTraceStyle(ChartThemeMode mode)
 {
     TraceStyle style;
-    // Darker DAQ_2.0 secondary muted palette, paired against the primary trace.
-    style.lineColor = daqSecondaryColor(mode, 0);
+    // Contrasting DAQ_2.0 overlay colors: gold on dark, dark red on light.
+    style.lineColor = mode == ChartThemeMode::Light ? QColor(0xa5, 0x1d, 0x2d) : QColor(0xe5, 0xa5, 0x0a);
     style.lineWidth = kTraceLineWidthDefault;
     style.lineStyle = LineStyle::Solid;
     style.connected = true;

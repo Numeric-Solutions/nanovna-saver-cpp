@@ -54,7 +54,8 @@ public:
     [[nodiscard]] ResolvedOverlayAxis resolvedOverlayAxis() const noexcept { return resolved_axis_; }
     [[nodiscard]] const std::vector<ChartPoint> &overlaySeries() const noexcept { return overlay_series_; }
     [[nodiscard]] QString overlayUnitLabel() const;
-    [[nodiscard]] QString primaryTraceName() const;
+    [[nodiscard]] const std::vector<ChartPoint> &secondarySeries() const noexcept { return secondary_series_; }
+    [[nodiscard]] TraceStyle resolvedOverlayStyle() const;
 
 protected:
     void updateLayout() override;
@@ -108,6 +109,10 @@ private:
     [[nodiscard]] bool exceededDragThreshold(const QPointF &pos) const;
     [[nodiscard]] QString formatOverlayReadout(const HoverHit &hit) const;
     [[nodiscard]] bool overlayDataAvailable() const;
+    [[nodiscard]] TraceStyle overlayDrawStyle() const;
+    [[nodiscard]] HoverHit snapSeries(const std::vector<ChartPoint> &series, bool right_y, double pixel_x,
+                                      double pixel_y) const;
+    void applyFreshAutoBounds();
 
     AxisRegion hover_axis_region_ = AxisRegion::None;
     AxisRegion drag_axis_region_ = AxisRegion::None;

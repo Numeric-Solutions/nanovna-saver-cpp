@@ -245,12 +245,6 @@ PixelPoint ChartViewport::dataToPixelRightY(double x, double y) const
     return PixelPoint{plot_.x + ux * plot_.width, plot_.y + (1.0 - uy) * plot_.height};
 }
 
-double ChartViewport::pixelToRightY(double pixel_y) const
-{
-    const double uy = 1.0 - (pixel_y - plot_.y) / plot_.height;
-    return right_y_min_ + uy * (right_y_max_ - right_y_min_);
-}
-
 ChartPoint ChartViewport::pixelToData(double pixel_x, double pixel_y) const
 {
     const double ux = (pixel_x - plot_.x) / plot_.width;

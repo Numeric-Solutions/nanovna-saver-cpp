@@ -29,7 +29,6 @@
 namespace nanovna {
 
 inline constexpr int kOverlaySignalCount = 12;
-inline constexpr int kChartPaneCount = 4;
 
 enum class OverlaySignal {
     None = 0,
@@ -86,11 +85,10 @@ struct PaneOverlaySettings {
 };
 
 [[nodiscard]] QString overlaySignalName(OverlaySignal signal);
-[[nodiscard]] OverlaySignal overlaySignalFromName(const QString &name, bool *ok = nullptr);
 [[nodiscard]] OverlaySignal overlaySignalFromInt(int value);
 [[nodiscard]] QString overlayAxisName(OverlayAxis axis);
-[[nodiscard]] OverlayAxis overlayAxisFromName(const QString &name, bool *ok = nullptr);
 [[nodiscard]] OverlayAxis overlayAxisFromInt(int value);
+[[nodiscard]] double overlayMinimumYSpan(OverlaySignal signal, const OverlayUnitContext &context);
 [[nodiscard]] bool overlaySignalNeedsS21(OverlaySignal signal) noexcept;
 [[nodiscard]] bool overlaySignalIsValid(OverlaySignal signal) noexcept;
 [[nodiscard]] SignalUnit overlaySignalUnit(OverlaySignal signal, const OverlayUnitContext &context);

@@ -57,15 +57,12 @@ public:
     [[nodiscard]] bool autoRangeRightY() const noexcept { return auto_right_y_; }
     [[nodiscard]] double rightYMin() const noexcept { return right_y_min_; }
     [[nodiscard]] double rightYMax() const noexcept { return right_y_max_; }
-    [[nodiscard]] double rightYHomeMin() const noexcept { return right_y_home_min_; }
-    [[nodiscard]] double rightYHomeMax() const noexcept { return right_y_home_max_; }
     [[nodiscard]] AxisScale xScale() const noexcept { return x_scale_; }
     [[nodiscard]] AxisScale yScale() const noexcept { return y_scale_; }
 
     [[nodiscard]] PixelPoint dataToPixel(double x, double y) const;
     [[nodiscard]] PixelPoint dataToPixelRightY(double x, double y) const;
     [[nodiscard]] ChartPoint pixelToData(double pixel_x, double pixel_y) const;
-    [[nodiscard]] double pixelToRightY(double pixel_y) const;
     [[nodiscard]] bool containsPixel(double pixel_x, double pixel_y) const;
 
     void zoomAroundCursor(double pixel_x, double pixel_y, double factor);

@@ -351,6 +351,34 @@ void AxisSettingsDialog::retakePaneSnapshot(int pane_index, const ChartAxisRange
     }
 }
 
+void AxisSettingsDialog::refreshRightYAvailability(int pane_index, const ChartAxisRange &range)
+{
+    last_live_ranges_.insert(pane_index, range);
+    for (int i = 0; i < charts_.size(); ++i) {
+        if (charts_[i].pane_index == pane_index) {
+            charts_[i].range.hasRightY = range.hasRightY;
+            charts_[i].range.autoRangeRightY = range.autoRangeRightY;
+            charts_[i].range.rightYMin = range.rightYMin;
+            charts_[i].range.rightYMax = range.rightYMax;
+            if (i < original_ranges_.size()) {
+                original_ranges_[i].hasRightY = range.hasRightY;
+                original_ranges_[i].autoRangeRightY = range.autoRangeRightY;
+                original_ranges_[i].rightYMin = range.rightYMin;
+                original_ranges_[i].rightYMax = range.rightYMax;
+            }
+            break;
+        }
+    }
+    if (current_pane_ == pane_index) {
+        current_range_.hasRightY = range.hasRightY;
+        current_range_.autoRangeRightY = range.autoRangeRightY;
+        current_range_.rightYMin = range.rightYMin;
+        current_range_.rightYMax = range.rightYMax;
+        loadRangeEditors(current_range_, false);
+        syncRightYTab();
+    }
+}
+
 bool AxisSettingsDialog::axisExternalUserChange(bool stored_auto, double stored_min, double stored_max,
                                                bool incoming_auto, double incoming_min, double incoming_max)
 {

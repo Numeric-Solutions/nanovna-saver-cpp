@@ -151,7 +151,6 @@ private:
     void applyTraceStylesToCharts(bool sync_dialog);
     void persistTraceStyles();
     void persistPaneOverlays();
-    void applyPaneOverlay(int pane_index);
     void previewTraceStyles(const TraceStyleSet &styles);
     void commitTraceStyles(const TraceStyleSet &styles);
     void revertUnconfirmedTracePreview();

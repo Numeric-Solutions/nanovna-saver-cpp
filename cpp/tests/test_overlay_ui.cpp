@@ -23,6 +23,8 @@
 #include "ui/charts/LogMagChart.hpp"
 #include "ui/charts/RealImagChart.hpp"
 #include "ui/charts/SmithChart.hpp"
+#include "core/Formatting.hpp"
+#include "ui/charts/SmithGridMath.hpp"
 #include "ui/dialogs/AxisSettingsDialog.hpp"
 #include "ui/dialogs/TraceStyleDialog.hpp"
 #include "ui/main_window.hpp"
@@ -32,7 +34,6 @@
 #include <QCheckBox>
 #include <QLineEdit>
 #include <QMenu>
-#include <QMouseEvent>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTabWidget>
@@ -56,6 +57,14 @@ private slots:
     void sessionSettingsRoundTripAndCorruptFallback();
     void popOutPreservesOverlayAndRightY();
     void traceStyleDialogHasOverlayTab();
+    void smithHoverUsesNearestTraceAndCorrectLabels();
+    void emptyPrimaryLeftOverlayDoesNotGrowRange();
+    void reImOverlayUsesDistinctColorAndLegendData();
+    void hoverSnapsImAndLeftOverlay();
+    void changingOverlaySignalResetsManualRightY();
+    void overlayChangeKeepsAxisDialogCancelSnapshot();
+    void smithTogglePreservesCartesianOverlay();
+    void flatRightYUsesMinimumSpan();
 };
 
 namespace {
@@ -131,8 +140,6 @@ void TestOverlayUi::frequencyChartContextMenuHasOverlayActions()
     chart.setChartKind(nanovna::ChartKind::LogMagS11);
     QMenu menu;
     chart.fillContextMenu(&menu);
-    QVERIFY(actionNamed(&menu, QStringLiteral("Overlay Signal")) != nullptr
-            || menu.actions().size() > 0);
     bool found_signal = false;
     bool found_axis = false;
     for (QAction *action : menu.actions()) {
@@ -188,28 +195,24 @@ void TestOverlayUi::realImagChartFitsBothCurvesAndReadout()
     chart.resize(520, 340);
     chart.setLiveData(sampleS11());
     chart.setReferenceData(sampleS11());
-    QVERIFY2(chart.viewport().yMin() <= -0.19,
-             qPrintable(QStringLiteral("yMin=%1 yMax=%2").arg(chart.viewport().yMin()).arg(chart.viewport().yMax())));
-    QVERIFY(chart.viewport().yMax() >= 0.79);
+    QVERIFY(chart.viewport().yMin() < -0.2);
+    QVERIFY(chart.viewport().yMax() > 0.8);
 
-    const nanovna::PlotRect plot = chart.plotRect();
-    const nanovna::HoverHit hit = chart.currentHover();
-    static_cast<void>(hit);
-    chart.refreshHoverFromCursor();
-    const QPointF pos(plot.x + plot.width * 0.5, plot.y + plot.height * 0.5);
-    QMouseEvent move(QEvent::MouseMove, pos, chart.mapToGlobal(pos), Qt::NoButton, Qt::NoButton,
-                     Qt::NoModifier);
-    QApplication::sendEvent(&chart, &move);
-    const QString text = chart.currentHover().text;
-    if (chart.currentHover().valid) {
-        QVERIFY(text.contains(QStringLiteral("Re")));
-        QVERIFY(text.contains(QStringLiteral("Im")));
-    }
+    prepareChart(&chart);
+    const nanovna::ChartPoint im = chart.secondarySeries().front();
+    const nanovna::PixelPoint pixel = chart.viewport().dataToPixel(im.x, im.y);
+    QTest::mouseMove(&chart, QPoint(static_cast<int>(std::lround(pixel.x)),
+                                   static_cast<int>(std::lround(pixel.y))));
+    QApplication::processEvents();
+    QVERIFY(chart.currentHover().valid);
+    QVERIFY(chart.currentHover().text.contains(QStringLiteral("Re")));
+    QVERIFY(chart.currentHover().text.contains(QStringLiteral("Im")));
 
     nanovna::RealImagChart s21;
     s21.setChartKind(nanovna::ChartKind::RealImagS21);
     s21.setLiveData({});
-    QVERIFY(std::isfinite(s21.viewport().yMin()) || s21.viewport().ySpan() > 0.0);
+    QVERIFY(std::isfinite(s21.viewport().yMin()));
+    QVERIFY(std::isfinite(s21.viewport().yMax()));
 }
 
 void TestOverlayUi::smithOverlayToggleAndOnePortSafety()
@@ -300,9 +303,12 @@ void TestOverlayUi::rightYDialogCancelAndResetZoom()
     QVERIFY(right_min != nullptr);
     QVERIFY(right_max != nullptr);
     auto_right->setChecked(false);
-    right_min->setText(QStringLiteral("1.0"));
-    right_max->setText(QStringLiteral("3.0"));
-    QTest::keyClick(right_max, Qt::Key_Return);
+    right_min->setFocus();
+    right_min->selectAll();
+    QTest::keyClicks(right_min, QStringLiteral("1.0"));
+    right_max->setFocus();
+    right_max->selectAll();
+    QTest::keyClicks(right_max, QStringLiteral("3.0"));
     QApplication::processEvents();
     dialog->revertAndReject();
     QApplication::processEvents();
@@ -404,6 +410,225 @@ void TestOverlayUi::traceStyleDialogHasOverlayTab()
     QVERIFY(tabs != nullptr);
     QCOMPARE(tabs->count(), 3);
     QCOMPARE(tabs->tabText(2), QStringLiteral("Overlay / Secondary Trace"));
+}
+
+void TestOverlayUi::smithHoverUsesNearestTraceAndCorrectLabels()
+{
+    nanovna::SmithChart chart;
+    chart.setPortSweeps(sampleS11(), sampleS21(), {}, {});
+    chart.setLiveData(sampleS11());
+    chart.setOverlayS21(true);
+    prepareChart(&chart);
+
+    const nanovna::PlotRect plot = chart.plotRect();
+    nanovna::SmithView view;
+    view.center_x = plot.x + plot.width * 0.5;
+    view.center_y = plot.y + plot.height * 0.5;
+    view.radius_px = 0.46 * std::min(plot.width, plot.height);
+    const nanovna::PixelPoint s21_pixel = nanovna::gammaToPixel(sampleS21().front().z(), view);
+    QTest::mouseMove(&chart, QPoint(static_cast<int>(std::lround(s21_pixel.x)),
+                                   static_cast<int>(std::lround(s21_pixel.y))));
+    QApplication::processEvents();
+    QVERIFY(chart.currentHover().valid);
+    const QString text = chart.currentHover().text;
+    QVERIFY(text.contains(QStringLiteral("S11 Γ")));
+    QVERIFY(text.contains(QStringLiteral("S21 Γ")));
+    QVERIFY(text.contains(QStringLiteral("VSWR")));
+    const nanovna::Datapoint s11 = sampleS11().front();
+    QCOMPARE(chart.currentHover().freq_hz, s11.freq_hz);
+    QVERIFY(text.contains(nanovna::formatMagnitude(std::abs(s11.z()))));
+    QVERIFY(text.contains(nanovna::formatMagnitude(std::abs(sampleS21().front().z()))));
+}
+
+void TestOverlayUi::emptyPrimaryLeftOverlayDoesNotGrowRange()
+{
+    nanovna::LogMagChart chart;
+    chart.setChartKind(nanovna::ChartKind::LogMagS21);
+    chart.setPortSweeps(sampleS11(), {}, {}, {});
+    chart.setLiveData({});
+    nanovna::PaneOverlaySettings overlay;
+    overlay.signal = nanovna::OverlaySignal::S11LogMag;
+    overlay.axis = nanovna::OverlayAxis::LeftY;
+    chart.setOverlaySettings(overlay);
+    QVERIFY(!chart.overlaySeries().empty());
+    const double first_span = chart.viewport().ySpan();
+    const double first_xmin = chart.viewport().xMin();
+    QVERIFY(first_span > 0.0);
+    QVERIFY(chart.viewport().xMax() > first_xmin);
+    for (int i = 0; i < 5; ++i) {
+        chart.setPortSweeps(sampleS11(), {}, {}, {});
+        chart.setLiveData({});
+        chart.setReferenceData({});
+    }
+    QCOMPARE(chart.viewport().ySpan(), first_span);
+    QVERIFY(std::isfinite(chart.viewport().yMin()));
+    QVERIFY(std::isfinite(chart.viewport().yMax()));
+}
+
+void TestOverlayUi::reImOverlayUsesDistinctColorAndLegendData()
+{
+    nanovna::RealImagChart chart;
+    chart.setChartKind(nanovna::ChartKind::RealImagS11);
+    chart.setTheme(nanovna::ChartTheme::dark());
+    chart.setTraceStyles(nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark));
+    chart.setPortSweeps(sampleS11(), sampleS21(), {}, {});
+    chart.setLiveData(sampleS11());
+    chart.setOverlaySignal(nanovna::OverlaySignal::S21LogMag);
+    QVERIFY(!chart.overlaySeries().empty());
+    QVERIFY(!chart.secondarySeries().empty());
+    QCOMPARE(chart.resolvedOverlayStyle().lineColor, QColor(0x57, 0xe3, 0x89));
+    QVERIFY(chart.resolvedOverlayStyle().lineColor != chart.traceStyles().overlay.lineColor);
+    QVERIFY(chart.resolvedOverlayStyle().lineColor != chart.traceStyles().primary.lineColor);
+}
+
+void TestOverlayUi::hoverSnapsImAndLeftOverlay()
+{
+    nanovna::RealImagChart reim;
+    reim.setChartKind(nanovna::ChartKind::RealImagS11);
+    reim.setLiveData(sampleS11());
+    prepareChart(&reim);
+    const nanovna::ChartPoint im = reim.secondarySeries()[1];
+    const nanovna::PixelPoint im_pixel = reim.viewport().dataToPixel(im.x, im.y);
+    QTest::mouseMove(&reim, QPoint(static_cast<int>(std::lround(im_pixel.x)),
+                                   static_cast<int>(std::lround(im_pixel.y))));
+    QApplication::processEvents();
+    QVERIFY(reim.currentHover().valid);
+    QCOMPARE(reim.currentHover().index, 1);
+
+    nanovna::LogMagChart logmag;
+    logmag.setChartKind(nanovna::ChartKind::LogMagS11);
+    logmag.setPortSweeps(sampleS11(), sampleS21(), {}, {});
+    logmag.setLiveData(sampleS11());
+    logmag.setOverlaySignal(nanovna::OverlaySignal::S21LogMag);
+    QCOMPARE(logmag.resolvedOverlayAxis(), nanovna::ResolvedOverlayAxis::LeftY);
+    prepareChart(&logmag);
+    const nanovna::ChartPoint overlay = logmag.overlaySeries()[1];
+    const nanovna::PixelPoint overlay_pixel = logmag.viewport().dataToPixel(overlay.x, overlay.y);
+    QTest::mouseMove(&logmag, QPoint(static_cast<int>(std::lround(overlay_pixel.x)),
+                                     static_cast<int>(std::lround(overlay_pixel.y))));
+    QApplication::processEvents();
+    QVERIFY(logmag.currentHover().valid);
+    QCOMPARE(logmag.currentHover().index, 1);
+}
+
+void TestOverlayUi::changingOverlaySignalResetsManualRightY()
+{
+    nanovna::LogMagChart chart;
+    chart.setChartKind(nanovna::ChartKind::LogMagS11);
+    chart.setPortSweeps(sampleS11(), sampleS21(), {}, {});
+    chart.setLiveData(sampleS11());
+    chart.setOverlaySignal(nanovna::OverlaySignal::S11Phase);
+    QVERIFY(chart.hasRightYAxis());
+    nanovna::ChartAxisRange range = chart.cartesianAxisRange();
+    range.autoRangeRightY = false;
+    range.rightYMin = -10.0;
+    range.rightYMax = 10.0;
+    range.hasRightY = true;
+    chart.applyCartesianAxisRange(range);
+    QVERIFY(!chart.viewport().autoRangeRightY());
+    chart.setOverlaySignal(nanovna::OverlaySignal::S11Swr);
+    QVERIFY(chart.viewport().autoRangeRightY());
+}
+
+void TestOverlayUi::overlayChangeKeepsAxisDialogCancelSnapshot()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+    chart->setPortSweeps(sampleS11(), sampleS21(), {}, {});
+    chart->setLiveData(sampleS11());
+    const double original_ymin = chart->viewport().yMin();
+    const double original_ymax = chart->viewport().yMax();
+
+    window.showAxisSettingsForChart(1, 1);
+    QApplication::processEvents();
+    nanovna::AxisSettingsDialog *dialog = window.axisSettingsDialog();
+    QVERIFY(dialog != nullptr);
+    auto *auto_y = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"));
+    auto *ymin = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin"));
+    auto *ymax = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax"));
+    QVERIFY(auto_y != nullptr);
+    QVERIFY(ymin != nullptr);
+    QVERIFY(ymax != nullptr);
+    auto_y->setChecked(false);
+    ymin->setFocus();
+    ymin->selectAll();
+    QTest::keyClicks(ymin, QStringLiteral("-45.5"));
+    ymax->setFocus();
+    ymax->selectAll();
+    QTest::keyClicks(ymax, QStringLiteral("12.5"));
+    QApplication::processEvents();
+    QCOMPARE(chart->viewport().yMin(), -45.5);
+
+    nanovna::PaneOverlaySettings overlay;
+    overlay.signal = nanovna::OverlaySignal::S11Phase;
+    overlay.axis = nanovna::OverlayAxis::RightY;
+    chart->setOverlaySettings(overlay);
+    QApplication::processEvents();
+    dialog->revertAndReject();
+    QApplication::processEvents();
+    QCOMPARE(chart->viewport().yMin(), original_ymin);
+    QCOMPARE(chart->viewport().yMax(), original_ymax);
+}
+
+void TestOverlayUi::smithTogglePreservesCartesianOverlay()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    window.setChartPaneKind(1, nanovna::ChartKind::LogMagS11);
+    QApplication::processEvents();
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    nanovna::PaneOverlaySettings overlay;
+    overlay.signal = nanovna::OverlaySignal::S21LogMag;
+    overlay.axis = nanovna::OverlayAxis::LeftY;
+    chart->setOverlaySettings(overlay);
+    QCOMPARE(chart->overlaySettings().signal, nanovna::OverlaySignal::S21LogMag);
+
+    window.setChartPaneKind(1, nanovna::ChartKind::Smith);
+    QApplication::processEvents();
+    nanovna::ChartWidget *smith = window.chartPane(1);
+    QVERIFY(smith != nullptr);
+    smith->setOverlaySettings([&]() {
+        nanovna::PaneOverlaySettings next = smith->overlaySettings();
+        next.smith_overlay_s21 = true;
+        return next;
+    }());
+    QVERIFY(smith->overlaySettings().smith_overlay_s21);
+    QCOMPARE(smith->overlaySettings().signal, nanovna::OverlaySignal::S21LogMag);
+
+    window.setChartPaneKind(1, nanovna::ChartKind::LogMagS11);
+    QApplication::processEvents();
+    nanovna::ChartWidget *restored = window.chartPane(1);
+    QVERIFY(restored != nullptr);
+    QCOMPARE(restored->overlaySettings().signal, nanovna::OverlaySignal::S21LogMag);
+    QCOMPARE(restored->overlaySettings().axis, nanovna::OverlayAxis::LeftY);
+}
+
+void TestOverlayUi::flatRightYUsesMinimumSpan()
+{
+    nanovna::LogMagChart chart;
+    chart.setChartKind(nanovna::ChartKind::LogMagS11);
+    const std::vector<nanovna::Datapoint> flat{
+        {1000000, 0.5, 0.0},
+        {2000000, 0.5, 0.0},
+        {3000000, 0.5, 0.0},
+    };
+    chart.setPortSweeps(flat, sampleS21(), {}, {});
+    chart.setLiveData(flat);
+    chart.setOverlaySignal(nanovna::OverlaySignal::S11Phase);
+    QVERIFY(chart.hasRightYAxis());
+    QVERIFY(chart.viewport().rightYMax() - chart.viewport().rightYMin() >= 10.0);
 }
 
 QTEST_MAIN(TestOverlayUi)

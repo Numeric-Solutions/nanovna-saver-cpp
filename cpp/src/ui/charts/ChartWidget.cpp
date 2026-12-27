@@ -137,9 +137,6 @@ void ChartWidget::setPortSweeps(std::vector<Datapoint> live_s11, std::vector<Dat
     live_s21_ = std::move(live_s21);
     reference_s11_ = std::move(reference_s11);
     reference_s21_ = std::move(reference_s21);
-    rebuildSeries();
-    refreshHover();
-    requestRepaint();
 }
 
 void ChartWidget::setOverlaySettings(const PaneOverlaySettings &settings)

@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace nanovna {
@@ -55,6 +56,7 @@ void SmithChart::setGridMode(SmithGridMode mode)
 void SmithChart::setOverlayS21(bool enabled)
 {
     overlay_s21_ = enabled;
+    stored_overlay_.smith_overlay_s21 = enabled;
     refreshHover();
     requestRepaint();
     emit overlaySettingsChanged();
@@ -62,14 +64,15 @@ void SmithChart::setOverlayS21(bool enabled)
 
 PaneOverlaySettings SmithChart::overlaySettings() const
 {
-    PaneOverlaySettings settings;
+    PaneOverlaySettings settings = stored_overlay_;
     settings.smith_overlay_s21 = overlay_s21_;
     return settings;
 }
 
 void SmithChart::setOverlaySettings(const PaneOverlaySettings &settings)
 {
-    overlay_s21_ = settings.smith_overlay_s21;
+    stored_overlay_ = sanitizePaneOverlaySettings(settings);
+    overlay_s21_ = stored_overlay_.smith_overlay_s21;
     refreshHover();
     requestRepaint();
     emit overlaySettingsChanged();
@@ -148,27 +151,53 @@ void SmithChart::paintChart(QCanvasPainter *painter)
 
 HoverHit SmithChart::hitTest(double pixel_x, double pixel_y) const
 {
-    HoverHit hit = snapSmithTrace(live_, view_, pixel_x, pixel_y);
-    if (hit.valid && !viewport_.containsPixel(hit.pixel_x, hit.pixel_y)) {
-        hit = {};
+    const std::vector<Datapoint> &s11 = !live_s11_.empty() ? live_s11_ : live_;
+    HoverHit s11_hit = snapSmithTrace(s11, view_, pixel_x, pixel_y);
+    if (s11_hit.valid && !viewport_.containsPixel(s11_hit.pixel_x, s11_hit.pixel_y)) {
+        s11_hit = {};
     }
-    if (!hit.valid && overlay_s21_ && !live_s21_.empty()) {
-        hit = snapSmithTrace(live_s21_, view_, pixel_x, pixel_y);
-        if (hit.valid && !viewport_.containsPixel(hit.pixel_x, hit.pixel_y)) {
-            return {};
+    HoverHit s21_hit;
+    if (overlay_s21_ && !live_s21_.empty()) {
+        s21_hit = snapSmithTrace(live_s21_, view_, pixel_x, pixel_y);
+        if (s21_hit.valid && !viewport_.containsPixel(s21_hit.pixel_x, s21_hit.pixel_y)) {
+            s21_hit = {};
         }
     }
-    if (hit.valid && overlay_s21_ && !live_s21_.empty()) {
-        const int index = MarkerModel::nearestIndex(live_s21_, hit.freq_hz);
-        if (index >= 0 && static_cast<std::size_t>(index) < live_s21_.size()) {
-            const Datapoint &s21 = live_s21_[static_cast<std::size_t>(index)];
+
+    HoverHit hit;
+    if (s11_hit.valid && s21_hit.valid) {
+        hit = s21_hit.pixel_distance < s11_hit.pixel_distance ? s21_hit : s11_hit;
+    } else if (s11_hit.valid) {
+        hit = s11_hit;
+    } else if (s21_hit.valid) {
+        hit = s21_hit;
+    } else {
+        return {};
+    }
+
+    const int s11_index = MarkerModel::nearestIndex(s11, hit.freq_hz);
+    if (s11_index >= 0 && static_cast<std::size_t>(s11_index) < s11.size()) {
+        HoverHit s11_readout = hit;
+        const Datapoint &s11_point = s11[static_cast<std::size_t>(s11_index)];
+        s11_readout.point = s11_point;
+        s11_readout.freq_hz = s11_point.freq_hz;
+        s11_readout.gamma = s11_point.z();
+        s11_readout.impedance = s11_point.impedance();
+        s11_readout.vswr = s11_point.vswr();
+        const double mag = std::abs(s11_point.z());
+        s11_readout.return_loss_db =
+            mag > 0.0 ? -20.0 * std::log10(mag) : std::numeric_limits<double>::infinity();
+        hit.text = formatSmithReadout(s11_readout);
+        hit.text.replace(QStringLiteral("  Γ "), QStringLiteral("  S11 Γ "));
+    }
+    if (overlay_s21_ && !live_s21_.empty()) {
+        const int s21_index = MarkerModel::nearestIndex(live_s21_, hit.freq_hz);
+        if (s21_index >= 0 && static_cast<std::size_t>(s21_index) < live_s21_.size()) {
+            const Datapoint &s21 = live_s21_[static_cast<std::size_t>(s21_index)];
             hit.text += QStringLiteral("  S21 Γ ");
             hit.text += formatMagnitude(std::abs(s21.z()));
             hit.text += QStringLiteral(" ∠ ");
             hit.text += formatPhase(std::arg(s21.z()));
-        }
-        if (!hit.text.contains(QStringLiteral("S11"))) {
-            hit.text.replace(QStringLiteral("  Γ "), QStringLiteral("  S11 Γ "));
         }
     }
     return hit;

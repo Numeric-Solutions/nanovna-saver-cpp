@@ -63,6 +63,7 @@ private:
     SmithView view_{};
     SmithGridMode grid_mode_ = SmithGridMode::Impedance;
     bool overlay_s21_ = false;
+    PaneOverlaySettings stored_overlay_{};
 };
 
 }  // namespace nanovna

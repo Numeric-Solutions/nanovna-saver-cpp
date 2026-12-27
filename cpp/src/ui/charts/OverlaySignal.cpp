@@ -54,22 +54,6 @@ QString overlaySignalName(OverlaySignal signal)
     return QStringLiteral("None");
 }
 
-OverlaySignal overlaySignalFromName(const QString &name, bool *ok)
-{
-    for (const OverlaySignal signal : allOverlaySignals()) {
-        if (overlaySignalName(signal) == name) {
-            if (ok != nullptr) {
-                *ok = true;
-            }
-            return signal;
-        }
-    }
-    if (ok != nullptr) {
-        *ok = false;
-    }
-    return OverlaySignal::None;
-}
-
 OverlaySignal overlaySignalFromInt(int value)
 {
     if (value < 0 || value >= kOverlaySignalCount) {
@@ -91,32 +75,6 @@ QString overlayAxisName(OverlayAxis axis)
     return QStringLiteral("Auto (Match Units)");
 }
 
-OverlayAxis overlayAxisFromName(const QString &name, bool *ok)
-{
-    if (name == overlayAxisName(OverlayAxis::AutoMatchUnits) || name == QLatin1String("auto")) {
-        if (ok != nullptr) {
-            *ok = true;
-        }
-        return OverlayAxis::AutoMatchUnits;
-    }
-    if (name == overlayAxisName(OverlayAxis::LeftY) || name == QLatin1String("left")) {
-        if (ok != nullptr) {
-            *ok = true;
-        }
-        return OverlayAxis::LeftY;
-    }
-    if (name == overlayAxisName(OverlayAxis::RightY) || name == QLatin1String("right")) {
-        if (ok != nullptr) {
-            *ok = true;
-        }
-        return OverlayAxis::RightY;
-    }
-    if (ok != nullptr) {
-        *ok = false;
-    }
-    return OverlayAxis::AutoMatchUnits;
-}
-
 OverlayAxis overlayAxisFromInt(int value)
 {
     if (value == static_cast<int>(OverlayAxis::LeftY)) {
@@ -126,6 +84,30 @@ OverlayAxis overlayAxisFromInt(int value)
         return OverlayAxis::RightY;
     }
     return OverlayAxis::AutoMatchUnits;
+}
+
+double overlayMinimumYSpan(OverlaySignal signal, const OverlayUnitContext &context)
+{
+    switch (overlaySignalUnit(signal, context)) {
+    case SignalUnit::Decibel:
+        return 1.0;
+    case SignalUnit::LinearMagnitude:
+    case SignalUnit::Gamma:
+        return 0.05;
+    case SignalUnit::Swr:
+        return 0.5;
+    case SignalUnit::Degrees:
+        return 10.0;
+    case SignalUnit::Radians:
+        return 0.2;
+    case SignalUnit::GroupDelaySeconds:
+        return 1.0e-9;
+    case SignalUnit::GroupDelayNanoseconds:
+        return 1.0;
+    case SignalUnit::GroupDelayPicoseconds:
+        return 100.0;
+    }
+    return 0.05;
 }
 
 bool overlaySignalNeedsS21(OverlaySignal signal) noexcept

@@ -56,6 +56,7 @@ public:
     void beginEdit();
     void clearRangeEdited(int pane_index);
     void retakePaneSnapshot(int pane_index, const ChartAxisRange &range);
+    void refreshRightYAvailability(int pane_index, const ChartAxisRange &range);
     void noteExternalRangeChange(int pane_index, const ChartAxisRange &range, bool *x_external = nullptr,
                                  bool *y_external = nullptr, bool *right_y_external = nullptr);
     void setApplyingPreview(bool applying) noexcept { preview_applying_ = applying; }

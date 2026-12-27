@@ -48,20 +48,6 @@ QFont axisLabelFont(double point_size)
     return font;
 }
 
-void expandBoundsWithSeries(DataBounds *bounds, const std::vector<ChartPoint> &series)
-{
-    if (bounds == nullptr) {
-        return;
-    }
-    for (const ChartPoint &point : series) {
-        if (!std::isfinite(point.y)) {
-            continue;
-        }
-        bounds->y_min = std::min(bounds->y_min, point.y);
-        bounds->y_max = std::max(bounds->y_max, point.y);
-    }
-}
-
 double seriesValueAt(const std::vector<ChartPoint> &series, int index)
 {
     if (index < 0 || static_cast<std::size_t>(index) >= series.size()) {
@@ -112,12 +98,16 @@ bool FrequencyChart::hasRightYAxis() const noexcept
 
 void FrequencyChart::setOverlaySettings(const PaneOverlaySettings &settings)
 {
-    overlay_ = sanitizePaneOverlaySettings(settings);
+    const PaneOverlaySettings next = sanitizePaneOverlaySettings(settings);
+    const bool signal_changed = next.signal != overlay_.signal;
+    overlay_ = next;
+    if (signal_changed) {
+        viewport_.setAutoRangeRightY(true);
+    }
     rebuildSeries();
     refreshHover();
     requestRepaint();
     emit overlaySettingsChanged();
-    emit axisContextChanged();
 }
 
 void FrequencyChart::setOverlaySignal(OverlaySignal signal)
@@ -140,11 +130,6 @@ QString FrequencyChart::overlayUnitLabel() const
         return {};
     }
     return signalUnitLabel(overlaySignalUnit(overlay_.signal, overlayUnitContext()));
-}
-
-QString FrequencyChart::primaryTraceName() const
-{
-    return primaryLegendName();
 }
 
 void FrequencyChart::rebuildSeries()
@@ -248,39 +233,54 @@ void FrequencyChart::rebuildOverlaySeries()
         resolveOverlayAxis(primarySignalUnit(), overlay_.signal, overlay_.axis, context);
 }
 
-void FrequencyChart::applyOverlayAutoRange()
+void FrequencyChart::applyFreshAutoBounds()
 {
-    if (usesSecondaryLeftTrace()) {
-        if (viewport_.autoRangeY()) {
-            DataBounds home = viewport_.homeBounds();
-            expandBoundsWithSeries(&home, secondary_series_);
-            expandBoundsWithSeries(&home, secondary_reference_series_);
-            if (home.ySpan() < minimumYSpan() && minimumYSpan() > 0.0) {
-                const double mid = 0.5 * (home.y_min + home.y_max);
-                home.y_min = mid - 0.5 * minimumYSpan();
-                home.y_max = home.y_min + minimumYSpan();
-            }
-            viewport_.setHomeBounds(sanitizedBounds(home));
-        }
-    }
-    if (!overlayDataAvailable()) {
+    if (!live_series_.empty() && !usesSecondaryLeftTrace() && !overlayDataAvailable()) {
         return;
     }
-    if (resolved_axis_ == ResolvedOverlayAxis::LeftY && viewport_.autoRangeY()) {
-        DataBounds home = viewport_.homeBounds();
-        expandBoundsWithSeries(&home, overlay_series_);
-        expandBoundsWithSeries(&home, overlay_reference_series_);
-        const double pad = std::max(home.ySpan() * 0.05, 1e-9);
-        home.y_min -= pad;
-        home.y_max += pad;
-        viewport_.setHomeBounds(sanitizedBounds(home));
+    std::vector<ChartPoint> left = live_series_;
+    left.insert(left.end(), reference_series_.begin(), reference_series_.end());
+    if (usesSecondaryLeftTrace()) {
+        left.insert(left.end(), secondary_series_.begin(), secondary_series_.end());
+        left.insert(left.end(), secondary_reference_series_.begin(), secondary_reference_series_.end());
     }
-    if (resolved_axis_ == ResolvedOverlayAxis::RightY) {
-        std::vector<ChartPoint> combined = overlay_series_;
-        combined.insert(combined.end(), overlay_reference_series_.begin(), overlay_reference_series_.end());
-        const DataBounds bounds = seriesBounds(combined, 0.05, 0.0);
+    if (overlayDataAvailable() && resolved_axis_ == ResolvedOverlayAxis::LeftY) {
+        left.insert(left.end(), overlay_series_.begin(), overlay_series_.end());
+        left.insert(left.end(), overlay_reference_series_.begin(), overlay_reference_series_.end());
+    }
+
+    std::vector<ChartPoint> x_source = left;
+    if (x_source.empty() && overlayDataAvailable()) {
+        x_source = overlay_series_;
+        x_source.insert(x_source.end(), overlay_reference_series_.begin(), overlay_reference_series_.end());
+    }
+
+    if (!x_source.empty() && (viewport_.autoRangeX() || viewport_.autoRangeY())) {
+        DataBounds bounds = seriesBounds(x_source, 0.05, minimumYSpan());
+        DataBounds home = viewport_.homeBounds();
+        if (viewport_.autoRangeX()) {
+            home.x_min = bounds.x_min;
+            home.x_max = bounds.x_max;
+        }
+        if (viewport_.autoRangeY() && !left.empty()) {
+            home.y_min = bounds.y_min;
+            home.y_max = bounds.y_max;
+        }
+        viewport_.setHomeBounds(home);
+    }
+
+    if (overlayDataAvailable() && resolved_axis_ == ResolvedOverlayAxis::RightY) {
+        std::vector<ChartPoint> right = overlay_series_;
+        right.insert(right.end(), overlay_reference_series_.begin(), overlay_reference_series_.end());
+        const double min_span = overlayMinimumYSpan(overlay_.signal, overlayUnitContext());
+        const DataBounds bounds = seriesBounds(right, 0.05, min_span);
         viewport_.setRightYHome(bounds.y_min, bounds.y_max);
     }
+}
+
+void FrequencyChart::applyOverlayAutoRange()
+{
+    applyFreshAutoBounds();
 }
 
 void FrequencyChart::finalizeFrequencySeries()
@@ -295,7 +295,6 @@ void FrequencyChart::autoRangeFromSeries()
     std::vector<ChartPoint> combined = live_series_;
     combined.insert(combined.end(), reference_series_.begin(), reference_series_.end());
     if (combined.empty()) {
-        rebuildOverlaySeries();
         return;
     }
     DataBounds bounds = seriesBounds(combined, 0.05, minimumYSpan());
@@ -374,18 +373,37 @@ void FrequencyChart::paintChart(QCanvasPainter *painter)
     drawReadoutPill(painter);
 }
 
+TraceStyle FrequencyChart::resolvedOverlayStyle() const
+{
+    return overlayDrawStyle();
+}
+
+TraceStyle FrequencyChart::overlayDrawStyle() const
+{
+    TraceStyle style = trace_styles_.overlay;
+    if (usesSecondaryLeftTrace() && overlayDataAvailable()) {
+        style.lineColor = theme_.mode == ChartThemeMode::Light ? QColor(0x26, 0xa2, 0x69)
+                                                              : QColor(0x57, 0xe3, 0x89);
+        if (style.markerUsesLineColor) {
+            style.markerColor = style.lineColor;
+        }
+    }
+    return style;
+}
+
 void FrequencyChart::drawOverlayTraces(QCanvasPainter *painter) const
 {
     if (!overlayDataAvailable()) {
         return;
     }
+    const TraceStyle overlay_style = overlayDrawStyle();
     if (resolved_axis_ == ResolvedOverlayAxis::RightY) {
         drawStyledTraceRightY(painter, overlay_reference_series_, trace_styles_.reference);
-        drawStyledTraceRightY(painter, overlay_series_, trace_styles_.overlay);
+        drawStyledTraceRightY(painter, overlay_series_, overlay_style);
         return;
     }
     drawStyledTrace(painter, overlay_reference_series_, trace_styles_.reference);
-    drawStyledTrace(painter, overlay_series_, trace_styles_.overlay);
+    drawStyledTrace(painter, overlay_series_, overlay_style);
 }
 
 void FrequencyChart::drawLegend(QCanvasPainter *painter) const
@@ -396,8 +414,11 @@ void FrequencyChart::drawLegend(QCanvasPainter *painter) const
         return;
     }
     const PlotRect plot = viewport_.plotRect();
-    const QString primary = primaryLegendName();
-    const QString secondary = show_secondary ? secondaryLegendName() : overlaySignalName(overlay_.signal);
+    const bool right_y = hasRightYAxis();
+    QString primary = primaryLegendName();
+    if (right_y) {
+        primary += QStringLiteral(" (L)");
+    }
     painter->setFont(axisLabelFont(std::max(8.0, axis_style_.axisFontSizePt - 1.0)));
     painter->setTextAlign(QCanvasPainter::TextAlign::Left);
     painter->setTextBaseline(QCanvasPainter::TextBaseline::Middle);
@@ -414,46 +435,79 @@ void FrequencyChart::drawLegend(QCanvasPainter *painter) const
         painter->fillText(label, x + 14.0, y + chip_h * 0.25);
         x -= 10.0;
     };
-    draw_chip(secondary, trace_styles_.overlay.lineColor);
+    if (show_overlay) {
+        QString overlay_label = overlaySignalName(overlay_.signal);
+        if (right_y) {
+            overlay_label += QStringLiteral(" (R)");
+        } else {
+            overlay_label += QStringLiteral(" (L)");
+        }
+        draw_chip(overlay_label, overlayDrawStyle().lineColor);
+    }
+    if (show_secondary) {
+        QString secondary = secondaryLegendName();
+        if (right_y) {
+            secondary += QStringLiteral(" (L)");
+        }
+        draw_chip(secondary, trace_styles_.overlay.lineColor);
+    }
     draw_chip(primary, trace_styles_.primary.lineColor);
+}
+
+HoverHit FrequencyChart::snapSeries(const std::vector<ChartPoint> &series, bool right_y, double pixel_x,
+                                    double pixel_y) const
+{
+    HoverHit hit;
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < series.size(); ++i) {
+        if (!std::isfinite(series[i].x) || !std::isfinite(series[i].y)) {
+            continue;
+        }
+        const PixelPoint pixel = right_y ? viewport_.dataToPixelRightY(series[i].x, series[i].y)
+                                         : viewport_.dataToPixel(series[i].x, series[i].y);
+        if (!std::isfinite(pixel.x) || !std::isfinite(pixel.y) || !viewport_.containsPixel(pixel.x, pixel.y)) {
+            continue;
+        }
+        const double dist = std::hypot(pixel.x - pixel_x, pixel.y - pixel_y);
+        if (dist < best) {
+            best = dist;
+            hit.valid = true;
+            hit.index = static_cast<int>(i);
+            hit.x = series[i].x;
+            hit.y = series[i].y;
+            hit.pixel_distance = dist;
+            hit.pixel_x = pixel.x;
+            hit.pixel_y = pixel.y;
+            hit.freq_hz = series[i].freq_hz;
+            if (i < live_.size()) {
+                hit.point = live_[i];
+            }
+        }
+    }
+    if (!hit.valid || !std::isfinite(hit.pixel_distance) || hit.pixel_distance > kTraceSnapThresholdPx) {
+        return {};
+    }
+    return hit;
 }
 
 HoverHit FrequencyChart::hitTest(double pixel_x, double pixel_y) const
 {
-    HoverHit hit = snapCartesianTrace(live_series_, live_, viewport_, pixel_x, pixel_y);
-    if (!hit.valid && overlayDataAvailable() && resolved_axis_ == ResolvedOverlayAxis::RightY) {
-        // Fall back to nearest overlay sample by frequency using the right axis.
-        double best = std::numeric_limits<double>::infinity();
-        for (std::size_t i = 0; i < overlay_series_.size(); ++i) {
-            if (!std::isfinite(overlay_series_[i].y)) {
-                continue;
-            }
-            const PixelPoint pixel =
-                viewport_.dataToPixelRightY(overlay_series_[i].x, overlay_series_[i].y);
-            const double dist = std::hypot(pixel.x - pixel_x, pixel.y - pixel_y);
-            if (dist < best) {
-                best = dist;
-                hit.valid = true;
-                hit.index = static_cast<int>(i);
-                hit.x = overlay_series_[i].x;
-                hit.y = overlay_series_[i].y;
-                hit.pixel_distance = dist;
-                hit.pixel_x = pixel.x;
-                hit.pixel_y = pixel.y;
-                hit.freq_hz = overlay_series_[i].freq_hz;
-                if (i < live_.size()) {
-                    hit.point = live_[i];
-                }
-            }
+    HoverHit best = snapSeries(live_series_, false, pixel_x, pixel_y);
+    const auto consider = [&](const HoverHit &candidate) {
+        if (candidate.valid && (!best.valid || candidate.pixel_distance < best.pixel_distance)) {
+            best = candidate;
         }
-        if (!hit.valid || hit.pixel_distance > kTraceSnapThresholdPx) {
-            hit = {};
-        }
+    };
+    if (usesSecondaryLeftTrace()) {
+        consider(snapSeries(secondary_series_, false, pixel_x, pixel_y));
     }
-    if (hit.valid) {
-        hit.text = formatOverlayReadout(hit);
+    if (overlayDataAvailable()) {
+        consider(snapSeries(overlay_series_, resolved_axis_ == ResolvedOverlayAxis::RightY, pixel_x, pixel_y));
     }
-    return hit;
+    if (best.valid) {
+        best.text = formatOverlayReadout(best);
+    }
+    return best;
 }
 
 QString FrequencyChart::formatOverlayReadout(const HoverHit &hit) const

@@ -205,7 +205,7 @@ void TestOverlayMath::overlayDefaultUsesDaqSecondaryPalette()
     const nanovna::TraceStyle dark = nanovna::defaultOverlayTraceStyle(nanovna::ChartThemeMode::Dark);
     QCOMPARE(dark.lineColor, QColor(0xe5, 0xa5, 0x0a));
     const nanovna::TraceStyle light = nanovna::defaultOverlayTraceStyle(nanovna::ChartThemeMode::Light);
-    QCOMPARE(light.lineColor, nanovna::daqSecondaryColor(nanovna::ChartThemeMode::Light, 0));
+    QCOMPARE(light.lineColor, QColor(0xa5, 0x1d, 0x2d));
 }
 
 QTEST_GUILESS_MAIN(TestOverlayMath)

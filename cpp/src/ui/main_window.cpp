@@ -704,11 +704,20 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
     connect(chart, &ChartWidget::overlaySettingsChanged, this, [this, pane_index]() {
         ChartWidget *pane_chart = panes_[static_cast<std::size_t>(pane_index)].chart;
         if (pane_chart != nullptr) {
-            pane_overlays_[static_cast<std::size_t>(pane_index)] = pane_chart->overlaySettings();
+            PaneOverlaySettings stored = pane_overlays_[static_cast<std::size_t>(pane_index)];
+            const PaneOverlaySettings incoming = pane_chart->overlaySettings();
+            if (pane_chart->chartKind() == ChartKind::Smith) {
+                stored.smith_overlay_s21 = incoming.smith_overlay_s21;
+            } else {
+                stored.signal = incoming.signal;
+                stored.axis = incoming.axis;
+            }
+            pane_overlays_[static_cast<std::size_t>(pane_index)] = stored;
             persistPaneOverlays();
-        }
-        if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
-            refreshAxisSettingsDialogCharts();
+            if (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()
+                && pane_chart->hasCartesianAxes()) {
+                axis_settings_dialog_->refreshRightYAvailability(pane_index, pane_chart->cartesianAxisRange());
+            }
         }
     });
 }
@@ -1318,17 +1327,6 @@ void MainWindow::persistPaneOverlays()
 {
     QSettings settings;
     savePaneOverlaySettings(settings, pane_overlays_);
-}
-
-void MainWindow::applyPaneOverlay(int pane_index)
-{
-    if (pane_index < 0 || pane_index >= 4) {
-        return;
-    }
-    ChartWidget *chart = panes_[static_cast<std::size_t>(pane_index)].chart;
-    if (chart != nullptr) {
-        chart->setOverlaySettings(pane_overlays_[static_cast<std::size_t>(pane_index)]);
-    }
 }
 
 void MainWindow::previewTraceStyles(const TraceStyleSet &styles)
