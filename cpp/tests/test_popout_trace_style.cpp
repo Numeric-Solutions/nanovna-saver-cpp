@@ -20,6 +20,8 @@
 #include "session/VnaController.hpp"
 #include "ui/charts/ChartPopoutWindow.hpp"
 #include "ui/charts/ChartWidget.hpp"
+#include "ui/charts/FrequencyChart.hpp"
+#include "ui/charts/RealImagChart.hpp"
 #include "ui/charts/TraceStyle.hpp"
 #include "session/SessionSettings.hpp"
 #include "ui/dialogs/DisplaySettingsDialog.hpp"
@@ -34,6 +36,7 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
 #include <QSettings>
@@ -61,6 +64,10 @@ private slots:
     void themeOnlyDisplayChangeKeepsPopout();
     void closeRevertsUnconfirmedTracePreview();
     void colorPickerButtonsStayThemed();
+    void pointMarkerAndHalfPixelSize();
+    void threeTraceChartListsTertiaryAndReverts();
+    void hideTraceToggleRevertsOnCancel();
+    void reopenFromAnotherChartUpdatesListWithoutClobberingCancel();
 };
 
 namespace {
@@ -104,6 +111,21 @@ QAction *findAction(QWidget *root, const QString &text)
         }
     }
     return nullptr;
+}
+
+bool selectTraceNamed(nanovna::TraceStyleDialog *dialog, const QString &name)
+{
+    auto *list = dialog->findChild<QListWidget *>(QStringLiteral("traceStyleList"));
+    if (list == nullptr) {
+        return false;
+    }
+    for (int i = 0; i < list->count(); ++i) {
+        if (list->item(i) != nullptr && list->item(i)->text() == name) {
+            list->setCurrentRow(i);
+            return true;
+        }
+    }
+    return false;
 }
 
 }  // namespace
@@ -300,10 +322,14 @@ void TestPopoutTraceStyle::traceStyleDialogRoundTrip()
     dialog->show();
     QApplication::processEvents();
 
-    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("primaryLineWidth"));
-    auto *style = dialog->findChild<QComboBox *>(QStringLiteral("primaryLineStyle"));
-    auto *connected = dialog->findChild<QCheckBox *>(QStringLiteral("primaryConnected"));
-    auto *shape = dialog->findChild<QComboBox *>(QStringLiteral("primaryMarkerShape"));
+    auto *list = dialog->findChild<QListWidget *>(QStringLiteral("traceStyleList"));
+    QVERIFY(list != nullptr);
+    QCOMPARE(list->count(), 4);
+    QVERIFY(selectTraceNamed(dialog, QStringLiteral("Primary Trace")));
+    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"));
+    auto *style = dialog->findChild<QComboBox *>(QStringLiteral("traceLineStyle"));
+    auto *connected = dialog->findChild<QCheckBox *>(QStringLiteral("traceConnected"));
+    auto *shape = dialog->findChild<QComboBox *>(QStringLiteral("traceMarkerShape"));
     auto *apply = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleApply"));
     auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleCancel"));
     auto *reset = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleReset"));
@@ -318,7 +344,7 @@ void TestPopoutTraceStyle::traceStyleDialogRoundTrip()
     width->setValue(4.0);
     style->setCurrentIndex(static_cast<int>(nanovna::LineStyle::Dashed));
     connected->setChecked(false);
-    shape->setCurrentIndex(static_cast<int>(nanovna::PointMarkerShape::Square));
+    shape->setCurrentIndex(shape->findData(static_cast<int>(nanovna::PointMarkerShape::Square)));
     apply->click();
     QApplication::processEvents();
     QCOMPARE(window.currentTraceStyles().primary.lineWidth, 4.0);
@@ -373,7 +399,8 @@ void TestPopoutTraceStyle::reopenTraceStyleDialogCancelStillReverts()
 
     nanovna::TraceStyleDialog *dialog = window.traceStyleDialog();
     QVERIFY(dialog != nullptr);
-    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("primaryLineWidth"));
+    QVERIFY(selectTraceNamed(dialog, QStringLiteral("Primary Trace")));
+    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"));
     auto *apply = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleApply"));
     QVERIFY(width != nullptr);
     QVERIFY(apply != nullptr);
@@ -405,7 +432,8 @@ void TestPopoutTraceStyle::typingDecimalLineWidthKeepsFraction()
 
     nanovna::TraceStyleDialog *dialog = window.traceStyleDialog();
     QVERIFY(dialog != nullptr);
-    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("primaryLineWidth"));
+    QVERIFY(selectTraceNamed(dialog, QStringLiteral("Primary Trace")));
+    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"));
     QVERIFY(width != nullptr);
     auto *edit = width->findChild<QLineEdit *>();
     QVERIFY(edit != nullptr);
@@ -497,7 +525,8 @@ void TestPopoutTraceStyle::closeRevertsUnconfirmedTracePreview()
     const nanovna::TraceStyleSet defaults = window->currentTraceStyles();
     nanovna::TraceStyleDialog *dialog = window->traceStyleDialog();
     QVERIFY(dialog != nullptr);
-    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("primaryLineWidth"));
+    QVERIFY(selectTraceNamed(dialog, QStringLiteral("Primary Trace")));
+    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"));
     QVERIFY(width != nullptr);
     width->setValue(4.5);
     QApplication::processEvents();
@@ -516,11 +545,11 @@ void TestPopoutTraceStyle::colorPickerButtonsStayThemed()
 {
     nanovna::TraceStyleDialog dialog(nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark),
                                      nanovna::ChartThemeMode::Dark);
-    auto *line = dialog.findChild<nanovna::ColorSwatchButton *>(QStringLiteral("primaryLineColor"));
-    auto *marker = dialog.findChild<nanovna::ColorSwatchButton *>(QStringLiteral("primaryMarkerColor"));
+    auto *line = dialog.findChild<nanovna::ColorSwatchButton *>(QStringLiteral("traceLineColor"));
+    auto *marker = dialog.findChild<nanovna::ColorSwatchButton *>(QStringLiteral("traceMarkerColor"));
     QVERIFY(line != nullptr);
     QVERIFY(marker != nullptr);
-    QCOMPARE(line->objectName(), QStringLiteral("primaryLineColor"));
+    QCOMPARE(line->objectName(), QStringLiteral("traceLineColor"));
     QVERIFY(line->styleSheet().contains(QStringLiteral("QPushButton {")));
     QVERIFY(line->styleSheet().contains(QStringLiteral("#99c1f1")));
     QVERIFY(!line->styleSheet().contains(QStringLiteral("#colorSwatchButton")));
@@ -534,6 +563,212 @@ void TestPopoutTraceStyle::colorPickerButtonsStayThemed()
     QVERIFY(white != nullptr);
     QVERIFY(white->styleSheet().contains(QStringLiteral("#1b1f24"))
             || white->styleSheet().contains(QStringLiteral("#5e5c64")));
+}
+
+void TestPopoutTraceStyle::pointMarkerAndHalfPixelSize()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::TraceStyleDialog *dialog = window.traceStyleDialog();
+    QVERIFY(dialog != nullptr);
+    QVERIFY(selectTraceNamed(dialog, QStringLiteral("Primary Trace")));
+    auto *shape = dialog->findChild<QComboBox *>(QStringLiteral("traceMarkerShape"));
+    auto *size = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceMarkerSize"));
+    QVERIFY(shape != nullptr);
+    QVERIFY(size != nullptr);
+    QCOMPARE(shape->itemText(0), QStringLiteral("None"));
+    QCOMPARE(shape->itemText(1), QStringLiteral("Point"));
+    QCOMPARE(shape->itemText(2), QStringLiteral("Circle"));
+    QCOMPARE(size->minimum(), nanovna::kTraceMarkerSizeMin);
+
+    shape->setCurrentIndex(shape->findData(static_cast<int>(nanovna::PointMarkerShape::Point)));
+    auto *edit = size->findChild<QLineEdit *>();
+    QVERIFY(edit != nullptr);
+    edit->setFocus();
+    edit->selectAll();
+    QTest::keyClicks(edit, QStringLiteral("0.5"));
+    QApplication::processEvents();
+    QCOMPARE(size->value(), 0.5);
+    QCOMPARE(window.currentTraceStyles().primary.markerShape, nanovna::PointMarkerShape::Point);
+    QCOMPARE(window.currentTraceStyles().primary.markerSize, 0.5);
+
+    auto *ok = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleOk"));
+    QVERIFY(ok != nullptr);
+    ok->click();
+    QApplication::processEvents();
+    const nanovna::TraceStyleSet loaded =
+        nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark);
+    QCOMPARE(loaded.primary.markerShape, nanovna::PointMarkerShape::Point);
+    QCOMPARE(loaded.primary.markerSize, 0.5);
+}
+
+void TestPopoutTraceStyle::threeTraceChartListsTertiaryAndReverts()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    window.setChartPaneKind(1, nanovna::ChartKind::RealImagS11);
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    nanovna::PaneOverlaySettings overlay;
+    overlay.signal = nanovna::OverlaySignal::S11Phase;
+    overlay.axis = nanovna::OverlayAxis::RightY;
+    chart->setOverlaySettings(overlay);
+    chart->setPortSweeps(sampleS11(), sampleS21(), {}, {});
+    chart->setLiveData(sampleS11());
+    QApplication::processEvents();
+
+    const auto entries = chart->traceStyleEntries();
+    QCOMPARE(static_cast<int>(entries.size()), 4);
+    QCOMPARE(entries[0].name, QStringLiteral("S11 Real (Left Y)"));
+    QCOMPARE(entries[1].name, QStringLiteral("S11 Imag (Left Y)"));
+    QCOMPARE(entries[2].name, QStringLiteral("S11 Phase (Right Y)"));
+    QCOMPARE(entries[2].slot, nanovna::TraceStyleSlot::Tertiary);
+    QCOMPARE(entries[3].name, QStringLiteral("Reference"));
+
+    window.showTraceStyleDialogForChart(chart);
+    QApplication::processEvents();
+    nanovna::TraceStyleDialog *dialog = window.findChild<nanovna::TraceStyleDialog *>();
+    QVERIFY(dialog != nullptr);
+    auto *list = dialog->findChild<QListWidget *>(QStringLiteral("traceStyleList"));
+    QVERIFY(list != nullptr);
+    QCOMPARE(list->count(), 4);
+    QCOMPARE(list->item(2)->text(), QStringLiteral("S11 Phase (Right Y)"));
+
+    QVERIFY(selectTraceNamed(dialog, QStringLiteral("S11 Phase (Right Y)")));
+    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"));
+    QVERIFY(width != nullptr);
+    width->setValue(4.0);
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().tertiary.lineWidth, 4.0);
+    QCOMPARE(chart->traceStyles().tertiary.lineWidth, 4.0);
+
+    auto *ok = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleOk"));
+    QVERIFY(ok != nullptr);
+    ok->click();
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().tertiary.lineWidth, 4.0);
+
+    window.showTraceStyleDialogForChart(chart);
+    QApplication::processEvents();
+    dialog = window.findChild<nanovna::TraceStyleDialog *>();
+    QVERIFY(dialog != nullptr);
+    QVERIFY(selectTraceNamed(dialog, QStringLiteral("S11 Phase (Right Y)")));
+    width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"));
+    QVERIFY(width != nullptr);
+    width->setValue(1.5);
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().tertiary.lineWidth, 1.5);
+    auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleCancel"));
+    QVERIFY(cancel != nullptr);
+    cancel->click();
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().tertiary.lineWidth, 4.0);
+}
+
+void TestPopoutTraceStyle::hideTraceToggleRevertsOnCancel()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::TraceStyleDialog *dialog = window.traceStyleDialog();
+    QVERIFY(dialog != nullptr);
+    QVERIFY(selectTraceNamed(dialog, QStringLiteral("Primary Trace")));
+    auto *hidden = dialog->findChild<QCheckBox *>(QStringLiteral("traceHidden"));
+    QVERIFY(hidden != nullptr);
+    hidden->setChecked(true);
+    QApplication::processEvents();
+    QVERIFY(window.currentTraceStyles().primary.hidden);
+    QVERIFY(window.chartPane(0)->traceStyles().primary.hidden);
+
+    hidden->setChecked(false);
+    QApplication::processEvents();
+    QVERIFY(!window.currentTraceStyles().primary.hidden);
+
+    hidden->setChecked(true);
+    QApplication::processEvents();
+    auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleCancel"));
+    QVERIFY(cancel != nullptr);
+    cancel->click();
+    QApplication::processEvents();
+    QVERIFY(!window.currentTraceStyles().primary.hidden);
+}
+
+void TestPopoutTraceStyle::reopenFromAnotherChartUpdatesListWithoutClobberingCancel()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    window.setChartPaneKind(1, nanovna::ChartKind::RealImagS11);
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *reim = window.chartPane(1);
+    nanovna::ChartWidget *smith = window.chartPane(0);
+    QVERIFY(reim != nullptr);
+    QVERIFY(smith != nullptr);
+    nanovna::PaneOverlaySettings overlay;
+    overlay.signal = nanovna::OverlaySignal::S11Phase;
+    overlay.axis = nanovna::OverlayAxis::RightY;
+    reim->setOverlaySettings(overlay);
+    reim->setPortSweeps(sampleS11(), sampleS21(), {}, {});
+    reim->setLiveData(sampleS11());
+    QApplication::processEvents();
+
+    window.showTraceStyleDialogForChart(reim);
+    QApplication::processEvents();
+    nanovna::TraceStyleDialog *dialog = window.findChild<nanovna::TraceStyleDialog *>();
+    QVERIFY(dialog != nullptr);
+    auto *list = dialog->findChild<QListWidget *>(QStringLiteral("traceStyleList"));
+    QVERIFY(list != nullptr);
+    QCOMPARE(list->count(), 4);
+    QCOMPARE(list->item(2)->text(), QStringLiteral("S11 Phase (Right Y)"));
+
+    QVERIFY(selectTraceNamed(dialog, QStringLiteral("S11 Real (Left Y)")));
+    auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"));
+    QVERIFY(width != nullptr);
+    width->setValue(4.5);
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, 4.5);
+    const nanovna::TraceStyleSet snapshot = dialog->originalStyles();
+
+    window.showTraceStyleDialogForChart(smith);
+    QApplication::processEvents();
+    QCOMPARE(dialog->originalStyles(), snapshot);
+    list = dialog->findChild<QListWidget *>(QStringLiteral("traceStyleList"));
+    QVERIFY(list != nullptr);
+    QVERIFY(list->count() >= 2);
+    QCOMPARE(list->item(0)->text(), QStringLiteral("S11"));
+
+    auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleCancel"));
+    QVERIFY(cancel != nullptr);
+    cancel->click();
+    QApplication::processEvents();
+    QCOMPARE(window.currentTraceStyles().primary.lineWidth, snapshot.primary.lineWidth);
 }
 
 QTEST_MAIN(TestPopoutTraceStyle)

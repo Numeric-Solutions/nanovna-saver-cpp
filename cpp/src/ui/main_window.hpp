@@ -83,6 +83,7 @@ public:
     void setDisplayLayout(const DisplayLayout &layout);
     TraceStyleDialog *traceStyleDialog();
     void showTraceStyleDialog();
+    void showTraceStyleDialogForChart(ChartWidget *chart);
     [[nodiscard]] AxisStyleSettings currentAxisStyle() const { return axis_style_; }
     void setAxisStyle(const AxisStyleSettings &style);
     AxisSettingsDialog *axisSettingsDialog();
@@ -152,6 +153,7 @@ private:
     void applyTraceStylesToCharts(bool sync_dialog);
     void persistTraceStyles();
     void persistPaneOverlays();
+    void presentTraceStyleDialog(ChartWidget *chart);
     void previewTraceStyles(const TraceStyleSet &styles);
     void commitTraceStyles(const TraceStyleSet &styles);
     void revertUnconfirmedTracePreview();

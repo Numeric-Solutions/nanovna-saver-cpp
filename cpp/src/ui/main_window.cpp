@@ -698,7 +698,9 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
     connect(chart, &ChartWidget::popOutToggleRequested, this, [this, pane_index]() {
         toggleChartPanePopOut(pane_index);
     });
-    connect(chart, &ChartWidget::traceStyleRequested, this, &MainWindow::showTraceStyleDialog);
+    connect(chart, &ChartWidget::traceStyleRequested, this, [this, pane_index]() {
+        showTraceStyleDialogForChart(panes_[static_cast<std::size_t>(pane_index)].chart);
+    });
     connect(chart, &ChartWidget::axisSettingsRequested, this, [this, pane_index](int axis) {
         showAxisSettingsForChart(pane_index, axis);
     });
@@ -1379,6 +1381,8 @@ void MainWindow::previewTraceStyles(const TraceStyleSet &styles)
     trace_styles_.reference =
         sanitizeTraceStyle(styles.reference, defaultReferenceTraceStyle(layout_.theme));
     trace_styles_.overlay = sanitizeTraceStyle(styles.overlay, defaultOverlayTraceStyle(layout_.theme));
+    trace_styles_.tertiary =
+        sanitizeTraceStyle(styles.tertiary, defaultTertiaryTraceStyle(layout_.theme));
     applyTraceStylesToCharts(false);
 }
 
@@ -1411,7 +1415,19 @@ TraceStyleDialog *MainWindow::traceStyleDialog()
 
 void MainWindow::showTraceStyleDialog()
 {
+    presentTraceStyleDialog(nullptr);
+}
+
+void MainWindow::showTraceStyleDialogForChart(ChartWidget *chart)
+{
+    presentTraceStyleDialog(chart);
+}
+
+void MainWindow::presentTraceStyleDialog(ChartWidget *chart)
+{
+    const auto entries = chart != nullptr ? chart->traceStyleEntries() : globalTraceStyleEntries();
     if (trace_style_dialog_ != nullptr && trace_style_dialog_->isVisible()) {
+        trace_style_dialog_->setTraceEntries(entries);
         trace_style_dialog_->raise();
         trace_style_dialog_->activateWindow();
         return;
@@ -1426,6 +1442,7 @@ void MainWindow::showTraceStyleDialog()
         trace_style_dialog_->setThemeMode(layout_.theme);
         trace_style_dialog_->setStyles(trace_styles_);
     }
+    trace_style_dialog_->setTraceEntries(entries);
     trace_style_dialog_->beginEdit();
     trace_style_dialog_->show();
     trace_style_dialog_->raise();

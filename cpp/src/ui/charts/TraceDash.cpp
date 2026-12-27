@@ -231,6 +231,7 @@ void retargetTraceStyleSetColors(TraceStyleSet &styles, ChartThemeMode from_mode
     retargetTraceStyleColors(styles.primary, from.primary, to.primary);
     retargetTraceStyleColors(styles.reference, from.reference, to.reference);
     retargetTraceStyleColors(styles.overlay, from.overlay, to.overlay);
+    retargetTraceStyleColors(styles.tertiary, from.tertiary, to.tertiary);
 }
 
 }  // namespace nanovna

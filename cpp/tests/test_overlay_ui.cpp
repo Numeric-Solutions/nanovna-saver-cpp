@@ -39,7 +39,7 @@
 #include <QMouseEvent>
 #include <QSettings>
 #include <QStandardPaths>
-#include <QTabWidget>
+#include <QListWidget>
 #include <QtTest>
 
 #include <cmath>
@@ -59,7 +59,7 @@ private slots:
     void rightYDialogCancelAndResetZoom();
     void sessionSettingsRoundTripAndCorruptFallback();
     void popOutPreservesOverlayAndRightY();
-    void traceStyleDialogHasOverlayTab();
+    void traceStyleDialogHasOverlayTrace();
     void smithHoverUsesNearestTraceAndCorrectLabels();
     void emptyPrimaryLeftOverlayDoesNotGrowRange();
     void reImOverlayUsesDistinctColorAndLegendData();
@@ -408,14 +408,15 @@ void TestOverlayUi::popOutPreservesOverlayAndRightY()
     QVERIFY(docked->hasRightYAxis());
 }
 
-void TestOverlayUi::traceStyleDialogHasOverlayTab()
+void TestOverlayUi::traceStyleDialogHasOverlayTrace()
 {
     nanovna::TraceStyleDialog dialog(nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark),
                                      nanovna::ChartThemeMode::Dark);
-    auto *tabs = dialog.findChild<QTabWidget *>(QStringLiteral("traceStyleTabs"));
-    QVERIFY(tabs != nullptr);
-    QCOMPARE(tabs->count(), 3);
-    QCOMPARE(tabs->tabText(2), QStringLiteral("Overlay / Secondary Trace"));
+    auto *list = dialog.findChild<QListWidget *>(QStringLiteral("traceStyleList"));
+    QVERIFY(list != nullptr);
+    QCOMPARE(list->count(), 4);
+    QCOMPARE(list->item(1)->text(), QStringLiteral("Secondary / Overlay Trace"));
+    QCOMPARE(list->item(2)->text(), QStringLiteral("3rd Trace (Overlay on Re/Im)"));
 }
 
 void TestOverlayUi::smithHoverUsesNearestTraceAndCorrectLabels()
@@ -483,6 +484,7 @@ void TestOverlayUi::reImOverlayUsesDistinctColorAndLegendData()
     QVERIFY(!chart.overlaySeries().empty());
     QVERIFY(!chart.secondarySeries().empty());
     QCOMPARE(chart.resolvedOverlayStyle().lineColor, QColor(0x57, 0xe3, 0x89));
+    QCOMPARE(chart.resolvedOverlayStyle().lineColor, chart.traceStyles().tertiary.lineColor);
     QVERIFY(chart.resolvedOverlayStyle().lineColor != chart.traceStyles().overlay.lineColor);
     QVERIFY(chart.resolvedOverlayStyle().lineColor != chart.traceStyles().primary.lineColor);
 }

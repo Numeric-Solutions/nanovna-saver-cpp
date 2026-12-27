@@ -167,6 +167,9 @@ void TDRChart::populateContextMenu(QMenu *menu)
 
 HoverHit TDRChart::hitTest(double pixel_x, double pixel_y) const
 {
+    if (trace_styles_.primary.hidden) {
+        return {};
+    }
     HoverHit hit = snapCartesianTrace(live_series_, {}, viewport_, pixel_x, pixel_y);
     if (hit.valid) {
         hit.freq_hz = 0;

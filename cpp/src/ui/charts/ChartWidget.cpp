@@ -162,6 +162,14 @@ QString ChartWidget::chartTitle() const
     return QStringLiteral("Chart");
 }
 
+std::vector<TraceStyleListEntry> ChartWidget::traceStyleEntries() const
+{
+    return {
+        {chartKindPlotTypeName(chart_kind_), TraceStyleSlot::Primary},
+        {QStringLiteral("Reference"), TraceStyleSlot::Reference},
+    };
+}
+
 void ChartWidget::setChartKind(ChartKind kind)
 {
     chart_kind_ = kind;
@@ -260,6 +268,9 @@ void ChartWidget::paintChart(QCanvasPainter *painter)
 
 HoverHit ChartWidget::hitTest(double pixel_x, double pixel_y) const
 {
+    if (trace_styles_.primary.hidden) {
+        return {};
+    }
     return snapCartesianTrace(live_series_, live_, viewport_, pixel_x, pixel_y);
 }
 
@@ -502,6 +513,9 @@ void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<Pi
         return;
     }
     const TraceStyle sanitized = sanitizeTraceStyle(style, style);
+    if (sanitized.hidden) {
+        return;
+    }
     const PlotRect plot = viewport_.plotRect();
     const bool draw_line = sanitized.connected && sanitized.lineStyle != LineStyle::None;
     int finite_points = 0;
@@ -545,7 +559,7 @@ void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<Pi
 
     PointMarkerShape shape = sanitized.markerShape;
     if (shape == PointMarkerShape::None && !sanitized.connected) {
-        shape = PointMarkerShape::Circle;
+        shape = PointMarkerShape::Point;
     }
     if (cartesianTraceNeedsFallbackDot(finite_points, sanitized)) {
         shape = PointMarkerShape::Circle;
@@ -582,6 +596,14 @@ void ChartWidget::drawStyledPixels(QCanvasPainter *painter, const std::vector<Pi
 
     painter->beginPath();
     switch (shape) {
+    case PointMarkerShape::Point: {
+        const double radius = std::max(0.5, half);
+        for (const PixelPoint &pixel : visible) {
+            painter->circle(pixel.x, pixel.y, radius);
+        }
+        painter->fill();
+        break;
+    }
     case PointMarkerShape::Circle:
         for (const PixelPoint &pixel : visible) {
             painter->circle(pixel.x, pixel.y, half);

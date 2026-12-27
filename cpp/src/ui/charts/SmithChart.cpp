@@ -104,6 +104,17 @@ QString SmithChart::chartTitle() const
     return QStringLiteral("Smith Chart");
 }
 
+std::vector<TraceStyleListEntry> SmithChart::traceStyleEntries() const
+{
+    std::vector<TraceStyleListEntry> entries;
+    entries.push_back({QStringLiteral("S11"), TraceStyleSlot::Primary});
+    if (overlay_s21_ && !live_s21_.empty()) {
+        entries.push_back({QStringLiteral("S21"), TraceStyleSlot::Overlay});
+    }
+    entries.push_back({QStringLiteral("Reference"), TraceStyleSlot::Reference});
+    return entries;
+}
+
 void SmithChart::updateLayout()
 {
     ChartWidget::updateLayout();
@@ -152,12 +163,15 @@ void SmithChart::paintChart(QCanvasPainter *painter)
 HoverHit SmithChart::hitTest(double pixel_x, double pixel_y) const
 {
     const std::vector<Datapoint> &s11 = !live_s11_.empty() ? live_s11_ : live_;
-    HoverHit s11_hit = snapSmithTrace(s11, view_, pixel_x, pixel_y);
-    if (s11_hit.valid && !viewport_.containsPixel(s11_hit.pixel_x, s11_hit.pixel_y)) {
-        s11_hit = {};
+    HoverHit s11_hit;
+    if (!trace_styles_.primary.hidden) {
+        s11_hit = snapSmithTrace(s11, view_, pixel_x, pixel_y);
+        if (s11_hit.valid && !viewport_.containsPixel(s11_hit.pixel_x, s11_hit.pixel_y)) {
+            s11_hit = {};
+        }
     }
     HoverHit s21_hit;
-    if (overlay_s21_ && !live_s21_.empty()) {
+    if (overlay_s21_ && !live_s21_.empty() && !trace_styles_.overlay.hidden) {
         s21_hit = snapSmithTrace(live_s21_, view_, pixel_x, pixel_y);
         if (s21_hit.valid && !viewport_.containsPixel(s21_hit.pixel_x, s21_hit.pixel_y)) {
             s21_hit = {};
@@ -249,8 +263,12 @@ void SmithChart::drawLegend(QCanvasPainter *painter) const
         painter->fillText(label, x + 14.0, 26.0);
         x -= 10.0;
     };
-    draw_chip(QStringLiteral("S21"), trace_styles_.overlay.lineColor);
-    draw_chip(QStringLiteral("S11"), trace_styles_.primary.lineColor);
+    if (!trace_styles_.overlay.hidden) {
+        draw_chip(QStringLiteral("S21"), trace_styles_.overlay.lineColor);
+    }
+    if (!trace_styles_.primary.hidden) {
+        draw_chip(QStringLiteral("S11"), trace_styles_.primary.lineColor);
+    }
 }
 
 void SmithChart::applyZoomAround(double pixel_x, double pixel_y, double factor)

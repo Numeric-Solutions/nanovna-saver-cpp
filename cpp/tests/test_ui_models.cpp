@@ -281,11 +281,16 @@ void TestUiModels::traceStyleSettingsRoundTrip()
     nanovna::TraceStyleSet styles = nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark);
     styles.primary.lineWidth = 3.2;
     styles.primary.lineStyle = nanovna::LineStyle::Dashed;
-    styles.primary.markerShape = nanovna::PointMarkerShape::Diamond;
+    styles.primary.markerShape = nanovna::PointMarkerShape::Point;
+    styles.primary.markerSize = 0.5;
     styles.primary.connected = false;
+    styles.primary.hidden = true;
     styles.reference.lineColor = QColor(0xa5, 0x1d, 0x2d);
     styles.reference.markerUsesLineColor = false;
     styles.reference.markerColor = QColor(0xf6, 0x61, 0x51);
+    styles.overlay.markerShape = nanovna::PointMarkerShape::Diamond;
+    styles.tertiary.lineWidth = 1.5;
+    styles.tertiary.hidden = true;
     nanovna::saveTraceStyles(settings, styles);
     settings.sync();
 
@@ -293,11 +298,16 @@ void TestUiModels::traceStyleSettingsRoundTrip()
         nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark);
     QCOMPARE(loaded.primary.lineWidth, 3.2);
     QCOMPARE(loaded.primary.lineStyle, nanovna::LineStyle::Dashed);
-    QCOMPARE(loaded.primary.markerShape, nanovna::PointMarkerShape::Diamond);
+    QCOMPARE(loaded.primary.markerShape, nanovna::PointMarkerShape::Point);
+    QCOMPARE(loaded.primary.markerSize, 0.5);
     QVERIFY(!loaded.primary.connected);
+    QVERIFY(loaded.primary.hidden);
     QCOMPARE(loaded.reference.lineColor, QColor(0xa5, 0x1d, 0x2d));
     QVERIFY(!loaded.reference.markerUsesLineColor);
     QCOMPARE(loaded.reference.markerColor, QColor(0xf6, 0x61, 0x51));
+    QCOMPARE(loaded.overlay.markerShape, nanovna::PointMarkerShape::Diamond);
+    QCOMPARE(loaded.tertiary.lineWidth, 1.5);
+    QVERIFY(loaded.tertiary.hidden);
 
     nanovna::resetTraceStyles(settings);
     const nanovna::TraceStyleSet reset =
@@ -319,6 +329,12 @@ void TestUiModels::corruptTraceStyleSettingsFallBackSafely()
     settings.setValue(QStringLiteral("trace/primary/connected"), QStringLiteral("banana"));
     settings.setValue(QStringLiteral("trace/reference/lineColor"), QStringLiteral("transparent"));
     settings.setValue(QStringLiteral("trace/reference/markerColor"), QStringLiteral("#00000000"));
+    settings.setValue(QStringLiteral("trace/tertiary/lineColor"), QStringLiteral("not-a-color"));
+    settings.setValue(QStringLiteral("trace/tertiary/markerShape"), QStringLiteral("hexagon"));
+    settings.setValue(QStringLiteral("trace/tertiary/markerSize"), 0.1);
+    settings.setValue(QStringLiteral("trace/primary/hidden"), QStringLiteral("maybe"));
+    settings.setValue(QStringLiteral("trace/overlay/markerSize"), 0.5);
+    settings.setValue(QStringLiteral("trace/overlay/markerShape"), QStringLiteral("Point"));
     QSettings nan_settings(dir.filePath(QStringLiteral("trace-nan.ini")), QSettings::IniFormat);
     nan_settings.setValue(QStringLiteral("trace/reference/lineWidth"), QStringLiteral("nan"));
     const nanovna::TraceStyleSet loaded =
@@ -333,6 +349,12 @@ void TestUiModels::corruptTraceStyleSettingsFallBackSafely()
     QVERIFY(loaded.primary.connected);
     QCOMPARE(loaded.reference.lineColor, defaults.reference.lineColor);
     QCOMPARE(loaded.reference.markerColor, defaults.reference.markerColor);
+    QCOMPARE(loaded.tertiary.lineColor, defaults.tertiary.lineColor);
+    QCOMPARE(loaded.tertiary.markerShape, defaults.tertiary.markerShape);
+    QCOMPARE(loaded.tertiary.markerSize, nanovna::kTraceMarkerSizeMin);
+    QVERIFY(!loaded.primary.hidden);
+    QCOMPARE(loaded.overlay.markerSize, 0.5);
+    QCOMPARE(loaded.overlay.markerShape, nanovna::PointMarkerShape::Point);
 
     const nanovna::TraceStyleSet nan_loaded =
         nanovna::loadTraceStyles(nan_settings, nanovna::ChartThemeMode::Dark);

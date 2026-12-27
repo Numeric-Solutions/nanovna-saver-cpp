@@ -36,7 +36,7 @@ inline constexpr int kDaqTracePaletteCount = 4;
 inline constexpr double kTraceLineWidthMin = 0.5;
 inline constexpr double kTraceLineWidthMax = 6.0;
 inline constexpr double kTraceLineWidthDefault = 2.0;
-inline constexpr double kTraceMarkerSizeMin = 2.0;
+inline constexpr double kTraceMarkerSizeMin = 0.5;
 inline constexpr double kTraceMarkerSizeMax = 12.0;
 inline constexpr double kTraceMarkerSizeDefault = 5.0;
 
@@ -49,11 +49,24 @@ enum class LineStyle {
 
 enum class PointMarkerShape {
     None,
+    Point,
     Circle,
     Square,
     Triangle,
     Cross,
     Diamond,
+};
+
+enum class TraceStyleSlot {
+    Primary,
+    Overlay,
+    Tertiary,
+    Reference,
+};
+
+struct TraceStyleListEntry {
+    QString name;
+    TraceStyleSlot slot = TraceStyleSlot::Primary;
 };
 
 struct TraceStyle {
@@ -65,6 +78,7 @@ struct TraceStyle {
     double markerSize = kTraceMarkerSizeDefault;
     QColor markerColor = QColor(0x99, 0xc1, 0xf1);
     bool markerUsesLineColor = true;
+    bool hidden = false;
 
     [[nodiscard]] QColor resolvedMarkerColor() const;
     [[nodiscard]] bool operator==(const TraceStyle &other) const;
@@ -75,10 +89,16 @@ struct TraceStyleSet {
     TraceStyle primary;
     TraceStyle reference;
     TraceStyle overlay;
+    TraceStyle tertiary;
 
     [[nodiscard]] bool operator==(const TraceStyleSet &other) const;
     [[nodiscard]] bool operator!=(const TraceStyleSet &other) const { return !(*this == other); }
 };
+
+[[nodiscard]] TraceStyle &traceStyleForSlot(TraceStyleSet &styles, TraceStyleSlot slot);
+[[nodiscard]] const TraceStyle &traceStyleForSlot(const TraceStyleSet &styles, TraceStyleSlot slot);
+void setTraceStyleForSlot(TraceStyleSet &styles, TraceStyleSlot slot, const TraceStyle &style);
+[[nodiscard]] std::vector<TraceStyleListEntry> globalTraceStyleEntries();
 
 [[nodiscard]] QString lineStyleName(LineStyle style);
 [[nodiscard]] LineStyle lineStyleFromName(const QString &name, bool *ok = nullptr);
@@ -100,6 +120,7 @@ struct TraceStyleSet {
 [[nodiscard]] TraceStyle defaultPrimaryTraceStyle(ChartThemeMode mode);
 [[nodiscard]] TraceStyle defaultReferenceTraceStyle(ChartThemeMode mode);
 [[nodiscard]] TraceStyle defaultOverlayTraceStyle(ChartThemeMode mode);
+[[nodiscard]] TraceStyle defaultTertiaryTraceStyle(ChartThemeMode mode);
 [[nodiscard]] TraceStyleSet defaultTraceStyles(ChartThemeMode mode);
 
 [[nodiscard]] QString colorToHex(const QColor &color);
