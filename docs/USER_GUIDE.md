@@ -215,13 +215,21 @@ Overlay choices persist per pane in `QSettings`.
 | Chart **Reset zoom** | Reset that chart |
 
 On Cartesian charts, hover the X-axis, left Y-axis, or Right Y-axis to get
-SAS JMP-style 3-zone cursors:
+SAS JMP-style 3-zone cursors. Each zone pulls the **data** with the cursor:
 
-- **Lower third** (left on X, bottom on Y) — stretch, keeping the opposite
-  end fixed
-- **Middle third** — pan the axis
-- **Upper third** (right on X, top on Y) — stretch, keeping the opposite
-  end fixed
+- **Lower third** (left on X, bottom on Y) — stretch that end, keeping the
+  opposite end fixed. Dragging right on the left third of X decreases
+  `xMin`; dragging up on the bottom third of Y decreases `yMin`.
+- **Middle third** — pan the axis so the data follows the cursor
+- **Upper third** (right on X, top on Y) — stretch that end, keeping the
+  opposite end fixed. Dragging left on the right third of X increases
+  `xMax`; dragging down on the top third of Y increases `yMax`.
+
+Chart viewports may pan, stretch, zoom, or accept typed limits below 0 Hz
+so a near-DC spike can sit clear of the Y-axis. Hardware sweep Start/Stop
+remain clamped to the instrument's valid frequency range. Auto-scale pads
+Cartesian X and Y by 5% of the data span; wrapped Phase stays `[-180, 180]`
+/ `[-π, π]` and SWR keeps its `1.0` floor and `1..3` reference lines.
 
 Double-click an axis to open **Axis Settings…** on the matching tab
 (**X-Axis**, **Y-Axis**, or **Right Y-Axis**).

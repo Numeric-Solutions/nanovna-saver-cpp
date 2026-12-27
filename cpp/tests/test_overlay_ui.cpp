@@ -36,6 +36,7 @@
 #include <QCheckBox>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTabWidget>
@@ -69,6 +70,7 @@ private slots:
     void flatRightYUsesMinimumSpan();
     void swrAndPhaseKeepDefaultLeftYWithOverlays();
     void cancelAfterOverlaySignalChangeKeepsNewRightY();
+    void rightYJmpDragPullsData();
 };
 
 namespace {
@@ -726,6 +728,66 @@ void TestOverlayUi::cancelAfterOverlaySignalChangeKeepsNewRightY()
     QApplication::processEvents();
     QVERIFY(chart->viewport().autoRangeRightY());
     QVERIFY(chart->viewport().rightYMin() != -10.0 || chart->viewport().rightYMax() != 10.0);
+}
+
+void TestOverlayUi::rightYJmpDragPullsData()
+{
+    nanovna::LogMagChart chart;
+    chart.setChartKind(nanovna::ChartKind::LogMagS11);
+    chart.setPortSweeps(sampleS11(), sampleS21(), {}, {});
+    chart.setLiveData(sampleS11());
+    nanovna::PaneOverlaySettings overlay;
+    overlay.signal = nanovna::OverlaySignal::S11Phase;
+    overlay.axis = nanovna::OverlayAxis::RightY;
+    chart.setOverlaySettings(overlay);
+    prepareChart(&chart);
+    QVERIFY(chart.hasRightYAxis());
+
+    nanovna::ChartAxisRange range = chart.cartesianAxisRange();
+    range.autoRangeRightY = false;
+    range.rightYMin = -10.0;
+    range.rightYMax = 10.0;
+    range.hasRightY = true;
+    chart.applyCartesianAxisRange(range);
+    QApplication::processEvents();
+    prepareChart(&chart);
+
+    const nanovna::PlotRect plot = chart.plotRect();
+    const int right_x = static_cast<int>(plot.x + plot.width + 8.0);
+    const int y_mid = static_cast<int>(plot.y + plot.height * 0.5);
+    const int y_upper = static_cast<int>(plot.y + plot.height * 0.1);
+    const int y_lower = static_cast<int>(plot.y + plot.height * 0.9);
+
+    auto reset_right = [&]() {
+        chart.applyCartesianAxisRange(range);
+        QApplication::processEvents();
+        prepareChart(&chart);
+    };
+
+    auto drag = [&](const QPoint &from, const QPoint &to) {
+        QTest::mousePress(&chart, Qt::LeftButton, Qt::NoModifier, from);
+        QMouseEvent move(QEvent::MouseMove, QPointF(to), chart.mapToGlobal(to), Qt::NoButton, Qt::LeftButton,
+                         Qt::NoModifier);
+        QApplication::sendEvent(&chart, &move);
+        QTest::mouseRelease(&chart, Qt::LeftButton, Qt::NoModifier, to);
+        QApplication::processEvents();
+    };
+
+    reset_right();
+    drag(QPoint(right_x, y_mid), QPoint(right_x, y_mid + 30));
+    QVERIFY(chart.viewport().rightYMin() > -10.0);
+    QVERIFY(chart.viewport().rightYMax() > 10.0);
+    QVERIFY(std::abs((chart.viewport().rightYMax() - chart.viewport().rightYMin()) - 20.0) < 1e-9);
+
+    reset_right();
+    drag(QPoint(right_x, y_upper), QPoint(right_x, y_upper + 30));
+    QCOMPARE(chart.viewport().rightYMin(), -10.0);
+    QVERIFY(chart.viewport().rightYMax() > 10.0);
+
+    reset_right();
+    drag(QPoint(right_x, y_lower), QPoint(right_x, y_lower - 30));
+    QCOMPARE(chart.viewport().rightYMax(), 10.0);
+    QVERIFY(chart.viewport().rightYMin() < -10.0);
 }
 
 QTEST_MAIN(TestOverlayUi)

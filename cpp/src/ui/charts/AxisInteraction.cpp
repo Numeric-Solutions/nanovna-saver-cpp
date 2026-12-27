@@ -197,7 +197,8 @@ AxisLimits applyAxisZoneDrag(double min0, double max0, AxisDragZone zone, double
     if (!std::isfinite(travel)) {
         return start;
     }
-    const double signed_travel = zone == AxisDragZone::Lower ? -travel : travel;
+    // Data-pull end zones: Lower +travel lowers min; Upper -travel raises max.
+    const double signed_travel = zone == AxisDragZone::Lower ? travel : -travel;
     double scale = std::exp(kAxisDragSensitivity * signed_travel);
     if (!std::isfinite(scale) || scale <= 0.0) {
         scale = signed_travel > 0.0 ? 1.0e18 : 1.0e-18;

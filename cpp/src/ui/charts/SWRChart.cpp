@@ -24,6 +24,8 @@
 #include <QAction>
 #include <QMenu>
 
+#include <cmath>
+
 namespace nanovna {
 
 SWRChart::SWRChart(QWidget *parent)
@@ -56,9 +58,7 @@ void SWRChart::rebuildSeries()
     reference_series_ = swrSeries(reference_, clamp_max_);
     autoRangeFromSeries();
     DataBounds bounds = viewport_.homeBounds();
-    if (bounds.y_min > 1.0) {
-        bounds.y_min = 1.0;
-    }
+    floorAutoSwrYMin(bounds.y_min);
     if (bounds.y_max < 3.0) {
         bounds.y_max = 3.0;
     }
@@ -77,14 +77,35 @@ SignalUnit SWRChart::primarySignalUnit() const
 
 void SWRChart::adjustAutoLeftYBounds(double &y_min, double &y_max) const
 {
-    if (y_min > 1.0) {
-        y_min = 1.0;
-    }
+    floorAutoSwrYMin(y_min);
     if (y_max < 3.0) {
         y_max = 3.0;
     }
     if (y_max > clamp_max_) {
         y_max = clamp_max_;
+    }
+}
+
+bool SWRChart::leftOverlayHasValueBelow(double threshold) const
+{
+    if (resolvedOverlayAxis() != ResolvedOverlayAxis::LeftY) {
+        return false;
+    }
+    const auto series_has_below = [threshold](const std::vector<ChartPoint> &series) {
+        for (const ChartPoint &point : series) {
+            if (std::isfinite(point.y) && point.y < threshold) {
+                return true;
+            }
+        }
+        return false;
+    };
+    return series_has_below(overlay_series_) || series_has_below(overlay_reference_series_);
+}
+
+void SWRChart::floorAutoSwrYMin(double &y_min) const
+{
+    if (!leftOverlayHasValueBelow(1.0)) {
+        y_min = 1.0;
     }
 }
 

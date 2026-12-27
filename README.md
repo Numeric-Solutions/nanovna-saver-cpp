@@ -46,7 +46,8 @@ Plotting and UI upgrades in this fork:
 - Igor-style **Axis Settings…** dialog (horizontal/vertical gridlines, X/Y
   minor ticks, axis font size, per-chart Auto/Manual range). Double-click
   any Cartesian axis to configure it. SAS JMP-style 3-zone axis hover/drag:
-  lower/upper third stretch, middle third pan
+  lower/upper third stretch and middle third pan pull the data with the
+  cursor; chart viewports may use negative axis limits
 - Signal overlays sharing the frequency X-axis, an independent Right Y-axis
   (JMP 3-zone drag and an Axis Settings tab), and dual-color
   **S11 Real / Imag** and **S21 Real / Imag** plots

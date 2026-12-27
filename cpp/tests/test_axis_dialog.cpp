@@ -21,7 +21,12 @@
 #include "session/VnaController.hpp"
 #include "ui/charts/ChartWidget.hpp"
 #include "ui/charts/FrequencyChart.hpp"
+#include "ui/charts/GroupDelayChart.hpp"
 #include "ui/charts/LogMagChart.hpp"
+#include "ui/charts/PhaseChart.hpp"
+#include "ui/charts/RealImagChart.hpp"
+#include "ui/charts/SWRChart.hpp"
+#include "ui/charts/TDRChart.hpp"
 #include "ui/dialogs/AxisSettingsDialog.hpp"
 #include "ui/main_window.hpp"
 
@@ -40,7 +45,9 @@
 #include <QTabWidget>
 #include <QtTest>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 class TestAxisDialog : public QObject
@@ -73,6 +80,11 @@ private slots:
     void plotTypeAndUnitChangeRetakeSnapshots();
     void liveSweepDoesNotClobberTypedAxisInput();
     void cancelAfterAutoYAndLiveSweepRestoresManualY();
+    void jmpChartDragPullsDataOnXY();
+    void typedNegativeFrequencyLimitsApply();
+    void autoScalePadsFrequencyAndTdrX();
+    void autoScaleYPaddingAndSpecialCharts();
+    void resetZoomAndAutoRangeRestorePaddedBounds();
 };
 
 namespace {
@@ -613,11 +625,11 @@ void TestAxisDialog::lowerXStretchNearZeroKeepsMax()
     const nanovna::PlotRect plot = chart->plotRect();
     const QPoint start(static_cast<int>(plot.x + plot.width * 0.1),
                        static_cast<int>(plot.y + plot.height + 8.0));
-    const QPoint end(start.x() - 40, start.y());
+    const QPoint end(start.x() + 40, start.y());
     dragWithLeftButton(chart, start, end);
     QApplication::processEvents();
     QCOMPARE(chart->viewport().xMax(), max_before);
-    QVERIFY(chart->viewport().xMin() >= 0.0);
+    QVERIFY(chart->viewport().xMin() < 0.0);
 }
 
 void TestAxisDialog::siUnitParsing()
@@ -796,9 +808,9 @@ void TestAxisDialog::panTowardZeroHzPreservesSpan()
     const QPoint plot_end(plot_start.x() + static_cast<int>(plot.width), plot_start.y());
     dragWithLeftButton(chart, plot_start, plot_end);
     QApplication::processEvents();
-    QCOMPARE(chart->viewport().xMin(), 0.0);
-    QCOMPARE(chart->viewport().xSpan(), span);
-    QCOMPARE(chart->viewport().xMax(), span);
+    QVERIFY(chart->viewport().xMin() < 0.0);
+    QVERIFY(std::abs(chart->viewport().xSpan() - span) < 1.0);
+    QVERIFY(chart->viewport().xMax() > chart->viewport().xMin());
 
     range.xMin = 5.0e4;
     range.xMax = 9.0e8;
@@ -809,9 +821,9 @@ void TestAxisDialog::panTowardZeroHzPreservesSpan()
     const QPoint axis_end(axis_start.x() + static_cast<int>(plot.width), axis_start.y());
     dragWithLeftButton(chart, axis_start, axis_end);
     QApplication::processEvents();
-    QCOMPARE(chart->viewport().xMin(), 0.0);
-    QCOMPARE(chart->viewport().xSpan(), span);
-    QCOMPARE(chart->viewport().xMax(), span);
+    QVERIFY(chart->viewport().xMin() < 0.0);
+    QVERIFY(std::abs(chart->viewport().xSpan() - span) < 1.0);
+    QVERIFY(chart->viewport().xMax() > chart->viewport().xMin());
 }
 
 void TestAxisDialog::editedPaneFollowsExternalDragApplyAndReset()
@@ -1093,6 +1105,294 @@ void TestAxisDialog::cancelAfterAutoYAndLiveSweepRestoresManualY()
     QVERIFY(!chart->viewport().autoRangeY());
     QCOMPARE(chart->viewport().yMin(), -30.0);
     QCOMPARE(chart->viewport().yMax(), 0.0);
+}
+
+void TestAxisDialog::jmpChartDragPullsDataOnXY()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleSweep(), sampleSweep());
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = firstCartesian(window);
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+
+    nanovna::ChartAxisRange range = chart->cartesianAxisRange();
+    range.autoRangeX = false;
+    range.autoRangeY = false;
+    range.xMin = 0.0;
+    range.xMax = 10.0;
+    range.yMin = -10.0;
+    range.yMax = 10.0;
+    chart->applyCartesianAxisRange(range);
+    QApplication::processEvents();
+    prepareChart(chart);
+
+    const nanovna::PlotRect plot = chart->plotRect();
+    const int x_mid = static_cast<int>(plot.x + plot.width * 0.5);
+    const int x_lower = static_cast<int>(plot.x + plot.width * 0.1);
+    const int x_upper = static_cast<int>(plot.x + plot.width * 0.9);
+    const int y_mid = static_cast<int>(plot.y + plot.height * 0.5);
+    const int y_upper = static_cast<int>(plot.y + plot.height * 0.1);
+    const int y_lower = static_cast<int>(plot.y + plot.height * 0.9);
+    const int x_axis_y = static_cast<int>(plot.y + plot.height + 8.0);
+    const int y_axis_x = static_cast<int>(plot.x - 8.0);
+
+    auto reset_xy = [&]() {
+        chart->applyCartesianAxisRange(range);
+        QApplication::processEvents();
+        prepareChart(chart);
+    };
+
+    reset_xy();
+    dragWithLeftButton(chart, QPoint(x_mid, x_axis_y), QPoint(x_mid + 40, x_axis_y));
+    QApplication::processEvents();
+    QVERIFY(chart->viewport().xMin() < 0.0);
+    QVERIFY(chart->viewport().xMax() < 10.0);
+    QVERIFY(std::abs(chart->viewport().xSpan() - 10.0) < 1e-9);
+
+    reset_xy();
+    dragWithLeftButton(chart, QPoint(x_lower, x_axis_y), QPoint(x_lower + 40, x_axis_y));
+    QApplication::processEvents();
+    QCOMPARE(chart->viewport().xMax(), 10.0);
+    QVERIFY(chart->viewport().xMin() < 0.0);
+
+    reset_xy();
+    dragWithLeftButton(chart, QPoint(x_upper, x_axis_y), QPoint(x_upper - 40, x_axis_y));
+    QApplication::processEvents();
+    QCOMPARE(chart->viewport().xMin(), 0.0);
+    QVERIFY(chart->viewport().xMax() > 10.0);
+
+    reset_xy();
+    dragWithLeftButton(chart, QPoint(y_axis_x, y_mid), QPoint(y_axis_x, y_mid + 30));
+    QApplication::processEvents();
+    QVERIFY(chart->viewport().yMin() > -10.0);
+    QVERIFY(chart->viewport().yMax() > 10.0);
+    QVERIFY(std::abs(chart->viewport().ySpan() - 20.0) < 1e-9);
+
+    reset_xy();
+    dragWithLeftButton(chart, QPoint(y_axis_x, y_upper), QPoint(y_axis_x, y_upper + 30));
+    QApplication::processEvents();
+    QCOMPARE(chart->viewport().yMin(), -10.0);
+    QVERIFY(chart->viewport().yMax() > 10.0);
+
+    reset_xy();
+    dragWithLeftButton(chart, QPoint(y_axis_x, y_lower), QPoint(y_axis_x, y_lower - 30));
+    QApplication::processEvents();
+    QCOMPARE(chart->viewport().yMax(), 10.0);
+    QVERIFY(chart->viewport().yMin() < -10.0);
+}
+
+void TestAxisDialog::typedNegativeFrequencyLimitsApply()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleSweep(), sampleSweep());
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = firstCartesian(window);
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+    nanovna::AxisSettingsDialog *dialog = window.axisSettingsDialog();
+    QVERIFY(dialog != nullptr);
+    dialog->focusChartAndAxis(firstCartesianIndex(window), 0);
+
+    auto *auto_x = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"));
+    auto *xmin = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin"));
+    auto *xmax = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax"));
+    QVERIFY(auto_x != nullptr);
+    QVERIFY(xmin != nullptr);
+    QVERIFY(xmax != nullptr);
+    auto_x->setChecked(false);
+    QApplication::processEvents();
+    QTest::mouseClick(xmin, Qt::LeftButton);
+    xmin->selectAll();
+    QTest::keyClicks(xmin, QStringLiteral("-50M"));
+    QTest::mouseClick(xmax, Qt::LeftButton);
+    xmax->selectAll();
+    QTest::keyClicks(xmax, QStringLiteral("900M"));
+    QApplication::processEvents();
+    xmax->clearFocus();
+    QCOMPARE(chart->viewport().xMin(), -5.0e7);
+    QCOMPARE(chart->viewport().xMax(), 9.0e8);
+
+    double parsed = 0.0;
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("-50M"), &parsed));
+    QCOMPARE(parsed, -5.0e7);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("-100k"), &parsed));
+    QCOMPARE(parsed, -1.0e5);
+}
+
+void TestAxisDialog::autoScalePadsFrequencyAndTdrX()
+{
+    std::vector<nanovna::Datapoint> lite_sweep{
+        {50000, 0.2, 0.1},
+        {450000000, 0.3, -0.1},
+        {900000000, 0.1, 0.2},
+    };
+
+    nanovna::LogMagChart logmag;
+    logmag.setChartKind(nanovna::ChartKind::LogMagS11);
+    logmag.resize(520, 340);
+    logmag.setLiveData(lite_sweep);
+    const double data_min = 5.0e4;
+    const double data_max = 9.0e8;
+    const double span = data_max - data_min;
+    QVERIFY(std::abs(logmag.viewport().xMin() - (data_min - 0.05 * span)) < 1.0);
+    QVERIFY(std::abs(logmag.viewport().xMax() - (data_max + 0.05 * span)) < 1.0);
+    QVERIFY(logmag.viewport().xMin() < 0.0);
+
+    nanovna::TDRChart tdr;
+    tdr.resize(520, 340);
+    tdr.setLiveData(lite_sweep);
+    QVERIFY(tdr.viewport().xMax() > tdr.viewport().xMin());
+    QVERIFY(tdr.viewport().xMin() < 0.0);
+    QVERIFY(tdr.viewport().xSpan() > 0.0);
+}
+
+void TestAxisDialog::autoScaleYPaddingAndSpecialCharts()
+{
+    std::vector<nanovna::Datapoint> sweep = sampleSweep();
+
+    nanovna::LogMagChart logmag;
+    logmag.setChartKind(nanovna::ChartKind::LogMagS11);
+    logmag.setLiveData(sweep);
+    double ymin = std::numeric_limits<double>::infinity();
+    double ymax = -std::numeric_limits<double>::infinity();
+    for (const nanovna::Datapoint &point : sweep) {
+        ymin = std::min(ymin, point.gain());
+        ymax = std::max(ymax, point.gain());
+    }
+    QVERIFY(logmag.viewport().yMin() < ymin);
+    QVERIFY(logmag.viewport().yMax() > ymax);
+
+    nanovna::RealImagChart reim;
+    reim.setChartKind(nanovna::ChartKind::RealImagS11);
+    reim.setLiveData(sweep);
+    QVERIFY(reim.viewport().yMin() < -0.2);
+    QVERIFY(reim.viewport().yMax() > 0.6);
+
+    nanovna::GroupDelayChart delay;
+    delay.setChartKind(nanovna::ChartKind::GroupDelayS11);
+    delay.setLiveData(sweep);
+    QVERIFY(delay.viewport().yMax() > delay.viewport().yMin());
+
+    nanovna::SWRChart swr;
+    const std::vector<nanovna::Datapoint> swr_sweep{
+        {1000000, 0.0196078431372549, 0.0},
+        {2000000, 0.3, 0.0},
+        {3000000, 0.6666666666666666, 0.0},
+    };
+    swr.setLiveData(swr_sweep);
+    QCOMPARE(swr.viewport().yMin(), 1.0);
+    QVERIFY(swr.viewport().yMax() >= 3.0);
+    nanovna::ChartAxisRange manual_swr = swr.cartesianAxisRange();
+    manual_swr.autoRangeY = false;
+    manual_swr.yMin = -0.5;
+    manual_swr.yMax = 6.0;
+    swr.applyCartesianAxisRange(manual_swr);
+    QCOMPARE(swr.viewport().yMin(), -0.5);
+    QCOMPARE(swr.viewport().yMax(), 6.0);
+
+    nanovna::SWRChart swr_overlay;
+    swr_overlay.setChartKind(nanovna::ChartKind::Swr);
+    swr_overlay.setPortSweeps(swr_sweep, swr_sweep, {}, {});
+    swr_overlay.setLiveData(swr_sweep);
+    swr_overlay.setOverlaySignal(nanovna::OverlaySignal::S11Real);
+    swr_overlay.setOverlayAxis(nanovna::OverlayAxis::LeftY);
+    QCOMPARE(swr_overlay.resolvedOverlayAxis(), nanovna::ResolvedOverlayAxis::LeftY);
+    QVERIFY(swr_overlay.viewport().yMin() < 1.0);
+
+    nanovna::PhaseChart phase;
+    phase.setChartKind(nanovna::ChartKind::PhaseS11);
+    phase.setLiveData(sweep);
+    QCOMPARE(phase.viewport().yMin(), -180.0);
+    QCOMPARE(phase.viewport().yMax(), 180.0);
+    phase.setUnwrap(true);
+    QVERIFY(phase.viewport().yMax() > phase.viewport().yMin());
+    QVERIFY(phase.viewport().yMin() < 0.0 || phase.viewport().yMax() > 0.0);
+
+    nanovna::LogMagChart overlay;
+    overlay.setChartKind(nanovna::ChartKind::LogMagS11);
+    overlay.setPortSweeps(sweep, sweep, {}, {});
+    overlay.setLiveData(sweep);
+    nanovna::PaneOverlaySettings settings;
+    settings.signal = nanovna::OverlaySignal::S11Phase;
+    settings.axis = nanovna::OverlayAxis::RightY;
+    overlay.setOverlaySettings(settings);
+    QVERIFY(overlay.hasRightYAxis());
+    QVERIFY(overlay.viewport().rightYMax() > overlay.viewport().rightYMin());
+    QVERIFY(overlay.viewport().rightYMin() < 0.0 || overlay.viewport().rightYMax() > 0.0);
+}
+
+void TestAxisDialog::resetZoomAndAutoRangeRestorePaddedBounds()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    std::vector<nanovna::Datapoint> lite_sweep{
+        {50000, 0.2, 0.1},
+        {450000000, 0.3, -0.1},
+        {900000000, 0.1, 0.2},
+    };
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(lite_sweep, lite_sweep);
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = firstCartesian(window);
+    QVERIFY(chart != nullptr);
+    prepareChart(chart);
+    const double fitted_min = chart->viewport().xMin();
+    const double fitted_max = chart->viewport().xMax();
+    QVERIFY(fitted_min < 0.0);
+    QVERIFY(fitted_max > 9.0e8);
+
+    nanovna::ChartAxisRange zoomed = chart->cartesianAxisRange();
+    zoomed.autoRangeX = false;
+    zoomed.autoRangeY = false;
+    zoomed.xMin = 1.0e6;
+    zoomed.xMax = 2.0e6;
+    chart->applyCartesianAxisRange(zoomed);
+    QApplication::processEvents();
+    QVERIFY(!chart->viewport().autoRangeX());
+
+    QAction *reset_zoom = findAction(&window, QStringLiteral("Reset All Zooms"));
+    QVERIFY(reset_zoom != nullptr);
+    reset_zoom->trigger();
+    QApplication::processEvents();
+    QVERIFY(chart->viewport().autoRangeX());
+    QCOMPARE(chart->viewport().xMin(), fitted_min);
+    QCOMPARE(chart->viewport().xMax(), fitted_max);
+
+    chart->applyCartesianAxisRange(zoomed);
+    QApplication::processEvents();
+    nanovna::AxisSettingsDialog *dialog = window.axisSettingsDialog();
+    QVERIFY(dialog != nullptr);
+    dialog->focusChartAndAxis(firstCartesianIndex(window), 0);
+    auto *auto_x = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"));
+    QVERIFY(auto_x != nullptr);
+    auto_x->setChecked(true);
+    QApplication::processEvents();
+    QVERIFY(chart->viewport().autoRangeX());
+    QCOMPARE(chart->viewport().xMin(), fitted_min);
+    QCOMPARE(chart->viewport().xMax(), fitted_max);
 }
 
 void TestAxisDialog::viewMenuWhileOpenDoesNotJumpChart()
