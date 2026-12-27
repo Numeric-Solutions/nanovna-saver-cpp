@@ -19,6 +19,7 @@
 
 #include "ui/charts/SmithChart.hpp"
 
+#include "ui/charts/MarkerHit.hpp"
 #include "ui/charts/MarkerModel.hpp"
 #include "ui/charts/OverlaySignal.hpp"
 
@@ -146,7 +147,7 @@ void SmithChart::paintChart(QCanvasPainter *painter)
     }
     painter->restore();
     painter->resetClipping();
-    drawSmithMarkers(painter);
+    drawFrequencyMarkers(painter);
     if (boxing_) {
         painter->setStrokeStyle(theme_.zoom_box);
         painter->setLineWidth(1.0);
@@ -405,24 +406,152 @@ void SmithChart::drawGammaTrace(QCanvasPainter *painter, const std::vector<Datap
     drawStyledPixels(painter, pixels, valid, style);
 }
 
-void SmithChart::drawSmithMarkers(QCanvasPainter *painter) const
+bool SmithChart::markerSlotVisible(MarkerTraceSlot slot) const
 {
-    if (live_.empty() || trace_styles_.primary.hidden) {
-        return;
+    switch (slot) {
+    case MarkerTraceSlot::Primary:
+        return !trace_styles_.primary.hidden && !live_.empty();
+    case MarkerTraceSlot::Secondary:
+        return overlay_s21_ && !live_s21_.empty() && !trace_styles_.overlay.hidden;
+    case MarkerTraceSlot::Tertiary:
+        return false;
     }
-    for (const ChartMarker &marker : markers_.markers()) {
-        if (!marker.visible) {
-            continue;
-        }
-        const Datapoint point = MarkerModel::interpolate(live_, marker.freq_hz);
+    return false;
+}
+
+PixelPoint SmithChart::markerAnchorPixel(const ChartMarker &marker) const
+{
+    const MarkerTraceSlot slot =
+        resolveVisibleMarkerSlot(marker.trace_slot, markerSlotVisible(MarkerTraceSlot::Primary),
+                                 markerSlotVisible(MarkerTraceSlot::Secondary), false);
+    const std::vector<Datapoint> &sweep =
+        (slot == MarkerTraceSlot::Secondary && !live_s21_.empty()) ? live_s21_ : live_;
+    if (sweep.empty()) {
+        return {};
+    }
+    const Datapoint point = MarkerModel::interpolate(sweep, marker.freq_hz);
+    return gammaToPixel(point.z(), view_);
+}
+
+std::int64_t SmithChart::frequencyAtPixel(double pixel_x, double pixel_y) const
+{
+    const MarkerTraceSlot slot = marker_dragging_ && drag_marker_id_ > 0
+        ? (markers_.marker(drag_marker_id_) ? markers_.marker(drag_marker_id_)->trace_slot
+                                           : MarkerTraceSlot::Primary)
+        : MarkerTraceSlot::Primary;
+    const MarkerTraceSlot resolved =
+        resolveVisibleMarkerSlot(slot, markerSlotVisible(MarkerTraceSlot::Primary),
+                                 markerSlotVisible(MarkerTraceSlot::Secondary), false);
+    const std::vector<Datapoint> &sweep =
+        (resolved == MarkerTraceSlot::Secondary && !live_s21_.empty()) ? live_s21_
+                                                                      : (!live_s11_.empty() ? live_s11_ : live_);
+    if (sweep.empty()) {
+        return 0;
+    }
+    double best = std::numeric_limits<double>::infinity();
+    std::int64_t freq = sweep.front().freq_hz;
+    for (const Datapoint &point : sweep) {
         const PixelPoint pixel = gammaToPixel(point.z(), view_);
-        painter->setFillStyle(marker.color);
-        painter->beginPath();
-        painter->moveTo(pixel.x, pixel.y + 7.0);
-        painter->lineTo(pixel.x - 6.0, pixel.y - 5.0);
-        painter->lineTo(pixel.x + 6.0, pixel.y - 5.0);
-        painter->closePath();
-        painter->fill();
+        const double dist = std::hypot(pixel.x - pixel_x, pixel.y - pixel_y);
+        if (dist < best) {
+            best = dist;
+            freq = point.freq_hz;
+        }
+    }
+    return freq;
+}
+
+MarkerTraceSlot SmithChart::nearestMarkerTraceSlot(std::int64_t freq_hz, double pixel_x, double pixel_y,
+                                                   MarkerTraceSlot current) const
+{
+    const auto distance_for = [&](MarkerTraceSlot slot, const std::vector<Datapoint> &sweep) {
+        if (!markerSlotVisible(slot) || sweep.empty()) {
+            return std::numeric_limits<double>::infinity();
+        }
+        const Datapoint point = MarkerModel::interpolate(sweep, freq_hz);
+        const PixelPoint pixel = gammaToPixel(point.z(), view_);
+        return std::hypot(pixel.x - pixel_x, pixel.y - pixel_y);
+    };
+    const double primary = distance_for(MarkerTraceSlot::Primary, !live_s11_.empty() ? live_s11_ : live_);
+    const double secondary = distance_for(MarkerTraceSlot::Secondary, live_s21_);
+    const MarkerTraceSlot resolved_current =
+        resolveVisibleMarkerSlot(current, markerSlotVisible(MarkerTraceSlot::Primary),
+                                 markerSlotVisible(MarkerTraceSlot::Secondary), false);
+    const double current_dist = resolved_current == MarkerTraceSlot::Secondary ? secondary : primary;
+    MarkerTraceSlot best = resolved_current;
+    double best_dist = current_dist;
+    if (primary < best_dist) {
+        best = MarkerTraceSlot::Primary;
+        best_dist = primary;
+    }
+    if (secondary < best_dist) {
+        best = MarkerTraceSlot::Secondary;
+        best_dist = secondary;
+    }
+    if (best != resolved_current && std::isfinite(current_dist)
+        && current_dist <= best_dist + kMarkerTraceHysteresisPx) {
+        return resolved_current;
+    }
+    if (!std::isfinite(best_dist)) {
+        return resolved_current;
+    }
+    if (visibleMarkerSlotCount() < 2) {
+        return sanitizeMarkerTraceSlot(current);
+    }
+    return best;
+}
+
+void SmithChart::snapMarkerDrag(double pixel_x, double pixel_y, MarkerTraceSlot current, std::int64_t *freq_hz,
+                                MarkerTraceSlot *slot) const
+{
+    const auto nearest_on = [&](const std::vector<Datapoint> &sweep, std::int64_t *freq, double *dist) {
+        *freq = 0;
+        *dist = std::numeric_limits<double>::infinity();
+        for (const Datapoint &point : sweep) {
+            const PixelPoint pixel = gammaToPixel(point.z(), view_);
+            const double candidate = std::hypot(pixel.x - pixel_x, pixel.y - pixel_y);
+            if (candidate < *dist) {
+                *dist = candidate;
+                *freq = point.freq_hz;
+            }
+        }
+    };
+    std::int64_t primary_freq = 0;
+    std::int64_t secondary_freq = 0;
+    double primary_dist = std::numeric_limits<double>::infinity();
+    double secondary_dist = std::numeric_limits<double>::infinity();
+    if (markerSlotVisible(MarkerTraceSlot::Primary)) {
+        nearest_on(!live_s11_.empty() ? live_s11_ : live_, &primary_freq, &primary_dist);
+    }
+    if (markerSlotVisible(MarkerTraceSlot::Secondary)) {
+        nearest_on(live_s21_, &secondary_freq, &secondary_dist);
+    }
+    MarkerTraceSlot chosen = sanitizeMarkerTraceSlot(current);
+    if (chosen == MarkerTraceSlot::Tertiary) {
+        chosen = MarkerTraceSlot::Primary;
+    }
+    std::int64_t freq = 0;
+    if (visibleMarkerSlotCount() < 2) {
+        freq = std::isfinite(primary_dist) ? primary_freq : secondary_freq;
+    } else {
+        const bool current_secondary = chosen == MarkerTraceSlot::Secondary;
+        const double current_dist = current_secondary ? secondary_dist : primary_dist;
+        const double other_dist = current_secondary ? primary_dist : secondary_dist;
+        const MarkerTraceSlot other_slot =
+            current_secondary ? MarkerTraceSlot::Primary : MarkerTraceSlot::Secondary;
+        if (std::isfinite(other_dist)
+            && (!std::isfinite(current_dist) || other_dist + kMarkerTraceHysteresisPx <= current_dist)) {
+            chosen = other_slot;
+        } else if (!current_secondary) {
+            chosen = MarkerTraceSlot::Primary;
+        }
+        freq = chosen == MarkerTraceSlot::Secondary ? secondary_freq : primary_freq;
+    }
+    if (freq_hz != nullptr) {
+        *freq_hz = freq;
+    }
+    if (slot != nullptr) {
+        *slot = chosen;
     }
 }
 

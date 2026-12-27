@@ -109,6 +109,12 @@ bool TDRChart::drawsFrequencyMarkers() const
     return false;
 }
 
+bool TDRChart::markerSlotVisible(MarkerTraceSlot slot) const
+{
+    static_cast<void>(slot);
+    return false;
+}
+
 bool TDRChart::supportsFrequencyOverlay() const
 {
     return false;

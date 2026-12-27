@@ -20,6 +20,7 @@
 #pragma once
 
 #include "core/RFTools.hpp"
+#include "ui/charts/MarkerStyle.hpp"
 
 #include <QColor>
 #include <QString>
@@ -33,8 +34,15 @@ struct ChartMarker {
     int id = 0;
     std::int64_t freq_hz = 0;
     bool visible = true;
-    QColor color{0xff, 0xc1, 0x07};
+    QColor color{0xf8, 0xe4, 0x5c};
     QString name;
+    MarkerShape shape = MarkerShape::Triangle;
+    double size = kFrequencyMarkerSizeDefault;
+    bool color_customized = false;
+    MarkerTraceSlot trace_slot = MarkerTraceSlot::Primary;
+
+    [[nodiscard]] MarkerVisualStyle visualStyle() const;
+    void applyVisualStyle(const MarkerVisualStyle &style);
 };
 
 struct MarkerLookup {
@@ -56,14 +64,16 @@ struct MarkerDelta {
 class MarkerModel
 {
 public:
-    int addMarker(std::int64_t freq_hz, QColor color = QColor(0xff, 0xc1, 0x07),
-                  QString name = {});
+    int addMarker(std::int64_t freq_hz, QColor color = {}, QString name = {});
     void removeMarker(int id);
     void setMarkers(std::vector<ChartMarker> markers);
     void clear();
     void setVisible(int id, bool visible);
     void setFrequency(int id, std::int64_t freq_hz);
     void setColor(int id, QColor color);
+    void setVisualStyle(int id, const MarkerVisualStyle &style);
+    void setTraceSlot(int id, MarkerTraceSlot slot);
+    void applyThemeDefaults(ChartThemeMode from_mode, ChartThemeMode to_mode);
 
     [[nodiscard]] const std::vector<ChartMarker> &markers() const noexcept { return markers_; }
     [[nodiscard]] std::optional<ChartMarker> marker(int id) const;

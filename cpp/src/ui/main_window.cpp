@@ -30,6 +30,7 @@
 #include "ui/charts/ChartWidget.hpp"
 #include "ui/charts/HoverMode.hpp"
 #include "ui/charts/MarkerStep.hpp"
+#include "ui/charts/MarkerStyle.hpp"
 #include "ui/charts/TraceStyle.hpp"
 #include "ui/charts/GroupDelayChart.hpp"
 #include "ui/charts/LogMagChart.hpp"
@@ -43,6 +44,7 @@
 #include "ui/dialogs/AxisSettingsDialog.hpp"
 #include "ui/dialogs/CalibrationDialog.hpp"
 #include "ui/dialogs/DisplaySettingsDialog.hpp"
+#include "ui/dialogs/MarkerStyleDialog.hpp"
 #include "ui/dialogs/TraceStyleDialog.hpp"
 #include "ui/panels/MarkerControlWidget.hpp"
 #include "ui/panels/SerialControlWidget.hpp"
@@ -111,6 +113,7 @@ MainWindow::~MainWindow()
     shutting_down_ = true;
     revertUnconfirmedAxisPreview();
     revertUnconfirmedTracePreview();
+    revertUnconfirmedMarkerPreview();
     dockAllPoppedOutCharts();
     teardownUiConnections();
     persistSettings();
@@ -136,6 +139,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     shutting_down_ = true;
     revertUnconfirmedAxisPreview();
     revertUnconfirmedTracePreview();
+    revertUnconfirmedMarkerPreview();
     dockAllPoppedOutCharts();
     teardownUiConnections();
     persistSettings();
@@ -165,6 +169,10 @@ void MainWindow::teardownUiConnections()
 
 void MainWindow::keyPressEvent(QKeyEvent *event)
 {
+    if (event->key() == Qt::Key_Escape && cancelActiveRubberBand()) {
+        event->accept();
+        return;
+    }
     if (handleHoverLetter(event, true) || handleMarkerShortcut(event)) {
         return;
     }
@@ -203,6 +211,9 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             return true;
         }
         if (pressed && handleMarkerShortcut(key_event)) {
+            return true;
+        }
+        if (pressed && key_event->key() == Qt::Key_Escape && cancelActiveRubberBand()) {
             return true;
         }
     }
@@ -430,6 +441,7 @@ void MainWindow::buildUi()
             [this](VnaDriverOverride) { persistSettings(); });
     sweep_panel_ = new SweepControlWidget(controller_, left_host);
     marker_panel_ = new MarkerControlWidget(controller_, left_host);
+    connect(marker_panel_, &MarkerControlWidget::markerStyleRequested, this, &MainWindow::showMarkerStyleDialog);
     left->addWidget(serial_panel_);
     left->addWidget(sweep_panel_);
     left->addWidget(marker_panel_);
@@ -523,6 +535,7 @@ void MainWindow::buildMenus()
     auto *view_menu = menuBar()->addMenu(QStringLiteral("&View"));
     view_menu->addAction(QStringLiteral("Display settings…"), this, &MainWindow::showDisplaySettings);
     view_menu->addAction(QStringLiteral("Trace Style…"), this, &MainWindow::showTraceStyleDialog);
+    view_menu->addAction(QStringLiteral("Marker Style…"), this, &MainWindow::showMarkerStyleDialog);
     view_menu->addAction(QStringLiteral("Axis Settings…"), this, &MainWindow::showAxisSettingsDialog);
     view_menu->addAction(QStringLiteral("Dark theme"), this, [this]() {
         layout_.theme = ChartThemeMode::Dark;
@@ -570,6 +583,7 @@ void MainWindow::buildMenus()
     connect(crosshairs_action_, &QAction::toggled, this, &MainWindow::setPersistentCrosshairsEnabled);
     view_menu->addSeparator();
     auto *reset_zoom = view_menu->addAction(QStringLiteral("Reset All Zooms"), this, &MainWindow::resetAllZooms);
+    reset_zoom->setToolTip(QStringLiteral("Restore auto-range on every chart (Ctrl+0)"));
     reset_zoom->setShortcut(QKeySequence(QStringLiteral("Ctrl+0")));
 
     auto *sweep_menu = menuBar()->addMenu(QStringLiteral("&Sweep"));
@@ -580,6 +594,9 @@ void MainWindow::buildMenus()
     });
     single->setShortcut(QKeySequence(Qt::Key_F5));
     auto *stop = sweep_menu->addAction(QStringLiteral("Stop"), this, [this]() {
+        if (cancelActiveRubberBand()) {
+            return;
+        }
         if (sweep_panel_ != nullptr) {
             sweep_panel_->stopSweep();
         }
@@ -700,6 +717,13 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
     });
     connect(chart, &ChartWidget::traceStyleRequested, this, [this, pane_index]() {
         showTraceStyleDialogForChart(panes_[static_cast<std::size_t>(pane_index)].chart);
+    });
+    connect(chart, &ChartWidget::markerStyleRequested, this, &MainWindow::showMarkerStyleDialog);
+    connect(chart, &ChartWidget::markerDragRequested, this, &MainWindow::handleMarkerDrag);
+    connect(chart, &ChartWidget::markerActivated, this, [this](int id) {
+        if (marker_panel_ != nullptr) {
+            marker_panel_->setActiveMarkerId(id);
+        }
     });
     connect(chart, &ChartWidget::axisSettingsRequested, this, [this, pane_index](int axis) {
         showAxisSettingsForChart(pane_index, axis);
@@ -848,6 +872,8 @@ void MainWindow::applySweepToCharts()
     if (controller_ == nullptr) {
         return;
     }
+    controller_->markers().applyThemeDefaults(ChartThemeMode::Dark, layout_.theme);
+    syncCommittedMarkerRoster();
     const int slot_count = gridSlotCount(layout_.grid);
     for (int i = 0; i < slot_count; ++i) {
         feedChart(panes_[static_cast<std::size_t>(i)].chart,
@@ -856,6 +882,14 @@ void MainWindow::applySweepToCharts()
     if (marker_panel_ != nullptr) {
         marker_panel_->refresh();
     }
+    if (marker_style_dialog_ != nullptr && marker_style_dialog_->isVisible() && controller_ != nullptr) {
+        marker_style_dialog_->syncLiveMarkers(controller_->markers().markers());
+    }
+    for (Pane &pane : panes_) {
+        if (pane.chart != nullptr) {
+            pane.chart->refreshHoverFromCursor();
+        }
+    }
 }
 
 void MainWindow::applyTheme()
@@ -863,10 +897,22 @@ void MainWindow::applyTheme()
     if (layout_.theme != applied_theme_mode_) {
         retargetTraceStyleSetColors(trace_styles_, applied_theme_mode_, layout_.theme);
         retargetTraceStyleSetColors(committed_trace_styles_, applied_theme_mode_, layout_.theme);
+        if (controller_ != nullptr) {
+            controller_->markers().applyThemeDefaults(applied_theme_mode_, layout_.theme);
+        }
+        for (std::size_t i = 0; i < committed_marker_styles_.size(); ++i) {
+            MarkerVisualStyle style = committed_marker_styles_[i].visualStyle();
+            retargetMarkerVisualStyleColors(style, static_cast<int>(i), applied_theme_mode_, layout_.theme);
+            committed_marker_styles_[i].applyVisualStyle(style);
+        }
         applied_theme_mode_ = layout_.theme;
         persistTraceStyles();
+        persistMarkerStyles();
         if (trace_style_dialog_ != nullptr) {
             trace_style_dialog_->applyThemeChange(layout_.theme);
+        }
+        if (marker_style_dialog_ != nullptr) {
+            marker_style_dialog_->applyThemeChange(layout_.theme);
         }
     }
     const ChartTheme theme = ChartTheme::fromMode(layout_.theme);
@@ -932,6 +978,9 @@ void MainWindow::persistSettings()
     saveDisplayLayout(settings, layout_);
     saveTraceStyles(settings, committed_trace_styles_);
     saveAxisStyleSettings(settings, committed_axis_style_);
+    if (controller_ != nullptr) {
+        saveMarkerStyles(settings, committedMarkerStylesForPersist());
+    }
     savePaneOverlaySettings(settings, pane_overlays_);
     PersistedHoverSettings hover;
     hover.show_hover_readout = hover_mode_.persistentHoverEnabled();
@@ -959,6 +1008,10 @@ void MainWindow::restoreSettings()
     axis_style_ = loadAxisStyleSettings(settings);
     committed_axis_style_ = axis_style_;
     pane_overlays_ = loadPaneOverlaySettings(settings);
+    if (controller_ != nullptr) {
+        loadMarkerStyles(settings, controller_->markers(), layout_.theme);
+        committed_marker_styles_ = controller_->markers().markers();
+    }
     applied_theme_mode_ = layout_.theme;
     const PersistedHoverSettings hover = loadHoverSettings(settings);
     hover_mode_.setPersistentMode(sanitizeHoverMode(hover.show_hover_readout, hover.show_crosshairs));
@@ -1662,4 +1715,189 @@ void MainWindow::showAxisSettingsForChart(int pane_index, int axis)
     axis_settings_dialog_->activateWindow();
 }
 
+void MainWindow::applyMarkerStylesToCharts(bool sync_dialog)
+{
+    applySweepToCharts();
+    if (sync_dialog && marker_style_dialog_ != nullptr && controller_ != nullptr) {
+        marker_style_dialog_->setThemeMode(layout_.theme);
+        marker_style_dialog_->setMarkers(controller_->markers().markers());
+    }
+}
+
+void MainWindow::persistMarkerStyles()
+{
+    QSettings settings;
+    saveMarkerStyles(settings, committed_marker_styles_);
+}
+
+void MainWindow::previewMarkerStyles(const std::vector<ChartMarker> &markers)
+{
+    if (controller_ == nullptr) {
+        return;
+    }
+    auto live = controller_->markers().markers();
+    for (ChartMarker &marker : live) {
+        for (const ChartMarker &styled : markers) {
+            if (styled.id == marker.id) {
+                marker.applyVisualStyle(styled.visualStyle());
+                break;
+            }
+        }
+    }
+    controller_->markers().setMarkers(std::move(live));
+    applyMarkerStylesToCharts(false);
+    emit controller_->markersChanged();
+}
+
+void MainWindow::commitMarkerStyles(const std::vector<ChartMarker> &markers)
+{
+    previewMarkerStyles(markers);
+    if (controller_ != nullptr) {
+        committed_marker_styles_ = controller_->markers().markers();
+    }
+    persistMarkerStyles();
+}
+
+void MainWindow::syncCommittedMarkerRoster()
+{
+    if (controller_ == nullptr) {
+        return;
+    }
+    const auto &live = controller_->markers().markers();
+    std::vector<ChartMarker> next;
+    next.reserve(live.size());
+    for (const ChartMarker &marker : live) {
+        bool found = false;
+        for (const ChartMarker &committed : committed_marker_styles_) {
+            if (committed.id == marker.id) {
+                ChartMarker kept = marker;
+                kept.applyVisualStyle(committed.visualStyle());
+                next.push_back(kept);
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            next.push_back(marker);
+        }
+    }
+    committed_marker_styles_ = std::move(next);
+}
+
+std::vector<ChartMarker> MainWindow::committedMarkerStylesForPersist() const
+{
+    if (controller_ == nullptr) {
+        return committed_marker_styles_;
+    }
+    std::vector<ChartMarker> persist = controller_->markers().markers();
+    for (ChartMarker &marker : persist) {
+        for (const ChartMarker &committed : committed_marker_styles_) {
+            if (committed.id == marker.id) {
+                marker.applyVisualStyle(committed.visualStyle());
+                break;
+            }
+        }
+    }
+    return persist;
+}
+
+void MainWindow::revertUnconfirmedMarkerPreview()
+{
+    if (controller_ == nullptr) {
+        return;
+    }
+    auto restored = controller_->markers().markers();
+    bool dirty = false;
+    for (std::size_t i = 0; i < restored.size(); ++i) {
+        ChartMarker &marker = restored[i];
+        const ChartMarker *committed = nullptr;
+        for (const ChartMarker &candidate : committed_marker_styles_) {
+            if (candidate.id == marker.id) {
+                committed = &candidate;
+                break;
+            }
+        }
+        const MarkerVisualStyle target =
+            committed != nullptr ? committed->visualStyle()
+                                 : defaultMarkerVisualStyle(layout_.theme, static_cast<int>(i));
+        if (marker.visualStyle() != target) {
+            dirty = true;
+        }
+        marker.applyVisualStyle(target);
+    }
+    if (!dirty) {
+        return;
+    }
+    controller_->markers().setMarkers(std::move(restored));
+    applyMarkerStylesToCharts(true);
+    emit controller_->markersChanged();
+}
+
+void MainWindow::handleMarkerDrag(int id, qint64 freq_hz, int trace_slot)
+{
+    if (controller_ == nullptr || freq_hz <= 0) {
+        return;
+    }
+    const auto current = controller_->markers().marker(id);
+    const MarkerTraceSlot slot = sanitizeMarkerTraceSlot(static_cast<MarkerTraceSlot>(trace_slot));
+    if (current.has_value() && current->freq_hz == static_cast<std::int64_t>(freq_hz)
+        && current->trace_slot == slot) {
+        return;
+    }
+    controller_->markers().setFrequency(id, static_cast<std::int64_t>(freq_hz));
+    controller_->markers().setTraceSlot(id, slot);
+    emit controller_->markersChanged();
+}
+
+bool MainWindow::cancelActiveRubberBand()
+{
+    bool cancelled = false;
+    for (Pane &pane : panes_) {
+        if (pane.chart != nullptr && pane.chart->rubberBandActive()) {
+            pane.chart->cancelRubberBand();
+            cancelled = true;
+        }
+    }
+    return cancelled;
+}
+
+MarkerStyleDialog *MainWindow::markerStyleDialog()
+{
+    showMarkerStyleDialog();
+    return marker_style_dialog_;
+}
+
+void MainWindow::showMarkerStyleDialog()
+{
+    if (controller_ == nullptr) {
+        return;
+    }
+    if (marker_style_dialog_ != nullptr && marker_style_dialog_->isVisible()) {
+        marker_style_dialog_->raise();
+        marker_style_dialog_->activateWindow();
+        return;
+    }
+    if (marker_style_dialog_ == nullptr) {
+        marker_style_dialog_ =
+            new MarkerStyleDialog(controller_->markers().markers(), layout_.theme, this);
+        connect(marker_style_dialog_, &MarkerStyleDialog::stylesApplied, this,
+                &MainWindow::previewMarkerStyles);
+        connect(marker_style_dialog_, &MarkerStyleDialog::stylesCommitted, this,
+                &MainWindow::commitMarkerStyles);
+        connect(marker_style_dialog_, &QDialog::finished, this, [this](int result) {
+            if (result != QDialog::Accepted) {
+                revertUnconfirmedMarkerPreview();
+            }
+        });
+    } else {
+        marker_style_dialog_->setThemeMode(layout_.theme);
+        marker_style_dialog_->setMarkers(controller_->markers().markers());
+    }
+    marker_style_dialog_->beginEdit();
+    marker_style_dialog_->show();
+    marker_style_dialog_->raise();
+    marker_style_dialog_->activateWindow();
+}
+
 }  // namespace nanovna
+

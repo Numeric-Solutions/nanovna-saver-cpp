@@ -48,12 +48,16 @@ MarkerControlWidget::MarkerControlWidget(VnaController *controller, QWidget *par
     auto *buttons = new QHBoxLayout();
     auto *add = new QPushButton(QStringLiteral("Add"), this);
     auto *remove = new QPushButton(QStringLiteral("Remove"), this);
+    auto *style = new QPushButton(QStringLiteral("Marker Style…"), this);
     add->setObjectName(QStringLiteral("markerAdd"));
     add->setToolTip(QStringLiteral("Add a marker at the last marker frequency"));
     remove->setObjectName(QStringLiteral("markerRemove"));
     remove->setToolTip(QStringLiteral("Remove the last marker"));
+    style->setObjectName(QStringLiteral("markerStyle"));
+    style->setToolTip(QStringLiteral("Edit frequency marker color, shape, and size"));
     buttons->addWidget(add);
     buttons->addWidget(remove);
+    buttons->addWidget(style);
     layout->addLayout(buttons);
 
     auto *peaks = new QHBoxLayout();
@@ -92,6 +96,7 @@ MarkerControlWidget::MarkerControlWidget(VnaController *controller, QWidget *par
         controller_->markers().removeMarker(controller_->markers().markers().back().id);
         notifyMarkersChanged();
     });
+    connect(style, &QPushButton::clicked, this, [this]() { emit markerStyleRequested(); });
     connect(min_s11, &QPushButton::clicked, this, [this]() { snap(0); });
     connect(max_s21, &QPushButton::clicked, this, [this]() { snap(1); });
     connect(min_swr, &QPushButton::clicked, this, [this]() { snap(2); });

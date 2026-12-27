@@ -22,6 +22,9 @@
 #include "core/Formatting.hpp"
 #include "ui/charts/AxisTicks.hpp"
 #include "ui/charts/ChartData.hpp"
+#include "ui/charts/MarkerHit.hpp"
+#include "ui/charts/MarkerModel.hpp"
+#include "ui/charts/MarkerStyle.hpp"
 
 #include <QAction>
 #include <QActionGroup>
@@ -148,6 +151,85 @@ double FrequencyChart::minimumYSpan() const
 bool FrequencyChart::drawsFrequencyMarkers() const
 {
     return true;
+}
+
+bool FrequencyChart::markerSlotVisible(MarkerTraceSlot slot) const
+{
+    switch (slot) {
+    case MarkerTraceSlot::Primary:
+        return !trace_styles_.primary.hidden && !live_series_.empty();
+    case MarkerTraceSlot::Secondary:
+        if (usesSecondaryLeftTrace()) {
+            return !trace_styles_.overlay.hidden && !secondary_series_.empty();
+        }
+        return overlayDataAvailable() && !overlayDrawStyle().hidden;
+    case MarkerTraceSlot::Tertiary:
+        return usesSecondaryLeftTrace() && overlayDataAvailable() && !trace_styles_.tertiary.hidden;
+    }
+    return false;
+}
+
+PixelPoint FrequencyChart::markerAnchorPixel(const ChartMarker &marker) const
+{
+    const MarkerTraceSlot slot =
+        resolveVisibleMarkerSlot(marker.trace_slot, markerSlotVisible(MarkerTraceSlot::Primary),
+                                 markerSlotVisible(MarkerTraceSlot::Secondary),
+                                 markerSlotVisible(MarkerTraceSlot::Tertiary));
+    const std::vector<ChartPoint> *series = &live_series_;
+    bool right_y = false;
+    if (slot == MarkerTraceSlot::Secondary) {
+        if (usesSecondaryLeftTrace()) {
+            series = &secondary_series_;
+        } else {
+            series = &overlay_series_;
+            right_y = resolved_axis_ == ResolvedOverlayAxis::RightY;
+        }
+    } else if (slot == MarkerTraceSlot::Tertiary) {
+        series = &overlay_series_;
+        right_y = resolved_axis_ == ResolvedOverlayAxis::RightY;
+    }
+    if (series->empty() || live_.empty()) {
+        return {};
+    }
+    const int index = MarkerModel::nearestIndex(live_, marker.freq_hz);
+    if (index < 0 || static_cast<std::size_t>(index) >= series->size()) {
+        return PixelPoint{std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
+    }
+    const ChartPoint &point = (*series)[static_cast<std::size_t>(index)];
+    if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
+        return PixelPoint{std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
+    }
+    return right_y ? viewport_.dataToPixelRightY(point.x, point.y) : viewport_.dataToPixel(point.x, point.y);
+}
+
+MarkerTraceSlot FrequencyChart::nearestMarkerTraceSlot(std::int64_t freq_hz, double pixel_x, double pixel_y,
+                                                       MarkerTraceSlot current) const
+{
+    static_cast<void>(pixel_x);
+    std::vector<TraceSlotSample> traces;
+    const auto add_slot = [&](MarkerTraceSlot slot) {
+        TraceSlotSample sample;
+        sample.slot = slot;
+        sample.visible = markerSlotVisible(slot);
+        if (!sample.visible || live_.empty()) {
+            traces.push_back(sample);
+            return;
+        }
+        ChartMarker probe;
+        probe.freq_hz = freq_hz;
+        probe.trace_slot = slot;
+        probe.visible = true;
+        const PixelPoint pixel = markerAnchorPixel(probe);
+        sample.pixel_y = pixel.y;
+        traces.push_back(sample);
+    };
+    add_slot(MarkerTraceSlot::Primary);
+    add_slot(MarkerTraceSlot::Secondary);
+    add_slot(MarkerTraceSlot::Tertiary);
+    if (visibleMarkerSlotCount() < 2) {
+        return sanitizeMarkerTraceSlot(current);
+    }
+    return nearestTraceSlot(traces, pixel_y, current);
 }
 
 bool FrequencyChart::supportsFrequencyOverlay() const
@@ -364,9 +446,7 @@ void FrequencyChart::paintChart(QCanvasPainter *painter)
     drawOverlayTraces(painter);
     painter->restore();
     painter->resetClipping();
-    if (drawsFrequencyMarkers()) {
-        drawMarkersCartesian(painter, live_series_);
-    }
+    drawFrequencyMarkers(painter);
     if (boxing_) {
         painter->setStrokeStyle(theme_.zoom_box);
         painter->setLineWidth(1.0);
@@ -743,16 +823,19 @@ void FrequencyChart::mouseMoveEvent(QMouseEvent *event)
         return;
     }
 
-    if (panning_ || boxing_) {
+    if (panning_ || boxing_ || markerDragging()) {
         hover_axis_region_ = AxisRegion::None;
-        unsetCursor();
         ChartWidget::mouseMoveEvent(event);
         return;
     }
 
     hover_axis_region_ = axisRegionAt(pos.x(), pos.y());
-    updateAxisCursor(hover_axis_region_, false);
     ChartWidget::mouseMoveEvent(event);
+    if (hover_axis_region_ != AxisRegion::None) {
+        updateAxisCursor(hover_axis_region_, false);
+    } else if (!plotContains(pos.x(), pos.y()) && !hoveredFrequencyMarker().valid) {
+        unsetCursor();
+    }
 }
 
 void FrequencyChart::mousePressEvent(QMouseEvent *event)

@@ -44,6 +44,7 @@ protected:
     HoverHit hitTest(double pixel_x, double pixel_y) const override;
     [[nodiscard]] double minimumYSpan() const override;
     [[nodiscard]] bool drawsFrequencyMarkers() const override;
+    [[nodiscard]] bool markerSlotVisible(MarkerTraceSlot slot) const override;
     [[nodiscard]] bool supportsFrequencyOverlay() const override;
 
 private:

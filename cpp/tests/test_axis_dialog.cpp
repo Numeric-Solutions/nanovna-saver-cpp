@@ -806,7 +806,11 @@ void TestAxisDialog::panTowardZeroHzPreservesSpan()
     const QPoint plot_start(static_cast<int>(plot.x + plot.width * 0.5),
                             static_cast<int>(plot.y + plot.height * 0.5));
     const QPoint plot_end(plot_start.x() + static_cast<int>(plot.width), plot_start.y());
-    dragWithLeftButton(chart, plot_start, plot_end);
+    QTest::mousePress(chart, Qt::LeftButton, Qt::ControlModifier, plot_start);
+    QMouseEvent pan_move(QEvent::MouseMove, QPointF(plot_end), chart->mapToGlobal(plot_end), Qt::NoButton,
+                         Qt::LeftButton, Qt::ControlModifier);
+    QApplication::sendEvent(chart, &pan_move);
+    QTest::mouseRelease(chart, Qt::LeftButton, Qt::ControlModifier, plot_end);
     QApplication::processEvents();
     QVERIFY(chart->viewport().xMin() < 0.0);
     QVERIFY(std::abs(chart->viewport().xSpan() - span) < 1.0);

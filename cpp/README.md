@@ -36,9 +36,9 @@ Libraries:
 - `nanovna_hardware` — headless transport, VNA drivers, `ReplayVNA`, and
   async `SweepWorker` (`nanovna_core`, `Qt6::Core`, `Qt6::SerialPort` only)
 - `nanovna_chart_math` — headless chart viewport, ticks, markers, hover
-  lookup, Smith geometry, series transforms, Igor-style `TraceStyle`, and
-  the embedded GNOME HIG 9×5 palette (`nanovna_core`, `Qt6::Core`,
-  `Qt6::Gui`; no GPU surface)
+  lookup, Smith geometry, series transforms, Igor-style `TraceStyle`,
+  frequency-marker style/hit testing, and the embedded GNOME HIG 9×5
+  palette (`nanovna_core`, `Qt6::Core`, `Qt6::Gui`; no GPU surface)
 - `nanovna_session` — headless `VnaController`, sweep/marker/display
   models, and analysis reports (`Qt6::Core`, `nanovna_core`,
   `nanovna_hardware`, `nanovna_chart_math`; no Widgets, no GPU)
@@ -344,6 +344,10 @@ Both**. Interactive controls carry one-line tooltips.
   persistence, and popped-out chart access
 - `test_help_about` — Help → About rich text and links, Help → User Guide
   action wiring, and URL open without spawning a browser
+- `test_marker_style` — marker color/shape/size sanitizing, visible hit
+  testing, SessionSettings round-trip, and Dark↔Light theme sync
+- `test_marker_drag` — marker hover/drag, trace transfer, rubber-band zoom,
+  Ctrl-pan, Marker Style dialog preview/cancel, and decimal Size entry
 
 Hover readout snaps to the nearest trace point when the cursor is within
 28 px of the trace, draws a highlight dot, and pins the values in the

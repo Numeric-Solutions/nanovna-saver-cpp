@@ -33,6 +33,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMouseEvent>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QWheelEvent>
@@ -406,9 +407,12 @@ void TestHoverMarkers::hoverRefreshesAfterWheelZoomAndPan()
         QCOMPARE(after_zoom.index, before.index);
     }
 
-    QTest::mousePress(chart, Qt::LeftButton, Qt::NoModifier, local);
-    QTest::mouseMove(chart, local + QPoint(12, 0));
-    QTest::mouseRelease(chart, Qt::LeftButton, Qt::NoModifier, local + QPoint(12, 0));
+    QTest::mousePress(chart, Qt::LeftButton, Qt::ControlModifier, local);
+    QMouseEvent pan_move(QEvent::MouseMove, QPointF(local + QPoint(12, 0)),
+                         chart->mapToGlobal(local + QPoint(12, 0)), Qt::NoButton, Qt::LeftButton,
+                         Qt::ControlModifier);
+    QApplication::sendEvent(chart, &pan_move);
+    QTest::mouseRelease(chart, Qt::LeftButton, Qt::ControlModifier, local + QPoint(12, 0));
     QApplication::processEvents();
     const nanovna::HoverHit after_pan = chart->currentHover();
     if (before.valid) {
