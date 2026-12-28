@@ -36,11 +36,14 @@ LogMagChart::LogMagChart(QWidget *parent)
 
 void LogMagChart::setUnit(LogMagUnit unit)
 {
+    if (unit_ == unit) {
+        return;
+    }
     unit_ = unit;
     setYAxisTitle(unit_ == LogMagUnit::Decibel ? QStringLiteral("dB") : QStringLiteral("|S|"));
     resetRangeForUnitChange();
     rebuildSeries();
-    requestRepaint();
+    finishUnitChange();
 }
 
 void LogMagChart::setInverted(bool inverted)

@@ -20,8 +20,8 @@
 
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-repo_root="$(cd "${script_dir}/.." && pwd)"
+script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(CDPATH= cd -- "${script_dir}/.." && pwd)"
 
 build_type="Release"
 build_dir="${repo_root}/cpp/build"
@@ -29,6 +29,7 @@ do_clean=0
 do_test=1
 do_run=0
 cli_qt_prefix=""
+qt_prefix_required=0
 
 usage() {
     cat <<'EOF'
@@ -52,33 +53,79 @@ die() {
     exit 1
 }
 
-detect_qt_prefix() {
-    if [[ -n "${cli_qt_prefix}" ]]; then
-        printf '%s\n' "${cli_qt_prefix}"
-        return
+canonicalize_dir() {
+    local input="$1"
+    if [[ -z "${input}" ]]; then
+        return 1
     fi
-    if [[ -n "${QT_PREFIX:-}" ]]; then
-        printf '%s\n' "${QT_PREFIX}"
-        return
+    if [[ "${input}" != /* ]]; then
+        input="${PWD}/${input}"
     fi
+    if [[ ! -d "${input}" ]]; then
+        return 1
+    fi
+    CDPATH= cd -- "${input}" && pwd
+}
+
+qt6_config_path() {
+    printf '%s/lib/cmake/Qt6/Qt6Config.cmake\n' "$1"
+}
+
+require_qt_prefix() {
+    local raw="$1"
+    local label="$2"
+    local resolved=""
+    if ! resolved="$(canonicalize_dir "${raw}")"; then
+        die "${label} does not exist or is not a directory: ${raw}"
+    fi
+    if [[ ! -f "$(qt6_config_path "${resolved}")" ]]; then
+        die "${label} is missing $(qt6_config_path "${resolved}")"
+    fi
+    printf '%s\n' "${resolved}"
+}
+
+detect_optional_qt_prefix() {
     if [[ -n "${CMAKE_PREFIX_PATH:-}" ]]; then
+        local first="${CMAKE_PREFIX_PATH%%:*}"
+        local resolved=""
+        if resolved="$(canonicalize_dir "${first}")" && [[ -f "$(qt6_config_path "${resolved}")" ]]; then
+            printf '%s\n' "${resolved}"
+            return
+        fi
         printf '%s\n' "${CMAKE_PREFIX_PATH}"
+        return
+    fi
+
+    local home_dir="${HOME:-}"
+    if [[ -z "${home_dir}" ]]; then
         return
     fi
 
     local matches=()
     local candidate
+    local resolved
     shopt -s nullglob
-    for candidate in "${HOME}"/Qt/6.12.*/gcc_64; do
-        if [[ -d "${candidate}" ]]; then
-            matches+=("${candidate}")
+    for candidate in "${home_dir}"/Qt/6.12.*/gcc_64; do
+        if resolved="$(canonicalize_dir "${candidate}")" && [[ -f "$(qt6_config_path "${resolved}")" ]]; then
+            matches+=("${resolved}")
         fi
     done
     shopt -u nullglob
 
     if ((${#matches[@]} > 0)); then
         printf '%s\n' "${matches[@]}" | sort -V | tail -n 1
+    fi
+}
+
+cached_qt6_dir() {
+    local cache_file="${build_dir}/CMakeCache.txt"
+    if [[ ! -f "${cache_file}" ]]; then
         return
+    fi
+    local line
+    line="$(grep -E '^Qt6_DIR:' "${cache_file}" || true)"
+    if [[ -n "${line}" ]]; then
+        printf '%s\n' "${line#*=}"
     fi
 }
 
@@ -108,6 +155,7 @@ while (($# > 0)); do
         ;;
     --qt-prefix)
         [[ $# -ge 2 ]] || die "--qt-prefix requires a path"
+        [[ "$2" != -* ]] || die "--qt-prefix requires a path, not another flag: $2"
         cli_qt_prefix="$2"
         shift 2
         ;;
@@ -125,7 +173,17 @@ if ((do_clean)); then
     rm -rf "${build_dir}"
 fi
 
-qt_prefix="$(detect_qt_prefix || true)"
+qt_prefix=""
+if [[ -n "${cli_qt_prefix}" ]]; then
+    qt_prefix_required=1
+    qt_prefix="$(require_qt_prefix "${cli_qt_prefix}" "--qt-prefix")"
+elif [[ -n "${QT_PREFIX:-}" ]]; then
+    qt_prefix_required=1
+    qt_prefix="$(require_qt_prefix "${QT_PREFIX}" "QT_PREFIX")"
+else
+    qt_prefix="$(detect_optional_qt_prefix || true)"
+fi
+
 cmake_args=(
     -S "${repo_root}/cpp"
     -B "${build_dir}"
@@ -134,6 +192,16 @@ cmake_args=(
 )
 if [[ -n "${qt_prefix}" ]]; then
     cmake_args+=("-DCMAKE_PREFIX_PATH=${qt_prefix}")
+    local_qt6_dir="${qt_prefix}/lib/cmake/Qt6"
+    if [[ -f "${local_qt6_dir}/Qt6Config.cmake" ]]; then
+        cached_dir="$(cached_qt6_dir || true)"
+        if [[ -n "${cached_dir}" && "${cached_dir}" != "${local_qt6_dir}" ]]; then
+            cmake_args+=("-UQt6_DIR")
+        fi
+        cmake_args+=("-DQt6_DIR=${local_qt6_dir}")
+    elif ((qt_prefix_required)); then
+        die "Qt prefix is missing ${local_qt6_dir}/Qt6Config.cmake"
+    fi
 fi
 
 cmake "${cmake_args[@]}"

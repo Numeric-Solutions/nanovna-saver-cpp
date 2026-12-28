@@ -283,7 +283,12 @@ bool FrequencyChart::overlayDataAvailable() const
 void FrequencyChart::resetRangeForUnitChange()
 {
     viewport_.resetForUnitChange();
+}
+
+void FrequencyChart::finishUnitChange()
+{
     refreshHover();
+    requestRepaint();
     emit viewportChanged();
     emit axisContextChanged();
 }

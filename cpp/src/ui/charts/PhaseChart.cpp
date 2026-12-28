@@ -35,19 +35,25 @@ PhaseChart::PhaseChart(QWidget *parent)
 
 void PhaseChart::setUnwrap(bool unwrap)
 {
+    if (unwrap_ == unwrap) {
+        return;
+    }
     unwrap_ = unwrap;
     resetRangeForUnitChange();
     rebuildSeries();
-    requestRepaint();
+    finishUnitChange();
 }
 
 void PhaseChart::setUnit(PhaseUnit unit)
 {
+    if (unit_ == unit) {
+        return;
+    }
     unit_ = unit;
     setYAxisTitle(unit_ == PhaseUnit::Degrees ? QStringLiteral("deg") : QStringLiteral("rad"));
     resetRangeForUnitChange();
     rebuildSeries();
-    requestRepaint();
+    finishUnitChange();
 }
 
 QString PhaseChart::chartTitle() const

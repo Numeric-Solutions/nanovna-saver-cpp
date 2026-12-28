@@ -42,6 +42,9 @@ TDRChart::TDRChart(QWidget *parent)
 
 void TDRChart::setXUnit(TdrXUnit unit)
 {
+    if (x_unit_ == unit) {
+        return;
+    }
     x_unit_ = unit;
     switch (x_unit_) {
     case TdrXUnit::Meters:
@@ -56,16 +59,19 @@ void TDRChart::setXUnit(TdrXUnit unit)
     }
     resetRangeForUnitChange();
     refreshSeriesFromCache();
-    requestRepaint();
+    finishUnitChange();
 }
 
 void TDRChart::setYUnit(TdrYUnit unit)
 {
+    if (y_unit_ == unit) {
+        return;
+    }
     y_unit_ = unit;
     setYAxisTitle(y_unit_ == TdrYUnit::ImpedanceOhm ? QStringLiteral("Ω") : QStringLiteral("Γ"));
     resetRangeForUnitChange();
     refreshSeriesFromCache();
-    requestRepaint();
+    finishUnitChange();
 }
 
 void TDRChart::setVelocityFactor(double velocity_factor)

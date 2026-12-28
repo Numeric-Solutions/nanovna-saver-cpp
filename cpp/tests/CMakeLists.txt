@@ -339,6 +339,12 @@ if(UNIX)
              COMMAND bash -n ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/build.sh)
     add_test(NAME test_build_script_help
              COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/build.sh --help)
+    add_test(NAME test_build_script_qt_prefix_rejects_flag
+             COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/build.sh --qt-prefix --debug)
+    set_tests_properties(test_build_script_qt_prefix_rejects_flag PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME test_build_script_qt_prefix_missing
+             COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/build.sh --qt-prefix /no/such/qt-prefix --no-test)
+    set_tests_properties(test_build_script_qt_prefix_missing PROPERTIES WILL_FAIL TRUE)
 endif()
 
 qt_add_executable(test_help_about test_help_about.cpp)

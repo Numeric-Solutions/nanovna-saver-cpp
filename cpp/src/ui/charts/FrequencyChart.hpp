@@ -44,6 +44,7 @@ public:
     void setHorizontalReferences(std::vector<double> values);
     void setTickKindX(TickKind kind);
     void resetRangeForUnitChange();
+    void finishUnitChange();
     [[nodiscard]] bool hasCartesianAxes() const noexcept override { return true; }
     [[nodiscard]] bool hasRightYAxis() const noexcept override;
     [[nodiscard]] AxisRegion hoveredAxisRegion() const noexcept { return hover_axis_region_; }

@@ -58,6 +58,7 @@ private slots:
     void openAxisDialogTracksRightYZoomAndPan();
     void unitSubmenusReplaceToggleUnits();
     void triggeringUnitActionsSwitchesChartUnits();
+    void unitChangeRefreshesDialogHoverAndKeepsSameUnitZoom();
 };
 
 namespace {
@@ -189,6 +190,34 @@ void checkDialogRightY(QLineEdit *right_min, QLineEdit *right_max, nanovna::Freq
     QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(right_max->text(), &parsed_max));
     QVERIFY(std::abs(parsed_min - chart->viewport().rightYMin()) < 1e-9);
     QVERIFY(std::abs(parsed_max - chart->viewport().rightYMax()) < 1e-9);
+}
+
+void checkDialogLeftY(QLineEdit *y_min, QLineEdit *y_max, nanovna::ChartWidget *chart)
+{
+    double parsed_min = 0.0;
+    double parsed_max = 0.0;
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(y_min->text(), &parsed_min));
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(y_max->text(), &parsed_max));
+    QVERIFY(std::abs(parsed_min - chart->viewport().yMin()) < 1e-6);
+    QVERIFY(std::abs(parsed_max - chart->viewport().yMax()) < 1e-6);
+}
+
+bool hoverAnyTrace(nanovna::ChartWidget *chart)
+{
+    const nanovna::PlotRect plot = chart->plotRect();
+    for (int iy = 1; iy < 12; ++iy) {
+        for (int ix = 1; ix < 16; ++ix) {
+            const QPoint pos(static_cast<int>(std::lround(plot.x + plot.width * static_cast<double>(ix) / 16.0)),
+                             static_cast<int>(std::lround(plot.y + plot.height * static_cast<double>(iy) / 12.0)));
+            QTest::mouseMove(chart, pos);
+            QApplication::processEvents();
+            chart->refreshHoverFromCursor();
+            if (chart->currentHover().valid) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 }  // namespace
@@ -558,6 +587,127 @@ void TestDualYUnits::triggeringUnitActionsSwitchesChartUnits()
     QCOMPARE(tdr.yAxisTitle(), QStringLiteral("Γ"));
     QVERIFY(tdr.viewport().autoRangeX());
     QVERIFY(tdr.viewport().autoRangeY());
+}
+
+void TestDualYUnits::unitChangeRefreshesDialogHoverAndKeepsSameUnitZoom()
+{
+    QSettings settings;
+    settings.clear();
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    QApplication::processEvents();
+
+    auto *logmag = qobject_cast<nanovna::LogMagChart *>(window.chartPane(1));
+    QVERIFY(logmag != nullptr);
+    prepareChart(logmag);
+    QVERIFY(hoverAnyTrace(logmag));
+    const QString db_hover = logmag->currentHover().text;
+    QVERIFY(db_hover.contains(QStringLiteral("dB")));
+
+    window.showAxisSettingsForChart(1, 1);
+    QApplication::processEvents();
+    nanovna::AxisSettingsDialog *dialog = window.axisSettingsDialog();
+    QVERIFY(dialog != nullptr);
+    auto *auto_y = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"));
+    auto *ymin = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin"));
+    auto *ymax = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax"));
+    QVERIFY(auto_y != nullptr);
+    QVERIFY(ymin != nullptr);
+    QVERIFY(ymax != nullptr);
+    const double db_ymin = logmag->viewport().yMin();
+    const double db_ymax = logmag->viewport().yMax();
+    QVERIFY(db_ymax < 0.0);
+
+    QMenu logmag_menu;
+    logmag->fillContextMenu(&logmag_menu);
+    QAction *linear = actionNamed(&logmag_menu, QStringLiteral("Linear (|S|)"));
+    QVERIFY(linear != nullptr);
+    linear->trigger();
+    QApplication::processEvents();
+
+    QCOMPARE(logmag->unit(), nanovna::LogMagUnit::Linear);
+    QVERIFY(logmag->viewport().autoRangeY());
+    QVERIFY(logmag->viewport().yMax() < 10.0);
+    QVERIFY(logmag->viewport().yMin() != db_ymin || logmag->viewport().yMax() != db_ymax);
+    QVERIFY(auto_y->isChecked());
+    checkDialogLeftY(ymin, ymax, logmag);
+    QVERIFY(hoverAnyTrace(logmag));
+    const QString linear_hover = logmag->currentHover().text;
+    QVERIFY(linear_hover.contains(QStringLiteral("|S|")));
+    QVERIFY(!linear_hover.contains(QStringLiteral("dB")));
+    QVERIFY(linear_hover != db_hover);
+
+    auto_y->setChecked(false);
+    QApplication::processEvents();
+    QVERIFY(!logmag->viewport().autoRangeY());
+    QVERIFY(logmag->viewport().yMax() < 10.0);
+    checkDialogLeftY(ymin, ymax, logmag);
+
+    auto_y->setChecked(true);
+    QApplication::processEvents();
+    const nanovna::PlotRect plot = logmag->plotRect();
+    const QPoint cursor(static_cast<int>(std::lround(plot.x + plot.width * 0.45)),
+                        static_cast<int>(std::lround(plot.y + plot.height * 0.45)));
+    sendWheel(logmag, cursor, 120);
+    QVERIFY(!logmag->viewport().autoRangeY());
+    const double zoomed_span = logmag->viewport().ySpan();
+    logmag->setUnit(nanovna::LogMagUnit::Linear);
+    QApplication::processEvents();
+    QCOMPARE(logmag->viewport().ySpan(), zoomed_span);
+    QVERIFY(!logmag->viewport().autoRangeY());
+
+    window.setChartPaneKind(3, nanovna::ChartKind::Tdr);
+    QApplication::processEvents();
+    auto *tdr = qobject_cast<nanovna::TDRChart *>(window.chartPane(3));
+    QVERIFY(tdr != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    QApplication::processEvents();
+    prepareChart(tdr);
+    QVERIFY(hoverAnyTrace(tdr));
+    const QString ohm_hover = tdr->currentHover().text;
+    QVERIFY(ohm_hover.contains(QStringLiteral("Ω")));
+
+    window.showAxisSettingsForChart(3, 1);
+    QApplication::processEvents();
+    dialog = window.axisSettingsDialog();
+    QVERIFY(dialog != nullptr);
+    auto_y = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"));
+    ymin = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin"));
+    ymax = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax"));
+    QVERIFY(auto_y != nullptr);
+    QVERIFY(ymin != nullptr);
+    QVERIFY(ymax != nullptr);
+    const double ohm_ymin = tdr->viewport().yMin();
+    const double ohm_ymax = tdr->viewport().yMax();
+
+    QMenu tdr_menu;
+    tdr->fillContextMenu(&tdr_menu);
+    QAction *gamma = actionNamed(&tdr_menu, QStringLiteral("Reflection (Γ)"));
+    QVERIFY(gamma != nullptr);
+    gamma->trigger();
+    QApplication::processEvents();
+
+    QCOMPARE(tdr->yUnit(), nanovna::TdrYUnit::ReflectionGamma);
+    QVERIFY(tdr->viewport().autoRangeY());
+    QVERIFY(tdr->viewport().yMin() != ohm_ymin || tdr->viewport().yMax() != ohm_ymax);
+    QVERIFY(tdr->viewport().yMax() < 5.0);
+    QVERIFY(auto_y->isChecked());
+    checkDialogLeftY(ymin, ymax, tdr);
+    QVERIFY(hoverAnyTrace(tdr));
+    const QString gamma_hover = tdr->currentHover().text;
+    QVERIFY(gamma_hover.contains(QStringLiteral("Γ")));
+    QVERIFY(!gamma_hover.contains(QStringLiteral("Ω")));
+    QVERIFY(gamma_hover != ohm_hover);
+
+    auto_y->setChecked(false);
+    QApplication::processEvents();
+    QVERIFY(!tdr->viewport().autoRangeY());
+    QVERIFY(tdr->viewport().yMax() < 5.0);
+    checkDialogLeftY(ymin, ymax, tdr);
 }
 
 QTEST_MAIN(TestDualYUnits)

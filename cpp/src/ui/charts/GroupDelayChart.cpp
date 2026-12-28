@@ -42,6 +42,9 @@ void GroupDelayChart::setReflective(bool reflective)
 
 void GroupDelayChart::setUnit(GroupDelayUnit unit)
 {
+    if (unit_ == unit) {
+        return;
+    }
     unit_ = unit;
     switch (unit_) {
     case GroupDelayUnit::Seconds:
@@ -56,7 +59,7 @@ void GroupDelayChart::setUnit(GroupDelayUnit unit)
     }
     resetRangeForUnitChange();
     rebuildSeries();
-    requestRepaint();
+    finishUnitChange();
 }
 
 QString GroupDelayChart::chartTitle() const
