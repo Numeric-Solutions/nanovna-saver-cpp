@@ -36,11 +36,35 @@ enum class SweepMode {
     Average = 2,
 };
 
+enum class AverageCombineMode {
+    Mean = 0,
+    TrimmedMean = 1,
+    Median = 2,
+};
+
+inline constexpr int kAverageCountMin = 1;
+inline constexpr int kAverageCountMax = 64;
+inline constexpr int kTrimmedAverageMin = 3;
+inline constexpr int kMedianAverageMin = 3;
+inline constexpr int kMedianAverageMax = 63;
+inline constexpr int kTruncateCountMin = 0;
+inline constexpr int kTruncateCountMax = 32;
+
+[[nodiscard]] bool isValidAverageCombineMode(int value) noexcept;
+[[nodiscard]] AverageCombineMode averageCombineModeFromInt(int value) noexcept;
+[[nodiscard]] int averageCountMin(AverageCombineMode mode) noexcept;
+[[nodiscard]] int averageCountMax(AverageCombineMode mode) noexcept;
+[[nodiscard]] int averageCountStep(AverageCombineMode mode) noexcept;
+[[nodiscard]] int snapAverageCount(AverageCombineMode mode, int count) noexcept;
+[[nodiscard]] int snapTruncateCount(AverageCombineMode mode, int averages, int truncates) noexcept;
+[[nodiscard]] int snapDatapointCount(int points, const std::vector<int> &valid_datapoints) noexcept;
+
 struct SweepProperties {
     QString name;
     SweepMode mode = SweepMode::Single;
     int averages = 3;
     int truncates = 0;
+    AverageCombineMode combine_mode = AverageCombineMode::Mean;
     bool logarithmic = false;
 };
 
@@ -63,6 +87,7 @@ public:
     void setName(const QString &name);
     void setMode(SweepMode mode);
     void setAverages(int amount, int truncates);
+    void setCombineMode(AverageCombineMode mode);
     void setLogarithmic(bool logarithmic);
     void setCalibration(std::shared_ptr<Calibration> calibration);
     void setOffsetDelayS(double delay_s) noexcept { offset_delay_s_ = delay_s; }

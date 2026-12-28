@@ -29,8 +29,10 @@
 #include <QLineEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <QWidget>
 
 #include <algorithm>
 #include <cstdlib>
@@ -55,7 +57,8 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
     , controller_(controller)
 {
     auto *layout = new QVBoxLayout(this);
-    auto *form = new QFormLayout();
+    form_ = new QFormLayout();
+    auto *form = form_;
     start_edit_ = new QLineEdit(this);
     start_edit_->setObjectName(QStringLiteral("sweepStart"));
     start_edit_->setToolTip(QStringLiteral("Sweep start frequency, for example 3.6 MHz"));
@@ -80,6 +83,12 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
     segments_spin_->setRange(1, 64);
     segments_spin_->setValue(1);
     form->addRow(QStringLiteral("Segments"), segments_spin_);
+    total_points_label_ = new QLabel(this);
+    total_points_label_->setObjectName(QStringLiteral("sweepTotalPoints"));
+    total_points_label_->setToolTip(
+        QStringLiteral("Total sweep points: Points/Seg × Segments"));
+    form->addRow(QStringLiteral("Total"), total_points_label_);
+    total_points_label_->setText(QStringLiteral("101 pts"));
     mode_combo_ = new QComboBox(this);
     mode_combo_->setObjectName(QStringLiteral("sweepMode"));
     mode_combo_->setToolTip(QStringLiteral("Single, continuous, or averaged sweep mode"));
@@ -87,17 +96,31 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
     mode_combo_->addItem(QStringLiteral("Continuous"), static_cast<int>(SweepMode::Continuous));
     mode_combo_->addItem(QStringLiteral("Averaged"), static_cast<int>(SweepMode::Average));
     form->addRow(QStringLiteral("Mode"), mode_combo_);
+    combine_combo_ = new QComboBox(this);
+    combine_combo_->setObjectName(QStringLiteral("sweepCombineMode"));
+    combine_combo_->setToolTip(QStringLiteral(
+        "How repeated sweeps are combined at each frequency: Mean, Trimmed Mean, or Median"));
+    combine_combo_->addItem(QStringLiteral("Mean"), static_cast<int>(AverageCombineMode::Mean));
+    combine_combo_->addItem(QStringLiteral("Trimmed Mean"),
+                            static_cast<int>(AverageCombineMode::TrimmedMean));
+    combine_combo_->addItem(QStringLiteral("Median"), static_cast<int>(AverageCombineMode::Median));
     averages_spin_ = new QSpinBox(this);
     averages_spin_->setObjectName(QStringLiteral("sweepAverages"));
-    averages_spin_->setToolTip(QStringLiteral("Number of sweeps to average"));
-    averages_spin_->setRange(1, 64);
+    averages_spin_->setToolTip(QStringLiteral("Number of sweeps to combine at each frequency"));
+    averages_spin_->setRange(kAverageCountMin, kAverageCountMax);
+    averages_spin_->setKeyboardTracking(false);
     averages_spin_->setValue(3);
+    auto *averages_row = new QWidget(this);
+    auto *averages_layout = new QHBoxLayout(averages_row);
+    averages_layout->setContentsMargins(0, 0, 0, 0);
+    averages_layout->addWidget(combine_combo_, 1);
+    averages_layout->addWidget(averages_spin_);
     truncates_spin_ = new QSpinBox(this);
     truncates_spin_->setObjectName(QStringLiteral("sweepTruncates"));
     truncates_spin_->setToolTip(
         QStringLiteral("Discard this many values furthest from the average at each frequency"));
     truncates_spin_->setRange(0, 32);
-    form->addRow(QStringLiteral("Averages"), averages_spin_);
+    form->addRow(QStringLiteral("Averages"), averages_row);
     form->addRow(QStringLiteral("Truncates"), truncates_spin_);
     layout->addLayout(form);
 
@@ -136,9 +159,32 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
     connect(span_edit_, &QLineEdit::editingFinished, this, &SweepControlWidget::syncFromCenterSpan);
     connect(sweep_button_, &QPushButton::clicked, this, &SweepControlWidget::startSweep);
     connect(stop_button_, &QPushButton::clicked, this, &SweepControlWidget::stopSweep);
-    connect(segments_spin_, &QSpinBox::valueChanged, this, [this](int) { applyRangeToController(); });
-    connect(mode_combo_, &QComboBox::currentIndexChanged, this, [this](int) { applyRangeToController(); });
-    connect(averages_spin_, &QSpinBox::valueChanged, this, [this](int) { applyRangeToController(); });
+    connect(segments_spin_, &QSpinBox::valueChanged, this, [this](int) {
+        updateTotalPoints();
+        applyRangeToController();
+    });
+    connect(mode_combo_, &QComboBox::currentIndexChanged, this, [this](int) {
+        if (currentSweepMode() == SweepMode::Single && controller_ != nullptr
+            && controller_->isSweeping()) {
+            controller_->stopSweep();
+        }
+        updateFreezeVisibility();
+        applyRangeToController();
+    });
+    connect(combine_combo_, &QComboBox::currentIndexChanged, this, [this](int) {
+        applyCombineModeUi();
+        applyRangeToController();
+    });
+    connect(averages_spin_, &QSpinBox::valueChanged, this, [this](int) {
+        snapAveragesSpin();
+        applyCombineModeUi();
+        applyRangeToController();
+    });
+    connect(averages_spin_, &QSpinBox::editingFinished, this, [this]() {
+        snapAveragesSpin();
+        applyCombineModeUi();
+        applyRangeToController();
+    });
     connect(truncates_spin_, &QSpinBox::valueChanged, this, [this](int) { applyRangeToController(); });
     connect(freeze_button_, &QPushButton::toggled, this, [this](bool checked) {
         if (controller_ == nullptr) {
@@ -148,6 +194,9 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
         controller_->setPaused(checked);
         freeze_button_->setText(checked ? QStringLiteral("Resume") : QStringLiteral("Freeze / Pause"));
     });
+    applyCombineModeUi();
+    updateTotalPoints();
+    updateFreezeVisibility();
     syncFromStartStop();
     if (controller_ != nullptr) {
         connect(controller_, &VnaController::progressChanged, this, [this](double percent) {
@@ -174,18 +223,23 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
 
 SweepControlWidget::~SweepControlWidget()
 {
-    if (start_edit_ != nullptr) {
-        disconnect(start_edit_, nullptr, this, nullptr);
-    }
-    if (stop_edit_ != nullptr) {
-        disconnect(stop_edit_, nullptr, this, nullptr);
-    }
-    if (center_edit_ != nullptr) {
-        disconnect(center_edit_, nullptr, this, nullptr);
-    }
-    if (span_edit_ != nullptr) {
-        disconnect(span_edit_, nullptr, this, nullptr);
-    }
+    const auto disconnect_widget = [this](QObject *object) {
+        if (object != nullptr) {
+            disconnect(object, nullptr, this, nullptr);
+        }
+    };
+    disconnect_widget(start_edit_);
+    disconnect_widget(stop_edit_);
+    disconnect_widget(center_edit_);
+    disconnect_widget(span_edit_);
+    disconnect_widget(segments_spin_);
+    disconnect_widget(mode_combo_);
+    disconnect_widget(combine_combo_);
+    disconnect_widget(averages_spin_);
+    disconnect_widget(truncates_spin_);
+    disconnect_widget(sweep_button_);
+    disconnect_widget(stop_button_);
+    disconnect_widget(freeze_button_);
 }
 
 SweepRange SweepControlWidget::currentRange() const
@@ -310,31 +364,25 @@ void SweepControlWidget::applyRangeToController()
         return;
     }
     if (segments_spin_ == nullptr || mode_combo_ == nullptr || averages_spin_ == nullptr
-        || truncates_spin_ == nullptr) {
+        || truncates_spin_ == nullptr || combine_combo_ == nullptr) {
         return;
     }
+    snapAveragesSpin();
     const SweepRange range = last_valid_range_.spanHz() > 0 ? last_valid_range_ : currentRange();
-    int points = controller_->sweepSettings().points();
+    int points = points_per_seg_ > 0 ? points_per_seg_ : controller_->sweepSettings().points();
     if (controller_->isConnected()) {
         const DeviceInfo &info = controller_->deviceInfo();
         if (!info.valid_datapoints.empty()) {
-            int best = info.valid_datapoints.front();
-            int best_delta = std::abs(best - points);
-            for (const int candidate : info.valid_datapoints) {
-                const int delta = std::abs(candidate - points);
-                if (delta < best_delta) {
-                    best = candidate;
-                    best_delta = delta;
-                }
-            }
-            points = best;
+            points = snapDatapointCount(points, info.valid_datapoints);
         } else if (info.datapoints > 0 && points <= 0) {
             points = info.datapoints;
         }
     }
+    points_per_seg_ = std::max(points, 1);
+    updateTotalPoints();
     controller_->setSweepRange(range.start_hz, range.stop_hz, segments_spin_->value(), points);
-    controller_->setSweepMode(static_cast<SweepMode>(mode_combo_->currentData().toInt()),
-                              averages_spin_->value(), truncates_spin_->value());
+    controller_->setSweepMode(currentSweepMode(), averages_spin_->value(), truncates_spin_->value());
+    controller_->setAverageCombineMode(currentCombineMode());
 }
 
 void SweepControlWidget::startSweep()
@@ -359,6 +407,7 @@ void SweepControlWidget::startSingleSweep()
     applyRangeToController();
     if (controller_ != nullptr) {
         controller_->setSweepMode(SweepMode::Single, averages_spin_->value(), truncates_spin_->value());
+        controller_->setAverageCombineMode(currentCombineMode());
         controller_->applyPendingDeviceSettings();
         controller_->startSweep();
     }
@@ -373,6 +422,9 @@ void SweepControlWidget::stopSweep()
 
 void SweepControlWidget::toggleFreezePause()
 {
+    if (freeze_button_ == nullptr || currentSweepMode() == SweepMode::Single) {
+        return;
+    }
     freeze_button_->toggle();
 }
 
@@ -386,8 +438,18 @@ void SweepControlWidget::applyPersisted(const PersistedSweepSettings &settings)
     if (mode_index >= 0) {
         mode_combo_->setCurrentIndex(mode_index);
     }
+    const int combine_index = combine_combo_->findData(static_cast<int>(settings.combine_mode));
+    if (combine_index >= 0) {
+        combine_combo_->setCurrentIndex(combine_index);
+    } else {
+        combine_combo_->setCurrentIndex(0);
+    }
     averages_spin_->setValue(settings.avg_count);
     truncates_spin_->setValue(settings.trunc_count);
+    setPointsPerSeg(settings.points);
+    applyCombineModeUi();
+    updateTotalPoints();
+    updateFreezeVisibility();
     syncing_ = false;
     syncFromStartStop();
 }
@@ -402,6 +464,8 @@ PersistedSweepSettings SweepControlWidget::persistedSettings() const
     settings.mode = static_cast<SweepMode>(mode_combo_->currentData().toInt());
     settings.avg_count = averages_spin_->value();
     settings.trunc_count = truncates_spin_->value();
+    settings.combine_mode = currentCombineMode();
+    settings.points = points_per_seg_;
     if (controller_ != nullptr) {
         settings.points = controller_->sweepSettings().points();
     }
@@ -417,6 +481,118 @@ void SweepControlWidget::updateButtons()
 void SweepControlWidget::refresh()
 {
     updateButtons();
+    updateTotalPoints();
+    updateFreezeVisibility();
+}
+
+void SweepControlWidget::setPointsPerSeg(int points)
+{
+    int snapped = std::max(points, 1);
+    if (controller_ != nullptr && controller_->isConnected()) {
+        snapped = snapDatapointCount(snapped, controller_->deviceInfo().valid_datapoints);
+    }
+    points_per_seg_ = std::max(snapped, 1);
+    updateTotalPoints();
+}
+
+int SweepControlWidget::totalPoints() const noexcept
+{
+    const int segments = segments_spin_ != nullptr ? segments_spin_->value() : 1;
+    return points_per_seg_ * std::max(segments, 1);
+}
+
+void SweepControlWidget::updateTotalPoints()
+{
+    if (total_points_label_ == nullptr) {
+        return;
+    }
+    total_points_label_->setText(QStringLiteral("%1 pts").arg(totalPoints()));
+}
+
+AverageCombineMode SweepControlWidget::currentCombineMode() const
+{
+    if (combine_combo_ == nullptr) {
+        return AverageCombineMode::Mean;
+    }
+    return averageCombineModeFromInt(combine_combo_->currentData().toInt());
+}
+
+SweepMode SweepControlWidget::currentSweepMode() const
+{
+    if (mode_combo_ == nullptr) {
+        return SweepMode::Single;
+    }
+    return static_cast<SweepMode>(mode_combo_->currentData().toInt());
+}
+
+void SweepControlWidget::snapAveragesSpin()
+{
+    if (averages_spin_ == nullptr || snapping_averages_) {
+        return;
+    }
+    const int snapped = snapAverageCount(currentCombineMode(), averages_spin_->value());
+    if (snapped == averages_spin_->value()) {
+        return;
+    }
+    snapping_averages_ = true;
+    averages_spin_->setValue(snapped);
+    snapping_averages_ = false;
+}
+
+void SweepControlWidget::applyCombineModeUi()
+{
+    if (averages_spin_ == nullptr || truncates_spin_ == nullptr || form_ == nullptr) {
+        return;
+    }
+    const AverageCombineMode mode = currentCombineMode();
+    const QSignalBlocker averages_blocker(averages_spin_);
+    const QSignalBlocker truncates_blocker(truncates_spin_);
+    averages_spin_->setRange(averageCountMin(mode), averageCountMax(mode));
+    averages_spin_->setSingleStep(averageCountStep(mode));
+    averages_spin_->setValue(snapAverageCount(mode, averages_spin_->value()));
+    if (mode == AverageCombineMode::Median) {
+        averages_spin_->setToolTip(
+            QStringLiteral("Odd sweep count (3, 5, 7, …) for a component-wise median"));
+    } else if (mode == AverageCombineMode::TrimmedMean) {
+        averages_spin_->setToolTip(
+            QStringLiteral("At least 3 sweeps so Trimmed Mean can drop outliers"));
+    } else {
+        averages_spin_->setToolTip(QStringLiteral("Number of sweeps to combine at each frequency"));
+    }
+    const bool trimmed = mode == AverageCombineMode::TrimmedMean;
+    form_->setRowVisible(truncates_spin_, trimmed);
+    if (trimmed) {
+        truncates_spin_->setRange(1, std::min(kTruncateCountMax, averages_spin_->value() - 1));
+        truncates_spin_->setValue(
+            snapTruncateCount(mode, averages_spin_->value(), truncates_spin_->value()));
+    }
+}
+
+void SweepControlWidget::clearFreezePause()
+{
+    if (freeze_button_ != nullptr) {
+        const QSignalBlocker blocker(freeze_button_);
+        freeze_button_->setChecked(false);
+        freeze_button_->setText(QStringLiteral("Freeze / Pause"));
+    }
+    if (controller_ != nullptr) {
+        controller_->setFrozen(false);
+        controller_->setPaused(false);
+    }
+}
+
+void SweepControlWidget::updateFreezeVisibility()
+{
+    if (freeze_button_ == nullptr) {
+        return;
+    }
+    const bool show_freeze = currentSweepMode() != SweepMode::Single;
+    if (!show_freeze
+        && (freeze_button_->isChecked()
+            || (controller_ != nullptr && (controller_->isFrozen() || controller_->isPaused())))) {
+        clearFreezePause();
+    }
+    freeze_button_->setVisible(show_freeze);
 }
 
 }  // namespace nanovna

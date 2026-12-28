@@ -48,6 +48,7 @@ public:
 
 signals:
     void driverOverrideChanged(nanovna::VnaDriverOverride driver_override);
+    void pointsChanged(int points);
 
 private:
     void rebuildPorts();
@@ -56,6 +57,7 @@ private:
 
     void updateModelComboEnabled();
     [[nodiscard]] bool replaySelected() const;
+    void snapPointsToDevice();
 
     VnaController *controller_ = nullptr;
     QComboBox *port_combo_ = nullptr;

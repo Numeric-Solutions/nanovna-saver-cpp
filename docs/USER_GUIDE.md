@@ -39,9 +39,12 @@ still treats a V2 indicate reply as S-A-A-2, so a VNA6000 needs the explicit
 connect, the panel shows the device name, firmware, frequency limits,
 point count, and IF bandwidth.
 
-**Points** defaults to 11–4096 (initial value 101). After connect, the
-maximum rises to the device's highest valid point count, up to 25601 on
-LiteVNA. **Bandwidth** (Hz) applies while connected.
+**Points/Seg** defaults to 11–4096 (initial value 101). This is the number
+of points requested from the VNA for each hardware sweep segment. One
+segment is faster and avoids PLL re-settling when the VNA supports the
+desired point count in a single sweep. After connect, the maximum rises
+to the device's highest valid point count, up to 25601 on LiteVNA.
+**Bandwidth** (Hz) applies while connected.
 
 ### Open a Touchstone file or ReplayVNA
 
@@ -65,10 +68,22 @@ run a synthetic sweep without USB hardware.
   `3.6 MHz`. Editing Start/Stop updates Center/Span and vice versa.
 - **Segments** — 1–64 stitched segments for more than one device page of
   points.
+- **Total** — live `N pts` readout of **Points/Seg × Segments**.
+  It updates immediately when **Points/Seg** or **Segments** changes,
+  including model/preset changes and `QSettings` restore. After connect,
+  **Points/Seg** and **Total** use the device's nearest valid point count.
 - **Mode** — **Single**, **Continuous**, or **Averaged**.
-- **Averages** — 1–64 sweeps to average.
-- **Truncates** — discard this many values furthest from the average at
-  each frequency.
+- **Averages** — combining-mode dropdown plus sample-count spin box.
+  **Mean** (default) is the complex mean of `Re` and `Im` across sweeps
+  at each frequency (1–64). **Trimmed Mean** drops the samples furthest
+  from the average, then takes the mean; it needs at least 3 sweeps.
+  **Median** is the component-wise median of `Re` and `Im` and rejects
+  single-sweep spikes without losing frequency resolution. In **Median**
+  mode the sample-count spin box allows odd values from 3 to 63. Switching
+  to **Median**, stepping, or committing an even count snaps to a valid
+  odd count in that range.
+- **Truncates** — shown for **Trimmed Mean**. Discard this many values
+  furthest from the average at each frequency.
 
 Buttons and shortcuts:
 
@@ -77,7 +92,7 @@ Buttons and shortcuts:
 | **Sweep** | Start a sweep in the selected mode |
 | **Stop** / **Sweep → Stop** / `Esc` | Stop the current sweep |
 | `F5` or **Sweep → Single Sweep** | Force a single sweep |
-| **Freeze / Pause** / `Space` | Pause acquisition and display updates. `Space` works unless focus is in a line edit, spin box, combo box, or button. The button reads **Resume** while frozen. |
+| **Freeze / Pause** / `Space` | Pause acquisition and display updates. Shown in **Continuous** and **Averaged** modes, and hidden in **Single** mode. Switching to **Single** stops an active running sweep and clears paused or frozen state. `Space` works unless focus is in a line edit, spin box, combo box, or button. The button reads **Resume** while frozen. |
 
 A progress bar tracks the sweep. Sweep settings persist in `QSettings`.
 
@@ -331,7 +346,7 @@ shortcuts also work inside a focused pop-out chart window.
 | `Ctrl+O` | Main window | Open sweep (Touchstone) |
 | `Ctrl+S` | Main window | Save Touchstone |
 | `Ctrl+E` | Main window | Export CSV |
-| `Space` | Main window | Freeze / Pause, unless focus is in a line edit, spin box, combo box, or button |
+| `Space` | Main window | Freeze / Pause in **Continuous** or **Averaged** mode, unless focus is in a line edit, spin box, combo box, or button |
 | `H` | Main window or focused pop-out chart | Cycle persistent hover mode |
 | Hold `C` | Main window or focused pop-out chart | Momentary hover readout |
 | Hold `X` | Main window or focused pop-out chart | Momentary hover + crosshairs |

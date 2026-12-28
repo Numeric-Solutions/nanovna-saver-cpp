@@ -94,6 +94,7 @@ public:
 
     void setSweepRange(std::int64_t start_hz, std::int64_t stop_hz, int segments, int points);
     void setSweepMode(SweepMode mode, int averages = 3, int truncates = 0);
+    void setAverageCombineMode(AverageCombineMode mode);
     void setDevicePoints(int points);
     void setDeviceBandwidth(int bandwidth_hz);
     void applyPendingDeviceSettings();

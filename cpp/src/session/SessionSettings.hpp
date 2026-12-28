@@ -47,6 +47,7 @@ struct PersistedSweepSettings {
     SweepMode mode = SweepMode::Single;
     int avg_count = 3;
     int trunc_count = 0;
+    AverageCombineMode combine_mode = AverageCombineMode::Mean;
 };
 
 struct PersistedHoverSettings {

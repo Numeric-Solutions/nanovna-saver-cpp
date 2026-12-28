@@ -25,6 +25,7 @@
 #include <QGroupBox>
 
 class QComboBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QProgressBar;
@@ -51,6 +52,9 @@ public:
     void toggleFreezePause();
     void applyPersisted(const PersistedSweepSettings &settings);
     [[nodiscard]] PersistedSweepSettings persistedSettings() const;
+    void setPointsPerSeg(int points);
+    [[nodiscard]] int pointsPerSeg() const noexcept { return points_per_seg_; }
+    [[nodiscard]] int totalPoints() const noexcept;
 
 private:
     void syncFromStartStop();
@@ -58,6 +62,13 @@ private:
     void applyRangeToController();
     void revalidateAgainstDevice();
     void updateButtons();
+    void updateTotalPoints();
+    void applyCombineModeUi();
+    void snapAveragesSpin();
+    void updateFreezeVisibility();
+    void clearFreezePause();
+    [[nodiscard]] AverageCombineMode currentCombineMode() const;
+    [[nodiscard]] SweepMode currentSweepMode() const;
 
     VnaController *controller_ = nullptr;
     QLineEdit *start_edit_ = nullptr;
@@ -65,9 +76,12 @@ private:
     QLineEdit *center_edit_ = nullptr;
     QLineEdit *span_edit_ = nullptr;
     QSpinBox *segments_spin_ = nullptr;
+    QLabel *total_points_label_ = nullptr;
     QComboBox *mode_combo_ = nullptr;
+    QComboBox *combine_combo_ = nullptr;
     QSpinBox *averages_spin_ = nullptr;
     QSpinBox *truncates_spin_ = nullptr;
+    QFormLayout *form_ = nullptr;
     QPushButton *sweep_button_ = nullptr;
     QPushButton *stop_button_ = nullptr;
     QPushButton *freeze_button_ = nullptr;
@@ -76,8 +90,10 @@ private:
     SweepRange last_valid_range_{};
     std::int64_t validated_min_hz_ = 1;
     std::int64_t validated_max_hz_ = 0;
+    int points_per_seg_ = 101;
     bool validated_connected_ = false;
     bool syncing_ = false;
+    bool snapping_averages_ = false;
 };
 
 }  // namespace nanovna

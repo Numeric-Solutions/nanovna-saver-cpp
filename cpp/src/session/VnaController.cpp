@@ -306,6 +306,12 @@ void VnaController::setSweepMode(SweepMode mode, int averages, int truncates)
     pushSweepSettings();
 }
 
+void VnaController::setAverageCombineMode(AverageCombineMode mode)
+{
+    sweep_.setCombineMode(mode);
+    pushSweepSettings();
+}
+
 void VnaController::setDevicePoints(int points)
 {
     pending_points_ = points;

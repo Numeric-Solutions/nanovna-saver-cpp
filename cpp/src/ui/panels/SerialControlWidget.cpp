@@ -20,6 +20,7 @@
 #include "ui/panels/SerialControlWidget.hpp"
 
 #include "core/Formatting.hpp"
+#include "hardware/SweepSettings.h"
 #include "session/VnaController.hpp"
 
 #include <QComboBox>
@@ -34,8 +35,60 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cstdlib>
+#include <vector>
 
 namespace nanovna {
+namespace {
+
+class DatapointSpinBox : public QSpinBox
+{
+public:
+    using QSpinBox::QSpinBox;
+
+    void setValidDatapoints(std::vector<int> values)
+    {
+        valid_datapoints_ = std::move(values);
+        std::sort(valid_datapoints_.begin(), valid_datapoints_.end());
+        valid_datapoints_.erase(std::unique(valid_datapoints_.begin(), valid_datapoints_.end()),
+                                valid_datapoints_.end());
+    }
+
+    void stepBy(int steps) override
+    {
+        if (valid_datapoints_.empty() || steps == 0) {
+            QSpinBox::stepBy(steps);
+            return;
+        }
+        int index = nearestIndex(value());
+        index = std::clamp(index + steps, 0, static_cast<int>(valid_datapoints_.size()) - 1);
+        setValue(valid_datapoints_[static_cast<std::size_t>(index)]);
+    }
+
+private:
+    [[nodiscard]] int nearestIndex(int points) const
+    {
+        int best = 0;
+        int best_delta = std::abs(valid_datapoints_.front() - points);
+        for (int i = 1; i < static_cast<int>(valid_datapoints_.size()); ++i) {
+            const int delta = std::abs(valid_datapoints_[static_cast<std::size_t>(i)] - points);
+            if (delta < best_delta) {
+                best = i;
+                best_delta = delta;
+            }
+        }
+        return best;
+    }
+
+    std::vector<int> valid_datapoints_;
+};
+
+DatapointSpinBox *asDatapointSpinBox(QSpinBox *spin)
+{
+    return dynamic_cast<DatapointSpinBox *>(spin);
+}
+
+}  // namespace
 
 SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *parent)
     : QGroupBox(QStringLiteral("Serial port control"), parent)
@@ -91,9 +144,11 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     layout->addWidget(status_label_);
 
     auto *form = new QFormLayout();
-    points_spin_ = new QSpinBox(this);
+    points_spin_ = new DatapointSpinBox(this);
     points_spin_->setObjectName(QStringLiteral("serialPoints"));
-    points_spin_->setToolTip(QStringLiteral("Number of sweep points requested from the device"));
+    points_spin_->setToolTip(QStringLiteral(
+        "Points per hardware sweep segment. One segment is faster and avoids PLL "
+        "re-settling when the VNA supports the desired point count in a single sweep."));
     points_spin_->setRange(11, 4096);
     points_spin_->setKeyboardTracking(false);
     points_spin_->setValue(101);
@@ -104,7 +159,7 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     bandwidth_spin_->setKeyboardTracking(false);
     bandwidth_spin_->setValue(1000);
     bandwidth_spin_->setSuffix(QStringLiteral(" Hz"));
-    form->addRow(QStringLiteral("Points"), points_spin_);
+    form->addRow(QStringLiteral("Points/Seg"), points_spin_);
     form->addRow(QStringLiteral("Bandwidth"), bandwidth_spin_);
     layout->addLayout(form);
 
@@ -121,10 +176,18 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     connect(port_combo_, &QComboBox::currentIndexChanged, this, [this](int) {
         updateModelComboEnabled();
     });
-    connect(points_spin_, &QSpinBox::editingFinished, this, [this]() {
+    connect(points_spin_, &QSpinBox::valueChanged, this, [this](int) {
         if (controller_ != nullptr && controller_->isConnected()) {
             controller_->setDevicePoints(points_spin_->value());
         }
+        emit pointsChanged(points_spin_->value());
+    });
+    connect(points_spin_, &QSpinBox::editingFinished, this, [this]() {
+        snapPointsToDevice();
+        if (controller_ != nullptr && controller_->isConnected()) {
+            controller_->setDevicePoints(points_spin_->value());
+        }
+        emit pointsChanged(points_spin_->value());
     });
     connect(bandwidth_spin_, &QSpinBox::editingFinished, this, [this]() {
         if (controller_ != nullptr && controller_->isConnected()) {
@@ -238,6 +301,22 @@ void SerialControlWidget::loadReplayFile()
 void SerialControlWidget::setPoints(int points)
 {
     points_spin_->setValue(points);
+    snapPointsToDevice();
+    emit pointsChanged(points_spin_->value());
+}
+
+void SerialControlWidget::snapPointsToDevice()
+{
+    if (points_spin_ == nullptr || controller_ == nullptr || !controller_->isConnected()) {
+        return;
+    }
+    const int snapped =
+        snapDatapointCount(points_spin_->value(), controller_->deviceInfo().valid_datapoints);
+    if (snapped == points_spin_->value()) {
+        return;
+    }
+    const QSignalBlocker blocker(points_spin_);
+    points_spin_->setValue(snapped);
 }
 
 int SerialControlWidget::points() const
@@ -294,6 +373,9 @@ void SerialControlWidget::refresh()
     bandwidth_spin_->setEnabled(connected);
     load_replay_button_->setEnabled(true);
     if (!connected) {
+        if (DatapointSpinBox *points = asDatapointSpinBox(points_spin_)) {
+            points->setValidDatapoints({});
+        }
         status_label_->setText(QStringLiteral("Disconnected"));
         refreshing_ = false;
         return;
@@ -305,6 +387,9 @@ void SerialControlWidget::refresh()
     }
     const QSignalBlocker points_blocker(points_spin_);
     const QSignalBlocker bandwidth_blocker(bandwidth_spin_);
+    if (DatapointSpinBox *points = asDatapointSpinBox(points_spin_)) {
+        points->setValidDatapoints(info.valid_datapoints);
+    }
     points_spin_->setMaximum(std::max(max_points, 4096));
     status_label_->setText(
         QStringLiteral("%1\nFirmware %2\n%3 – %4\n%5 points, %6 Hz IF")
@@ -316,21 +401,13 @@ void SerialControlWidget::refresh()
     int points = editing_points ? info.datapoints : points_spin_->value();
     if (!editing_points) {
         if (!info.valid_datapoints.empty()) {
-            int best = info.valid_datapoints.front();
-            int best_delta = std::abs(best - points);
-            for (const int candidate : info.valid_datapoints) {
-                const int delta = std::abs(candidate - points);
-                if (delta < best_delta) {
-                    best = candidate;
-                    best_delta = delta;
-                }
-            }
-            points = best;
+            points = snapDatapointCount(points, info.valid_datapoints);
         } else {
             points = std::clamp(points, points_spin_->minimum(), points_spin_->maximum());
         }
         points_spin_->setValue(points);
     }
+    emit pointsChanged(points_spin_->value());
     if (!bandwidth_spin_->hasFocus() && info.bandwidth_hz > 0) {
         bandwidth_spin_->setValue(info.bandwidth_hz);
     }

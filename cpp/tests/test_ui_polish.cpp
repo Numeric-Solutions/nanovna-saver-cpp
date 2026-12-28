@@ -375,7 +375,11 @@ void TestUiPolish::tooltipsOnKeyControls()
     QVERIFY(serial_model->toolTip().contains(QStringLiteral("VNA6000")));
     requireTooltip(window.findChild<QPushButton *>(QStringLiteral("serialRescan")), "serialRescan");
     requireTooltip(window.findChild<QPushButton *>(QStringLiteral("serialConnect")), "serialConnect");
-    requireTooltip(window.findChild<QSpinBox *>(QStringLiteral("serialPoints")), "serialPoints");
+    QSpinBox *serial_points = window.findChild<QSpinBox *>(QStringLiteral("serialPoints"));
+    requireTooltip(serial_points, "serialPoints");
+    QVERIFY(serial_points->toolTip().contains(QStringLiteral("segment")));
+    requireTooltip(window.findChild<QComboBox *>(QStringLiteral("sweepCombineMode")), "sweepCombineMode");
+    requireTooltip(window.findChild<QLabel *>(QStringLiteral("sweepTotalPoints")), "sweepTotalPoints");
     requireTooltip(window.findChild<QLineEdit *>(QStringLiteral("sweepStart")), "sweepStart");
     requireTooltip(window.findChild<QComboBox *>(QStringLiteral("sweepMode")), "sweepMode");
     QPushButton *freeze = window.findChild<QPushButton *>(QStringLiteral("sweepFreeze"));
