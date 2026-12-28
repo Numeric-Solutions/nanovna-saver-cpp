@@ -30,6 +30,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
+#include <QPointer>
 #include <QPushButton>
 #include <QSettings>
 #include <QVBoxLayout>
@@ -290,18 +291,37 @@ void ColorSwatchButton::openPicker()
 {
     const QColor original = color_;
     QWidget *host = window() != nullptr ? window() : parentWidget();
-    GnomeColorPickerDialog dialog(color_, host);
-    connect(&dialog, &GnomeColorPickerDialog::colorPreviewChanged, this, [this](const QColor &color) {
-        setColor(color);
-        emit colorPreviewChanged(color_);
+    QPointer<ColorSwatchButton> self(this);
+    auto *dialog = new GnomeColorPickerDialog(color_, host);
+    QPointer<GnomeColorPickerDialog> picker(dialog);
+    connect(dialog, &GnomeColorPickerDialog::colorPreviewChanged, dialog, [self](const QColor &color) {
+        if (self.isNull()) {
+            return;
+        }
+        self->setColor(color);
+        emit self->colorPreviewChanged(self->color_);
     });
-    if (dialog.exec() == QDialog::Accepted) {
-        setColor(dialog.selectedColor());
-        emit colorChanged(color_);
+    const int result = dialog->exec();
+    if (self.isNull()) {
+        if (!picker.isNull()) {
+            delete picker.data();
+        }
         return;
     }
-    setColor(original);
-    emit colorPreviewChanged(color_);
+    if (picker.isNull()) {
+        self->setColor(original);
+        emit self->colorPreviewChanged(self->color_);
+        return;
+    }
+    if (result == QDialog::Accepted) {
+        self->setColor(picker->selectedColor());
+        emit self->colorChanged(self->color_);
+        delete picker.data();
+        return;
+    }
+    self->setColor(original);
+    emit self->colorPreviewChanged(self->color_);
+    delete picker.data();
 }
 
 void ColorSwatchButton::refreshAppearance()

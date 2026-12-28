@@ -20,6 +20,7 @@
 #include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/charts/ChartTheme.hpp"
+#include "ui/charts/ChartTypes.hpp"
 #include "ui/charts/ChartWidget.hpp"
 #include "ui/charts/TraceStyle.hpp"
 #include "ui/dialogs/GnomeColorPicker.hpp"
@@ -30,6 +31,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QLabel>
 #include <QMenu>
 #include <QPushButton>
@@ -51,6 +53,8 @@ private slots:
     void traceStyleDialogLivePreviewRevertsOnPickerCancel();
     void markerStyleDialogLivePreviewRevertsOnPickerCancel();
     void traceContextOtherLivePreviewCancelAndOk();
+    void traceContextOtherCancelKeepsCustomMarkerOnlyColor();
+    void replacingChartWhileOtherPickerOpenIsSafe();
 };
 
 namespace {
@@ -408,6 +412,115 @@ void TestColorPickerPreview::traceContextOtherLivePreviewCancelAndOk()
     dialog_cancel->click();
     QApplication::processEvents();
     QCOMPARE(window.currentTraceStyles().primary.lineWidth, committed_width);
+}
+
+void TestColorPickerPreview::traceContextOtherCancelKeepsCustomMarkerOnlyColor()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    const QColor custom_marker(0xe0, 0x1b, 0x24);
+    nanovna::TraceStyleSet styles = window.currentTraceStyles();
+    const QColor original_line = styles.primary.lineColor;
+    styles.primary.connected = false;
+    styles.primary.markerShape = nanovna::PointMarkerShape::Point;
+    styles.primary.markerUsesLineColor = false;
+    styles.primary.markerColor = custom_marker;
+    window.setTraceStyles(styles);
+
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    QCOMPARE(chart->traceStyles().primary.resolvedMarkerColor().rgb(), custom_marker.rgb());
+
+    bool started_at_marker = false;
+    bool previewed = false;
+    QTimer::singleShot(0, [&]() {
+        nanovna::GnomeColorPickerDialog *picker = activePicker();
+        QToolButton *amber = amberSwatch(picker);
+        QPushButton *cancel = pickerCancel(picker);
+        if (picker == nullptr || amber == nullptr || cancel == nullptr) {
+            closeLeftoverModals();
+            return;
+        }
+        started_at_marker = picker->originalColor().rgb() == custom_marker.rgb()
+            && picker->selectedColor().rgb() == custom_marker.rgb();
+        amber->click();
+        QApplication::processEvents();
+        previewed = window.currentTraceStyles().primary.resolvedMarkerColor().rgb() == kAmber.rgb();
+        cancel->click();
+    });
+    QTimer::singleShot(2500, []() { closeLeftoverModals(); });
+    QMenu menu;
+    chart->fillTraceContextMenu(&menu, nanovna::TraceStyleSlot::Primary);
+    QMenu *color_menu = submenuNamed(&menu, QStringLiteral("Color"));
+    QVERIFY(color_menu != nullptr);
+    QAction *other = actionNamed(color_menu, QStringLiteral("Other…"));
+    QVERIFY(other != nullptr);
+    other->trigger();
+    QApplication::processEvents();
+    QVERIFY(started_at_marker);
+    QVERIFY(previewed);
+
+    const nanovna::TraceStyle live = window.currentTraceStyles().primary;
+    QCOMPARE(live.lineColor.rgb(), original_line.rgb());
+    QCOMPARE(live.markerColor.rgb(), custom_marker.rgb());
+    QVERIFY(!live.markerUsesLineColor);
+    QCOMPARE(chart->traceStyles().primary.lineColor.rgb(), original_line.rgb());
+    QCOMPARE(chart->traceStyles().primary.markerColor.rgb(), custom_marker.rgb());
+    QVERIFY(!chart->traceStyles().primary.markerUsesLineColor);
+    QCOMPARE(nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).primary.markerColor.rgb(),
+             custom_marker.rgb());
+    QVERIFY(!nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark)
+                 .primary.markerUsesLineColor);
+}
+
+void TestColorPickerPreview::replacingChartWhileOtherPickerOpenIsSafe()
+{
+    QSettings settings;
+    settings.clear();
+
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    nanovna::ChartWidget *chart = window.chartPane(1);
+    QVERIFY(chart != nullptr);
+    const nanovna::ChartKind original_kind = chart->chartKind();
+    const nanovna::ChartKind replacement =
+        original_kind == nanovna::ChartKind::Smith ? nanovna::ChartKind::LogMagS11
+                                                   : nanovna::ChartKind::Smith;
+
+    bool replaced = false;
+    QTimer::singleShot(0, [&]() {
+        nanovna::GnomeColorPickerDialog *picker = activePicker();
+        if (picker == nullptr) {
+            closeLeftoverModals();
+            return;
+        }
+        window.setChartPaneKind(1, replacement);
+        QApplication::processEvents();
+        QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QApplication::processEvents();
+        replaced = window.chartPane(1) != nullptr && window.chartPane(1)->chartKind() == replacement;
+        if (nanovna::GnomeColorPickerDialog *open = activePicker()) {
+            open->reject();
+        }
+    });
+    QTimer::singleShot(2500, []() { closeLeftoverModals(); });
+    QMenu menu;
+    chart->fillTraceContextMenu(&menu, nanovna::TraceStyleSlot::Primary);
+    QMenu *color_menu = submenuNamed(&menu, QStringLiteral("Color"));
+    QVERIFY(color_menu != nullptr);
+    QAction *other = actionNamed(color_menu, QStringLiteral("Other…"));
+    QVERIFY(other != nullptr);
+    other->trigger();
+    QApplication::processEvents();
+    QVERIFY(replaced);
+    QVERIFY(window.chartPane(1) != nullptr);
 }
 
 QTEST_MAIN(TestColorPickerPreview)

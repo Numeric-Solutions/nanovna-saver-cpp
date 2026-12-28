@@ -38,6 +38,7 @@
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QResizeEvent>
 #include <QStringList>
 #include <QWheelEvent>
@@ -1506,25 +1507,60 @@ void ChartWidget::fillTraceContextMenu(QMenu *menu, TraceStyleSlot slot)
     QAction *other = color_menu->addAction(QStringLiteral("Other…"));
     other->setObjectName(QStringLiteral("traceContextColorOther"));
     connect(other, &QAction::triggered, this, [this, slot]() {
+        QPointer<ChartWidget> self(this);
         const TraceStyle original_style = traceStyleForSlot(trace_styles_, slot);
-        GnomeColorPickerDialog dialog(original_style.lineColor, window() != nullptr ? window() : this);
-        const auto preview_color = [this, slot, original_style](const QColor &color) {
-            TraceStyle next = original_style;
-            next.lineColor = color;
-            next.markerColor = color;
-            next.markerUsesLineColor = true;
-            previewTraceQuickEditField(slot, TraceQuickEditField::Color, next);
+        const TraceDrawMode draw_mode = traceDrawMode(original_style);
+        const bool marker_only =
+            draw_mode == TraceDrawMode::Dots || draw_mode == TraceDrawMode::Markers;
+        const QColor initial =
+            marker_only ? original_style.resolvedMarkerColor() : original_style.lineColor;
+        QWidget *host = window() != nullptr ? window() : this;
+        auto *dialog = new GnomeColorPickerDialog(initial, host);
+        QPointer<GnomeColorPickerDialog> picker(dialog);
+        const auto restore_original = [self, slot, original_style]() {
+            if (self.isNull()) {
+                return;
+            }
+            self->previewTraceQuickEditField(slot, TraceQuickEditField::Color, original_style);
         };
-        connect(&dialog, &GnomeColorPickerDialog::colorPreviewChanged, this, preview_color);
-        if (dialog.exec() == QDialog::Accepted) {
-            TraceStyle next = original_style;
-            next.lineColor = dialog.selectedColor();
-            next.markerColor = next.lineColor;
-            next.markerUsesLineColor = true;
-            applyTraceQuickEditField(slot, TraceQuickEditField::Color, next);
+        connect(dialog, &GnomeColorPickerDialog::colorPreviewChanged, dialog,
+                [self, slot, original_style, initial](const QColor &color) {
+                    if (self.isNull()) {
+                        return;
+                    }
+                    if (color.rgb() == initial.rgb()) {
+                        self->previewTraceQuickEditField(slot, TraceQuickEditField::Color,
+                                                         original_style);
+                        return;
+                    }
+                    TraceStyle next = original_style;
+                    next.lineColor = color;
+                    next.markerColor = color;
+                    next.markerUsesLineColor = true;
+                    self->previewTraceQuickEditField(slot, TraceQuickEditField::Color, next);
+                });
+        const int result = dialog->exec();
+        if (self.isNull()) {
+            if (!picker.isNull()) {
+                delete picker.data();
+            }
             return;
         }
-        preview_color(dialog.originalColor());
+        if (picker.isNull()) {
+            restore_original();
+            return;
+        }
+        if (result == QDialog::Accepted) {
+            TraceStyle next = original_style;
+            next.lineColor = picker->selectedColor();
+            next.markerColor = next.lineColor;
+            next.markerUsesLineColor = true;
+            self->applyTraceQuickEditField(slot, TraceQuickEditField::Color, next);
+            delete picker.data();
+            return;
+        }
+        restore_original();
+        delete picker.data();
     });
 }
 

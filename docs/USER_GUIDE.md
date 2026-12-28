@@ -172,7 +172,7 @@ The trace menu also has:
   **Scientific (Colorblind-Safe)**, and **Lab / Oscilloscope**, plus
   **Other…** for the full color picker. Swatch clicks in **Other…**
   preview the trace color live; **Cancel** restores the original color
-  without writing `QSettings`, and **OK** stores the new color.
+  without storing the color, and **OK** stores the new color.
 
 A swatch click, hide, or other trace-style quick change applies on every
 chart, including pop-outs, and is stored in `QSettings`. **Move to
