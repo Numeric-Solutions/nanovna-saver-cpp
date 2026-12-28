@@ -22,6 +22,7 @@
 #include "ui/charts/ChartData.hpp"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QMenu>
 
 namespace nanovna {
@@ -47,11 +48,6 @@ void PhaseChart::setUnit(PhaseUnit unit)
     resetRangeForUnitChange();
     rebuildSeries();
     requestRepaint();
-}
-
-void PhaseChart::toggleUnits()
-{
-    setUnit(unit_ == PhaseUnit::Degrees ? PhaseUnit::Radians : PhaseUnit::Degrees);
 }
 
 QString PhaseChart::chartTitle() const
@@ -118,13 +114,28 @@ void PhaseChart::populateContextMenu(QMenu *menu)
     unwrap->setCheckable(true);
     unwrap->setChecked(unwrap_);
     connect(unwrap, &QAction::triggered, this, [this](bool checked) { setUnwrap(checked); });
-    QAction *deg = menu->addAction(QStringLiteral("Units: degrees"));
+}
+
+void PhaseChart::appendUnitMenus(QMenu *menu)
+{
+    if (menu == nullptr) {
+        return;
+    }
+    QMenu *y_units = menu->addMenu(QStringLiteral("Y Units"));
+    y_units->setObjectName(QStringLiteral("chartContextYUnits"));
+    auto *group = new QActionGroup(y_units);
+    group->setExclusive(true);
+
+    QAction *deg = y_units->addAction(QStringLiteral("Degrees (°)"));
     deg->setCheckable(true);
     deg->setChecked(unit_ == PhaseUnit::Degrees);
+    group->addAction(deg);
     connect(deg, &QAction::triggered, this, [this]() { setUnit(PhaseUnit::Degrees); });
-    QAction *rad = menu->addAction(QStringLiteral("Units: radians"));
+
+    QAction *rad = y_units->addAction(QStringLiteral("Radians (rad)"));
     rad->setCheckable(true);
     rad->setChecked(unit_ == PhaseUnit::Radians);
+    group->addAction(rad);
     connect(rad, &QAction::triggered, this, [this]() { setUnit(PhaseUnit::Radians); });
 }
 

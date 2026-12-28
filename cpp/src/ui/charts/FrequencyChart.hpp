@@ -39,6 +39,8 @@ public:
 
     void setYAxisTitle(QString title);
     void setXAxisTitle(QString title);
+    [[nodiscard]] const QString &yAxisTitle() const noexcept { return y_axis_title_; }
+    [[nodiscard]] const QString &xAxisTitle() const noexcept { return x_axis_title_; }
     void setHorizontalReferences(std::vector<double> values);
     void setTickKindX(TickKind kind);
     void resetRangeForUnitChange();
@@ -72,6 +74,9 @@ protected:
     HoverHit hitTest(double pixel_x, double pixel_y) const override;
     void rebuildSeries() override;
     void populateContextMenu(QMenu *menu) override;
+    void applyZoomAround(double pixel_x, double pixel_y, double factor) override;
+    void applyPan(double delta_x, double delta_y) override;
+    void applyBoxZoom(double x1, double y1, double x2, double y2) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;

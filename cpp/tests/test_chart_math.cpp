@@ -79,6 +79,7 @@ private slots:
     void unitToggleResetsZoomedViewport();
     void fractionalWheelZoom();
     void frequencyAxisZoomLimits();
+    void dualYZoomPanAndBox();
 };
 
 void TestChartMath::themePalettes()
@@ -595,6 +596,54 @@ void TestChartMath::frequencyAxisZoomLimits()
     QCOMPARE(viewport.xSpan(), span);
     viewport.zoomAroundCursor(50.0, 50.0, 1e-9);
     QVERIFY(viewport.xSpan() >= 1.0);
+}
+
+void TestChartMath::dualYZoomPanAndBox()
+{
+    nanovna::ChartViewport viewport;
+    viewport.setPlotRect({0.0, 0.0, 100.0, 100.0});
+    viewport.setHomeBounds({0.0, 10.0, 0.0, 10.0});
+    viewport.setRightYHome(-2.0, 2.0);
+    viewport.reset();
+    QVERIFY(viewport.autoRangeRightY());
+
+    const double cursor_y = 25.0;
+    const double uy = 1.0 - cursor_y / 100.0;
+    const double right_anchor = viewport.pixelToRightY(cursor_y);
+    viewport.zoomAroundCursor(40.0, cursor_y, 0.5);
+    viewport.zoomRightYAroundPixel(cursor_y, 0.5);
+    QVERIFY(!viewport.autoRangeY());
+    QVERIFY(!viewport.autoRangeRightY());
+    QVERIFY(std::abs(viewport.ySpan() - 5.0) < 1e-12);
+    QVERIFY(std::abs((viewport.rightYMax() - viewport.rightYMin()) - 2.0) < 1e-12);
+    QVERIFY(std::abs(viewport.pixelToRightY(cursor_y) - right_anchor) < 1e-12);
+    const double left_anchor = viewport.yMin() + uy * viewport.ySpan();
+    QVERIFY(std::abs(left_anchor - (0.0 + uy * 10.0)) < 1e-12);
+
+    const double right_span = viewport.rightYMax() - viewport.rightYMin();
+    const double right_min_before_pan = viewport.rightYMin();
+    viewport.panPixels(0.0, 20.0);
+    viewport.panRightYPixels(20.0);
+    QVERIFY(std::abs((viewport.rightYMax() - viewport.rightYMin()) - right_span) < 1e-12);
+    QVERIFY(std::abs(viewport.rightYMin() - (right_min_before_pan + 0.2 * right_span)) < 1e-12);
+    viewport.panRightYPixels(200.0);
+    QVERIFY(viewport.rightYMin() < 0.0 || viewport.rightYMax() < 0.0
+            || viewport.rightYMin() > 2.0 || viewport.rightYMax() > 2.0);
+
+    viewport.reset();
+    viewport.zoomToBox(10.0, 20.0, 80.0, 70.0);
+    viewport.zoomRightYToBox(20.0, 70.0);
+    const double expected_min = -2.0 + (1.0 - 70.0 / 100.0) * 4.0;
+    const double expected_max = -2.0 + (1.0 - 20.0 / 100.0) * 4.0;
+    QVERIFY(std::abs(viewport.rightYMin() - expected_min) < 1e-12);
+    QVERIFY(std::abs(viewport.rightYMax() - expected_max) < 1e-12);
+
+    viewport.reset();
+    QVERIFY(viewport.autoRangeX());
+    QVERIFY(viewport.autoRangeY());
+    QVERIFY(viewport.autoRangeRightY());
+    QCOMPARE(viewport.rightYMin(), -2.0);
+    QCOMPARE(viewport.rightYMax(), 2.0);
 }
 
 QTEST_GUILESS_MAIN(TestChartMath)

@@ -23,6 +23,7 @@
 #include "ui/charts/OverlaySignal.hpp"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QMenu>
 
 namespace nanovna {
@@ -47,11 +48,6 @@ void LogMagChart::setInverted(bool inverted)
     inverted_ = inverted;
     rebuildSeries();
     requestRepaint();
-}
-
-void LogMagChart::toggleUnits()
-{
-    setUnit(unit_ == LogMagUnit::Decibel ? LogMagUnit::Linear : LogMagUnit::Decibel);
 }
 
 QString LogMagChart::chartTitle() const
@@ -89,16 +85,26 @@ void LogMagChart::rebuildSeries()
     finalizeFrequencySeries();
 }
 
-void LogMagChart::populateContextMenu(QMenu *menu)
+void LogMagChart::appendUnitMenus(QMenu *menu)
 {
-    FrequencyChart::populateContextMenu(menu);
-    QAction *db = menu->addAction(QStringLiteral("Units: dB"));
+    if (menu == nullptr) {
+        return;
+    }
+    QMenu *y_units = menu->addMenu(QStringLiteral("Y Units"));
+    y_units->setObjectName(QStringLiteral("chartContextYUnits"));
+    auto *group = new QActionGroup(y_units);
+    group->setExclusive(true);
+
+    QAction *db = y_units->addAction(QStringLiteral("dB"));
     db->setCheckable(true);
     db->setChecked(unit_ == LogMagUnit::Decibel);
+    group->addAction(db);
     connect(db, &QAction::triggered, this, [this]() { setUnit(LogMagUnit::Decibel); });
-    QAction *linear = menu->addAction(QStringLiteral("Units: linear"));
+
+    QAction *linear = y_units->addAction(QStringLiteral("Linear (|S|)"));
     linear->setCheckable(true);
     linear->setChecked(unit_ == LogMagUnit::Linear);
+    group->addAction(linear);
     connect(linear, &QAction::triggered, this, [this]() { setUnit(LogMagUnit::Linear); });
 }
 

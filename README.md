@@ -74,6 +74,19 @@ sudo apt-get install -y cmake g++ ninja-build pkg-config libhdf5-dev \
   '^libxcb.*-dev' libx11-xcb-dev libfontconfig1-dev
 # Clang is also supported: install clang instead of, or in addition to, g++.
 
+./scripts/build.sh
+# Debug build: ./scripts/build.sh --debug
+# Skip tests:  ./scripts/build.sh --no-test
+# Launch app:  ./scripts/build.sh --run
+```
+
+`scripts/build.sh` finds the repository root from any working directory,
+detects Qt 6.12 (`--qt-prefix`, `$QT_PREFIX` / `$CMAKE_PREFIX_PATH`, then
+`$HOME/Qt/6.12.*/gcc_64`), and runs CMake, Ninja, and headless CTest.
+
+Manual configure:
+
+```bash
 cmake -S cpp -B cpp/build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH=/path/to/Qt/6.12.1/gcc_64

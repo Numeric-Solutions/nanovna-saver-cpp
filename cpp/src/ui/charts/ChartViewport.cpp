@@ -124,15 +124,7 @@ void ChartViewport::setRightYHome(double y_min, double y_max)
 
 void ChartViewport::setRightYBounds(double y_min, double y_max)
 {
-    auto_right_y_ = false;
-    DataBounds bounds;
-    bounds.x_min = 0.0;
-    bounds.x_max = 1.0;
-    bounds.y_min = y_min;
-    bounds.y_max = y_max;
-    bounds = sanitizedBounds(bounds);
-    right_y_min_ = bounds.y_min;
-    right_y_max_ = bounds.y_max;
+    applyRightYBounds(y_min, y_max);
 }
 
 void ChartViewport::setAutoRangeRightY(bool auto_right_y)
@@ -260,6 +252,30 @@ bool ChartViewport::containsPixel(double pixel_x, double pixel_y) const
         && pixel_y <= plot_.y + plot_.height;
 }
 
+void ChartViewport::applyRightYBounds(double y_min, double y_max)
+{
+    DataBounds bounds;
+    bounds.x_min = 0.0;
+    bounds.x_max = 1.0;
+    bounds.y_min = y_min;
+    bounds.y_max = y_max;
+    bounds = sanitizedBounds(bounds);
+    const double min_y = min_y_span_ > 0.0 ? min_y_span_ : 1e-12;
+    const double max_y = max_y_span_ > min_y ? max_y_span_ : 1e18;
+    const double y_span = clampSpan(bounds.ySpan(), min_y, max_y);
+    const double y_mid = 0.5 * (bounds.y_min + bounds.y_max);
+    right_y_min_ = y_mid - 0.5 * y_span;
+    right_y_max_ = right_y_min_ + y_span;
+    auto_right_y_ = false;
+}
+
+double ChartViewport::pixelToRightY(double pixel_y) const
+{
+    const double uy = 1.0 - (pixel_y - plot_.y) / plot_.height;
+    const double span = right_y_max_ - right_y_min_;
+    return span == 0.0 ? right_y_min_ : right_y_min_ + uy * span;
+}
+
 void ChartViewport::applyBounds(DataBounds bounds)
 {
     bounds = sanitizedBounds(bounds);
@@ -326,6 +342,34 @@ void ChartViewport::zoomToBox(double pixel_x1, double pixel_y1, double pixel_x2,
     auto_x_ = false;
     auto_y_ = false;
     applyBounds(next);
+}
+
+void ChartViewport::zoomRightYAroundPixel(double pixel_y, double factor)
+{
+    if (!std::isfinite(factor) || factor <= 0.0) {
+        return;
+    }
+    const double uy = 1.0 - (pixel_y - plot_.y) / plot_.height;
+    const double cursor = pixelToRightY(pixel_y);
+    const double span = right_y_max_ - right_y_min_;
+    const double new_span = clampSpan(span * factor, min_y_span_, max_y_span_);
+    const double next_min = cursor - uy * new_span;
+    applyRightYBounds(next_min, next_min + new_span);
+}
+
+void ChartViewport::panRightYPixels(double delta_y)
+{
+    const double origin = pixelToRightY(plot_.y + plot_.height);
+    const double shifted = pixelToRightY(plot_.y + plot_.height - delta_y);
+    const double delta = shifted - origin;
+    applyRightYBounds(right_y_min_ + delta, right_y_max_ + delta);
+}
+
+void ChartViewport::zoomRightYToBox(double pixel_y1, double pixel_y2)
+{
+    const double a = pixelToRightY(pixel_y1);
+    const double b = pixelToRightY(pixel_y2);
+    applyRightYBounds(std::min(a, b), std::max(a, b));
 }
 
 void ChartViewport::reset()

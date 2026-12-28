@@ -33,12 +33,11 @@ public:
     void setUnit(LogMagUnit unit);
     [[nodiscard]] LogMagUnit unit() const noexcept { return unit_; }
     void setInverted(bool inverted);
-    void toggleUnits() override;
     [[nodiscard]] QString chartTitle() const override;
 
 protected:
     void rebuildSeries() override;
-    void populateContextMenu(QMenu *menu) override;
+    void appendUnitMenus(QMenu *menu) override;
     [[nodiscard]] double minimumYSpan() const override;
     [[nodiscard]] SignalUnit primarySignalUnit() const override;
     [[nodiscard]] OverlayUnitContext overlayUnitContext() const override;

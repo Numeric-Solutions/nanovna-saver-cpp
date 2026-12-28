@@ -31,13 +31,15 @@ public:
     explicit PhaseChart(QWidget *parent = nullptr);
 
     void setUnwrap(bool unwrap);
+    [[nodiscard]] bool unwrap() const noexcept { return unwrap_; }
     void setUnit(PhaseUnit unit);
-    void toggleUnits() override;
+    [[nodiscard]] PhaseUnit unit() const noexcept { return unit_; }
     [[nodiscard]] QString chartTitle() const override;
 
 protected:
     void rebuildSeries() override;
     void populateContextMenu(QMenu *menu) override;
+    void appendUnitMenus(QMenu *menu) override;
     [[nodiscard]] SignalUnit primarySignalUnit() const override;
     [[nodiscard]] OverlayUnitContext overlayUnitContext() const override;
     void adjustAutoLeftYBounds(double &y_min, double &y_max) const override;

@@ -137,10 +137,11 @@ Right-click empty plot space, an axis, or any point farther than about
 - S11 Real / Imag
 - S21 Real / Imag
 
-The same context menu also has **Reset zoom**, **Toggle units**,
-**Show Hover Readout**, **Show Crosshairs**, **Trace Style…**,
-**Marker Style…**, and **Pop Out Chart** (or **Dock Back to Main Window**
-when the pane is already floating). If one trace on that chart is hidden,
+The same context menu also has **Reset zoom**, **X Units ▸** and
+**Y Units ▸** when that chart has alternate units, **Show Hover Readout**,
+**Show Crosshairs**, **Trace Style…**, **Marker Style…**, and
+**Pop Out Chart** (or **Dock Back to Main Window** when the pane is
+already floating). If one trace on that chart is hidden,
 the menu adds **Show &lt;Trace&gt;** next to **Trace Style…**. If two or
 more traces are hidden, it adds **Show Hidden Traces** with each hidden
 trace and **Show All Hidden Traces**. These items restore visibility
@@ -185,11 +186,15 @@ Chart-specific items:
 | Chart | Extra context-menu items |
 | --- | --- |
 | Smith | **Grid → Impedance / Admittance / Both**, **Overlay S21** |
-| S11 / S21 LogMag | **Units: dB**, **Units: linear** |
-| S11 / S21 Phase | **Unwrap phase**, **Units: degrees**, **Units: radians** |
-| S11 / S21 Group Delay | **Units: s**, **Units: ns**, **Units: ps** |
+| S11 / S21 LogMag | **Y Units ▸** **dB**, **Linear (\|S\|)** |
+| S11 / S21 Phase | **Unwrap phase**, **Y Units ▸** **Degrees (°)**, **Radians (rad)** |
+| S11 / S21 Group Delay | **Y Units ▸** **Seconds (s)**, **Nanoseconds (ns)**, **Picoseconds (ps)** |
 | SWR | **SWR refs 1.5 / 2.0 / 3.0** |
-| TDR | **X: meters**, **X: feet**, **X: nanoseconds**, **Y: impedance Ω**, **Y: reflection Γ** |
+| TDR | **X Units ▸** **Meters (m)**, **Feet (ft)**, **Nanoseconds (ns)**; **Y Units ▸** **Impedance (Ω)**, **Reflection (Γ)** |
+
+SWR, Real / Imag, and Smith charts omit **X Units ▸** and **Y Units ▸**.
+Choosing a unit updates the axis labels, auto-range, hover readout, and
+an open **Axis Settings…** dialog.
 
 Cartesian charts draw a 90° rotated Y-axis unit label, centered in the left
 margin. Frequency charts use **Frequency** on the X-axis.
@@ -249,13 +254,13 @@ Overlay choices persist per pane in `QSettings`.
 | Hover a visible frequency marker | Highlight the marker and show an open-hand cursor |
 | Drag a visible frequency marker | Move that marker's frequency live on every chart and in the Markers panel |
 | Drag a marker toward another visible trace | Attach the marker to the nearest trace (Re/Im, overlay, or Smith S11/S21) |
-| Drag with the left button on empty plot area | Rubber-band zoom to the selected box |
-| `Ctrl` + drag on the plot | Pan, including below 0 Hz |
+| Drag with the left button on empty plot area | Rubber-band zoom to the selected box. On a dual-Y chart this also zooms Right Y to the same top and bottom of the box |
+| `Ctrl` + drag on the plot | Pan, including below 0 Hz. On a dual-Y chart both Left Y and Right Y pan by the same vertical pixel delta |
 | `Esc` during a rubber-band drag | Cancel the zoom box |
-| Mouse wheel | Zoom around the cursor |
+| Mouse wheel | Zoom around the cursor. On a dual-Y chart both Left Y and Right Y zoom around the cursor's vertical position |
 | Double-click the plot | Reset that chart's zoom |
-| **View → Reset All Zooms** / `Ctrl+0` | Reset every chart |
-| Chart **Reset zoom** | Reset that chart |
+| **View → Reset All Zooms** / `Ctrl+0` | Reset every chart, including Right Y auto-range |
+| Chart **Reset zoom** | Reset that chart, including Right Y auto-range |
 
 A rubber-band zoom box needs at least 6 px in both directions. A plain
 click that moves less than 6 px does not zoom. Marker dragging

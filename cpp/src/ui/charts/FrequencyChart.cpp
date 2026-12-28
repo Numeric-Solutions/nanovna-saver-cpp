@@ -724,6 +724,33 @@ void FrequencyChart::moveTraceToOppositeAxis(TraceStyleSlot slot)
     setOverlayAxis(hasRightYAxis() ? OverlayAxis::LeftY : OverlayAxis::RightY);
 }
 
+void FrequencyChart::applyZoomAround(double pixel_x, double pixel_y, double factor)
+{
+    ChartWidget::applyZoomAround(pixel_x, pixel_y, factor);
+    if (hasRightYAxis()) {
+        viewport_.zoomRightYAroundPixel(pixel_y, factor);
+        emit viewportChanged();
+    }
+}
+
+void FrequencyChart::applyPan(double delta_x, double delta_y)
+{
+    ChartWidget::applyPan(delta_x, delta_y);
+    if (hasRightYAxis()) {
+        viewport_.panRightYPixels(delta_y);
+        emit viewportChanged();
+    }
+}
+
+void FrequencyChart::applyBoxZoom(double x1, double y1, double x2, double y2)
+{
+    ChartWidget::applyBoxZoom(x1, y1, x2, y2);
+    if (hasRightYAxis()) {
+        viewport_.zoomRightYToBox(y1, y2);
+        emit viewportChanged();
+    }
+}
+
 void FrequencyChart::populateContextMenu(QMenu *menu)
 {
     ChartWidget::populateContextMenu(menu);

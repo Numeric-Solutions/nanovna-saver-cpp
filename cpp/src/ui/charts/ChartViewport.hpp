@@ -68,10 +68,15 @@ public:
     void zoomAroundCursor(double pixel_x, double pixel_y, double factor);
     void panPixels(double delta_x, double delta_y);
     void zoomToBox(double pixel_x1, double pixel_y1, double pixel_x2, double pixel_y2);
+    void zoomRightYAroundPixel(double pixel_y, double factor);
+    void panRightYPixels(double delta_y);
+    void zoomRightYToBox(double pixel_y1, double pixel_y2);
+    [[nodiscard]] double pixelToRightY(double pixel_y) const;
     void reset();
 
 private:
     void applyBounds(DataBounds bounds);
+    void applyRightYBounds(double y_min, double y_max);
     [[nodiscard]] double mapXToUnit(double x) const;
     [[nodiscard]] double mapYToUnit(double y) const;
     [[nodiscard]] double mapUnitToX(double unit) const;

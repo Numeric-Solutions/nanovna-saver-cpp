@@ -163,10 +163,6 @@ void ChartWidget::resetZoom()
     emit viewportChanged();
 }
 
-void ChartWidget::toggleUnits()
-{
-}
-
 QString ChartWidget::chartTitle() const
 {
     return QStringLiteral("Chart");
@@ -288,11 +284,7 @@ void ChartWidget::populateContextMenu(QMenu *menu)
 {
     QAction *reset = menu->addAction(QStringLiteral("Reset zoom"));
     connect(reset, &QAction::triggered, this, &ChartWidget::resetZoom);
-    QAction *units = menu->addAction(QStringLiteral("Toggle units"));
-    connect(units, &QAction::triggered, this, [this]() {
-        toggleUnits();
-        requestRepaint();
-    });
+    appendUnitMenus(menu);
 
     QMenu *plot_type = menu->addMenu(QStringLiteral("Plot Type"));
     auto *group = new QActionGroup(plot_type);
@@ -337,6 +329,11 @@ void ChartWidget::populateContextMenu(QMenu *menu)
     pop->setToolTip(popped_out_ ? QStringLiteral("Return this chart to its grid slot")
                                 : QStringLiteral("Open this chart in a floating window"));
     connect(pop, &QAction::triggered, this, [this]() { emit popOutToggleRequested(); });
+}
+
+void ChartWidget::appendUnitMenus(QMenu *menu)
+{
+    static_cast<void>(menu);
 }
 
 void ChartWidget::applyZoomAround(double pixel_x, double pixel_y, double factor)

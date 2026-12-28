@@ -32,12 +32,12 @@ public:
 
     void setReflective(bool reflective);
     void setUnit(GroupDelayUnit unit);
-    void toggleUnits() override;
+    [[nodiscard]] GroupDelayUnit unit() const noexcept { return unit_; }
     [[nodiscard]] QString chartTitle() const override;
 
 protected:
     void rebuildSeries() override;
-    void populateContextMenu(QMenu *menu) override;
+    void appendUnitMenus(QMenu *menu) override;
     [[nodiscard]] SignalUnit primarySignalUnit() const override;
     [[nodiscard]] OverlayUnitContext overlayUnitContext() const override;
 

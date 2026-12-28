@@ -65,6 +65,8 @@ src/NanoVNASaver/Windows/ui/about.py
 
 # C++ / CMake / Qt
 cpp/build/
+cpp/build-debug/
+cpp/build-*/
 build/
 cmake-build-*/
 CMakeUserPresets.json

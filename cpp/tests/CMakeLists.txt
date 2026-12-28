@@ -315,6 +315,32 @@ set_tests_properties(test_trace_context_menu PROPERTIES
     TIMEOUT 60
 )
 
+qt_add_executable(test_dual_y_units test_dual_y_units.cpp)
+target_link_libraries(test_dual_y_units
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_dual_y_units
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_dual_y_units)
+add_test(NAME test_dual_y_units COMMAND test_dual_y_units)
+set_tests_properties(test_dual_y_units PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 60
+)
+
+if(UNIX)
+    add_test(NAME test_build_script_syntax
+             COMMAND bash -n ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/build.sh)
+    add_test(NAME test_build_script_help
+             COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/build.sh --help)
+endif()
+
 qt_add_executable(test_help_about test_help_about.cpp)
 target_link_libraries(test_help_about
     PRIVATE
