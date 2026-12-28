@@ -723,6 +723,8 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
                                          static_cast<TraceStyleSlot>(slot));
     });
     connect(chart, &ChartWidget::traceQuickEditRequested, this, &MainWindow::handleTraceQuickEdit);
+    connect(chart, &ChartWidget::traceQuickEditPreviewRequested, this,
+            &MainWindow::handleTraceQuickEditPreview);
     connect(chart, &ChartWidget::markerStyleRequested, this, &MainWindow::showMarkerStyleDialog);
     connect(chart, &ChartWidget::markerDragRequested, this, &MainWindow::handleMarkerDrag);
     connect(chart, &ChartWidget::markerActivated, this, [this](int id) {
@@ -1508,6 +1510,22 @@ void MainWindow::handleTraceQuickEdit(int slot_value, int field_value, const Tra
     if (trace_style_dialog_ != nullptr && trace_style_dialog_->isVisible()) {
         trace_style_dialog_->syncQuickEdit(slot, field, patch);
     }
+    for (Pane &pane : panes_) {
+        if (pane.chart != nullptr) {
+            pane.chart->refreshHoverFromCursor();
+        }
+    }
+}
+
+void MainWindow::handleTraceQuickEditPreview(int slot_value, int field_value, const TraceStyle &patch)
+{
+    const auto slot = static_cast<TraceStyleSlot>(slot_value);
+    const auto field = static_cast<TraceQuickEditField>(field_value);
+    TraceStyle live = traceStyleForSlot(trace_styles_, slot);
+    applyTraceQuickEdit(live, field, patch);
+    live = sanitizeTraceStyle(live, traceStyleForSlot(trace_styles_, slot));
+    setTraceStyleForSlot(trace_styles_, slot, live);
+    applyTraceStylesToCharts(false);
     for (Pane &pane : panes_) {
         if (pane.chart != nullptr) {
             pane.chart->refreshHoverFromCursor();

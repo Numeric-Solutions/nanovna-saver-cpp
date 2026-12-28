@@ -46,6 +46,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QToolButton>
+#include <QWidget>
 #include <QtTest>
 
 #include <cmath>
@@ -416,11 +417,15 @@ void TestPopoutTraceStyle::gnomePickerHasFortyFiveSwatches()
     QCOMPARE(combo->itemText(2), QStringLiteral("Scientific (Colorblind-Safe)"));
     QCOMPARE(combo->itemText(3), QStringLiteral("Lab / Oscilloscope"));
     QCOMPARE(picker.colorPaletteId(), nanovna::ColorPaletteId::ClassicMaterial);
-    auto *current_swatch = picker.findChild<QLabel *>(QStringLiteral("gnomeCurrentSwatch"));
-    auto *current_hex = picker.findChild<QLabel *>(QStringLiteral("gnomeCurrentHex"));
-    QVERIFY(current_swatch != nullptr);
-    QVERIFY(current_hex != nullptr);
-    QCOMPARE(current_hex->text(), nanovna::colorToHex(QColor(0x99, 0xc1, 0xf1)));
+    auto *compare_swatch = picker.findChild<QWidget *>(QStringLiteral("gnomeCompareSwatch"));
+    auto *original_hex = picker.findChild<QLabel *>(QStringLiteral("gnomeOriginalHex"));
+    auto *new_hex = picker.findChild<QLabel *>(QStringLiteral("gnomeNewHex"));
+    QVERIFY(compare_swatch != nullptr);
+    QVERIFY(original_hex != nullptr);
+    QVERIFY(new_hex != nullptr);
+    QCOMPARE(original_hex->text(), nanovna::colorToHex(QColor(0x99, 0xc1, 0xf1)));
+    QCOMPARE(new_hex->text(), nanovna::colorToHex(QColor(0x99, 0xc1, 0xf1)));
+    QCOMPARE(picker.originalColor().rgb(), QColor(0x99, 0xc1, 0xf1).rgb());
     QVERIFY(picker.paletteGrid() != nullptr);
     QVERIFY(picker.paletteGrid()->hasTwoToneSelectionBorder());
 }
@@ -496,8 +501,11 @@ void TestPopoutTraceStyle::colorPickerPaletteDropdownSwitchesAndPersists()
     QVERIFY(picker.paletteGrid()->selectionInnerRingColor().isValid());
     QVERIFY(picker.paletteGrid()->selectionOuterRingColor()
             != picker.paletteGrid()->selectionInnerRingColor());
-    QCOMPARE(picker.findChild<QLabel *>(QStringLiteral("gnomeCurrentHex"))->text(),
+    QCOMPARE(picker.findChild<QLabel *>(QStringLiteral("gnomeNewHex"))->text(),
              QStringLiteral("#ffc107"));
+    QCOMPARE(picker.findChild<QLabel *>(QStringLiteral("gnomeOriginalHex"))->text(),
+             nanovna::colorToHex(initial));
+    QCOMPARE(picker.originalColor().rgb(), initial.rgb());
 
     auto *white = picker.findChild<QToolButton *>(QStringLiteral("gnomeSwatch_8_0"));
     QVERIFY(white != nullptr);

@@ -277,6 +277,25 @@ set_tests_properties(test_marker_drag PROPERTIES
     TIMEOUT 60
 )
 
+qt_add_executable(test_color_picker_preview test_color_picker_preview.cpp)
+target_link_libraries(test_color_picker_preview
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_color_picker_preview
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_color_picker_preview)
+add_test(NAME test_color_picker_preview COMMAND test_color_picker_preview)
+set_tests_properties(test_color_picker_preview PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 60
+)
+
 qt_add_executable(test_trace_context_menu test_trace_context_menu.cpp)
 target_link_libraries(test_trace_context_menu
     PRIVATE

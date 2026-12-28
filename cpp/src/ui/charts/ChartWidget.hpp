@@ -129,6 +129,7 @@ signals:
     void traceStyleRequested();
     void traceModifyRequested(int slot);
     void traceQuickEditRequested(int slot, int field, const TraceStyle &patch);
+    void traceQuickEditPreviewRequested(int slot, int field, const TraceStyle &patch);
     void markerStyleRequested();
     void axisSettingsRequested(int axis);
     void viewportChanged();
@@ -191,6 +192,7 @@ protected:
     void seriesToHitPixels(const std::vector<ChartPoint> &series, bool right_y,
                            std::vector<PixelPoint> *pixels, std::vector<char> *valid) const;
     void applyTraceQuickEditField(TraceStyleSlot slot, TraceQuickEditField field, const TraceStyle &patch);
+    void previewTraceQuickEditField(TraceStyleSlot slot, TraceQuickEditField field, const TraceStyle &patch);
     void unhideTraceSlot(TraceStyleSlot slot);
     void unhideAllHiddenTraces();
     void appendShowHiddenTraceActions(QMenu *menu);
