@@ -92,7 +92,7 @@ Buttons and shortcuts:
 | **Sweep** | Start a sweep in the selected mode |
 | **Stop** / **Sweep → Stop** / `Esc` | Stop the current sweep |
 | `F5` or **Sweep → Single Sweep** | Force a single sweep |
-| **Freeze / Pause** / `Space` | Pause acquisition and display updates. Shown in **Continuous** and **Averaged** modes, and hidden in **Single** mode. Switching to **Single** while paused or frozen clears that state. `Space` works unless focus is in a line edit, spin box, combo box, or button. The button reads **Resume** while frozen. |
+| **Freeze / Pause** / `Space` | Pause acquisition and display updates. Shown in **Continuous** and **Averaged** modes, and hidden in **Single** mode. Switching to **Single** stops an active running sweep and clears paused or frozen state. `Space` works unless focus is in a line edit, spin box, combo box, or button. The button reads **Resume** while frozen. |
 
 A progress bar tracks the sweep. Sweep settings persist in `QSettings`.
 

@@ -145,8 +145,8 @@ void TestSweepWorker::combineSweepSampleModes()
     };
     const nanovna::Complex two_trim =
         nanovna::combineSweepSamples(two_pass, nanovna::AverageCombineMode::TrimmedMean, 1);
-    QVERIFY(std::isfinite(two_trim.real()));
-    QVERIFY(std::isfinite(two_trim.imag()));
+    QCOMPARE(two_trim.real(), 0.0);
+    QCOMPARE(two_trim.imag(), 0.0);
 
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const std::vector<nanovna::Complex> nan_samples = {
@@ -156,7 +156,8 @@ void TestSweepWorker::combineSweepSampleModes()
     };
     const nanovna::Complex nan_median =
         nanovna::combineSweepSamples(nan_samples, nanovna::AverageCombineMode::Median, 0);
-    QVERIFY(std::isnan(nan_median.real()) || std::isnan(nan_median.imag()));
+    QVERIFY(std::isnan(nan_median.real()));
+    QCOMPARE(nan_median.imag(), -0.1);
 }
 
 void TestSweepWorker::snapAverageCountHelpers()

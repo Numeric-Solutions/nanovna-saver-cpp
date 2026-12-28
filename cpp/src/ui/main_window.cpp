@@ -157,6 +157,18 @@ void MainWindow::teardownUiConnections()
     if (controller_ != nullptr) {
         disconnect(controller_, nullptr, this, nullptr);
     }
+    if (serial_panel_ != nullptr) {
+        disconnect(serial_panel_, nullptr, this, nullptr);
+        if (sweep_panel_ != nullptr) {
+            disconnect(serial_panel_, nullptr, sweep_panel_, nullptr);
+        }
+    }
+    if (sweep_panel_ != nullptr) {
+        disconnect(sweep_panel_, nullptr, this, nullptr);
+    }
+    if (marker_panel_ != nullptr) {
+        disconnect(marker_panel_, nullptr, this, nullptr);
+    }
     for (Pane &pane : panes_) {
         if (pane.chart != nullptr) {
             disconnect(pane.chart, nullptr, this, nullptr);
@@ -440,7 +452,7 @@ void MainWindow::buildUi()
     connect(serial_panel_, &SerialControlWidget::driverOverrideChanged, this,
             [this](VnaDriverOverride) { persistSettings(); });
     sweep_panel_ = new SweepControlWidget(controller_, left_host);
-    connect(serial_panel_, &SerialControlWidget::pointsChanged, this, [this](int points) {
+    connect(serial_panel_, &SerialControlWidget::pointsChanged, sweep_panel_, [this](int points) {
         if (sweep_panel_ != nullptr) {
             sweep_panel_->setPointsPerSeg(points);
         }

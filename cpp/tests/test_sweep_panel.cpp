@@ -47,6 +47,8 @@ private slots:
     void switchingToSingleStopsRunningContinuousSweep();
     void destroyWhileAveragesFocused();
     void totalUsesSnappedDevicePointsWhenConnected();
+    void pointsSegStepsThroughValidDeviceCounts();
+    void destroyMainWindowWhilePointsFocused();
 };
 
 namespace {
@@ -332,6 +334,77 @@ void TestSweepPanel::totalUsesSnappedDevicePointsWhenConnected()
     panel.setPointsPerSeg(serial.points());
     QCOMPARE(total->text(), QStringLiteral("%1 pts").arg(serial.points()));
     controller.disconnectDevice();
+}
+
+void TestSweepPanel::pointsSegStepsThroughValidDeviceCounts()
+{
+    nanovna::VnaController controller;
+    nanovna::SerialControlWidget serial(&controller);
+    nanovna::SweepControlWidget panel(&controller);
+    QObject::connect(&serial, &nanovna::SerialControlWidget::pointsChanged, &panel,
+                     &nanovna::SweepControlWidget::setPointsPerSeg);
+    serial.show();
+    panel.show();
+
+    controller.connectReplay();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    serial.refresh();
+    panel.setPointsPerSeg(serial.points());
+
+    auto *points = serial.findChild<QSpinBox *>(QStringLiteral("serialPoints"));
+    auto *total = panel.findChild<QLabel *>(QStringLiteral("sweepTotalPoints"));
+    QVERIFY(points != nullptr);
+    QVERIFY(total != nullptr);
+    points->setValue(101);
+    QMetaObject::invokeMethod(points, "editingFinished");
+    QCOMPARE(serial.points(), 101);
+
+    points->stepUp();
+    QCOMPARE(serial.points(), 201);
+    QCOMPARE(panel.pointsPerSeg(), 201);
+    QCOMPARE(total->text(), QStringLiteral("201 pts"));
+
+    points->stepDown();
+    QCOMPARE(serial.points(), 101);
+    QCOMPARE(total->text(), QStringLiteral("101 pts"));
+
+    points->setFocus();
+    QTest::keyClick(points, Qt::Key_PageUp);
+    QVERIFY(serial.points() > 101);
+    QCOMPARE(panel.pointsPerSeg(), serial.points());
+    QCOMPARE(total->text(), QStringLiteral("%1 pts").arg(serial.points()));
+
+    points->setValue(401);
+    QMetaObject::invokeMethod(points, "editingFinished");
+    QCOMPARE(serial.points(), 401);
+    points->stepUp();
+    QCOMPARE(serial.points(), 401);
+    points->setValue(11);
+    QMetaObject::invokeMethod(points, "editingFinished");
+    QCOMPARE(serial.points(), 11);
+    points->stepDown();
+    QCOMPARE(serial.points(), 11);
+
+    controller.disconnectDevice();
+}
+
+void TestSweepPanel::destroyMainWindowWhilePointsFocused()
+{
+    auto *window = new nanovna::MainWindow();
+    window->show();
+    QApplication::processEvents();
+
+    auto *connect = window->findChild<QPushButton *>(QStringLiteral("serialConnect"));
+    QVERIFY(connect != nullptr);
+    connect->click();
+    QTRY_VERIFY_WITH_TIMEOUT(connect->text() == QStringLiteral("Disconnect"), 5000);
+
+    auto *points = window->findChild<QSpinBox *>(QStringLiteral("serialPoints"));
+    QVERIFY(points != nullptr);
+    points->setFocus();
+    QApplication::processEvents();
+    QVERIFY(points->hasFocus());
+    delete window;
 }
 
 QTEST_MAIN(TestSweepPanel)
