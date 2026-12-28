@@ -161,6 +161,7 @@ private:
     void persistPaneOverlays();
     void presentTraceStyleDialog(ChartWidget *chart);
     void handleTraceQuickEdit(int slot, int field, const TraceStyle &patch);
+    void handleTraceQuickEditPreview(int slot, int field, const TraceStyle &patch);
     void refreshOpenTraceStyleTraceList();
     [[nodiscard]] int paneIndexForChart(const ChartWidget *chart) const;
     void previewTraceStyles(const TraceStyleSet &styles);

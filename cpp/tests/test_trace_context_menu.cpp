@@ -44,6 +44,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QToolButton>
+#include <QWidget>
 #include <QtTest>
 
 #include <cmath>
@@ -401,12 +402,15 @@ void TestTraceContextMenu::colorPickerCurrentPreviewAndRename()
     QCOMPARE(picker.colorPaletteId(), nanovna::ColorPaletteId::ClassicMaterial);
     picker.setColorPaletteId(nanovna::ColorPaletteId::LabOscilloscope);
     QCOMPARE(picker.colorPaletteId(), nanovna::ColorPaletteId::LabOscilloscope);
-    auto *hex = picker.findChild<QLabel *>(QStringLiteral("gnomeCurrentHex"));
-    auto *swatch = picker.findChild<QLabel *>(QStringLiteral("gnomeCurrentSwatch"));
-    QVERIFY(hex != nullptr);
+    auto *original_hex = picker.findChild<QLabel *>(QStringLiteral("gnomeOriginalHex"));
+    auto *new_hex = picker.findChild<QLabel *>(QStringLiteral("gnomeNewHex"));
+    auto *swatch = picker.findChild<QWidget *>(QStringLiteral("gnomeCompareSwatch"));
+    QVERIFY(original_hex != nullptr);
+    QVERIFY(new_hex != nullptr);
     QVERIFY(swatch != nullptr);
-    QCOMPARE(hex->text(), QStringLiteral("#123456"));
-    QVERIFY(swatch->styleSheet().contains(QStringLiteral("#123456")));
+    QCOMPARE(original_hex->text(), QStringLiteral("#123456"));
+    QCOMPARE(new_hex->text(), QStringLiteral("#123456"));
+    QCOMPARE(picker.originalColor(), custom);
     QVERIFY(picker.paletteGrid()->hasTwoToneSelectionBorder());
 }
 

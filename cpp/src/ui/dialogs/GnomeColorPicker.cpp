@@ -24,8 +24,12 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPaintEvent>
 #include <QPushButton>
 #include <QSettings>
 #include <QVBoxLayout>
@@ -52,11 +56,51 @@ int comboIndexForPalette(const QComboBox *combo, ColorPaletteId palette)
     return index >= 0 ? index : 0;
 }
 
+class ColorCompareSwatch : public QWidget
+{
+public:
+    explicit ColorCompareSwatch(QWidget *parent = nullptr)
+        : QWidget(parent)
+    {
+        setObjectName(QStringLiteral("gnomeCompareSwatch"));
+        setFixedSize(56, 28);
+        setCursor(Qt::PointingHandCursor);
+        setToolTip(QStringLiteral("Original | New. Click the left half to restore the original color."));
+    }
+
+    void setColors(const QColor &original, const QColor &selected)
+    {
+        original_ = original;
+        selected_ = selected;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        static_cast<void>(event);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, false);
+        const QColor original = original_.isValid() ? original_ : QColor(0x99, 0xc1, 0xf1);
+        const QColor selected = selected_.isValid() ? selected_ : original;
+        const int mid = width() / 2;
+        painter.fillRect(0, 0, mid, height(), original);
+        painter.fillRect(mid, 0, width() - mid, height(), selected);
+        painter.setPen(QPen(QColor(0x5e, 0x5c, 0x64), 1));
+        painter.drawRect(rect().adjusted(0, 0, -1, -1));
+    }
+
+private:
+    QColor original_ = QColor(0x99, 0xc1, 0xf1);
+    QColor selected_ = QColor(0x99, 0xc1, 0xf1);
+};
+
 }  // namespace
 
 GnomeColorPickerDialog::GnomeColorPickerDialog(QColor initial, QWidget *parent)
     : QDialog(parent)
-    , selected_(initial.isValid() ? initial : QColor(0x99, 0xc1, 0xf1))
+    , original_(initial.isValid() ? initial : QColor(0x99, 0xc1, 0xf1))
+    , selected_(original_)
 {
     setObjectName(QStringLiteral("gnomeColorPicker"));
     setWindowTitle(QStringLiteral("Colors"));
@@ -83,18 +127,26 @@ GnomeColorPickerDialog::GnomeColorPickerDialog(QColor initial, QWidget *parent)
     root->addWidget(grid_);
     connect(grid_, &ColorPaletteGridWidget::colorClicked, this, &GnomeColorPickerDialog::chooseColor);
 
-    auto *current_row = new QHBoxLayout();
-    auto *current_label = new QLabel(QStringLiteral("Current"), this);
-    current_label->setObjectName(QStringLiteral("gnomeCurrentLabel"));
-    current_swatch_ = new QLabel(this);
-    current_swatch_->setObjectName(QStringLiteral("gnomeCurrentSwatch"));
-    current_swatch_->setFixedSize(28, 28);
-    current_hex_ = new QLabel(this);
-    current_hex_->setObjectName(QStringLiteral("gnomeCurrentHex"));
-    current_row->addWidget(current_label);
-    current_row->addWidget(current_swatch_);
-    current_row->addWidget(current_hex_, 1);
-    root->addLayout(current_row);
+    auto *compare_row = new QHBoxLayout();
+    compare_row->setSpacing(8);
+    auto *original_label = new QLabel(QStringLiteral("Original"), this);
+    original_label->setObjectName(QStringLiteral("gnomeOriginalLabel"));
+    original_hex_ = new QLabel(this);
+    original_hex_->setObjectName(QStringLiteral("gnomeOriginalHex"));
+    compare_swatch_ = new ColorCompareSwatch(this);
+    compare_swatch_->installEventFilter(this);
+    new_hex_ = new QLabel(this);
+    new_hex_->setObjectName(QStringLiteral("gnomeNewHex"));
+    auto *new_label = new QLabel(QStringLiteral("New"), this);
+    new_label->setObjectName(QStringLiteral("gnomeNewLabel"));
+    compare_row->addWidget(original_label);
+    compare_row->addWidget(original_hex_);
+    compare_row->addStretch(1);
+    compare_row->addWidget(compare_swatch_);
+    compare_row->addStretch(1);
+    compare_row->addWidget(new_hex_);
+    compare_row->addWidget(new_label);
+    root->addLayout(compare_row);
 
     auto *custom = new QPushButton(QStringLiteral("Custom…"), this);
     custom->setObjectName(QStringLiteral("gnomeCustomColor"));
@@ -130,11 +182,7 @@ GnomeColorPickerDialog::GnomeColorPickerDialog(QColor initial, QWidget *parent)
 void GnomeColorPickerDialog::setSelectedColor(const QColor &color)
 {
     if (color.isValid()) {
-        selected_ = color;
-        if (grid_ != nullptr) {
-            grid_->setSelectedColor(selected_);
-        }
-        refreshCurrentPreview();
+        chooseColor(color);
     }
 }
 
@@ -145,11 +193,20 @@ void GnomeColorPickerDialog::setColorPaletteId(ColorPaletteId palette)
 
 void GnomeColorPickerDialog::chooseColor(const QColor &color)
 {
+    if (!color.isValid()) {
+        return;
+    }
     selected_ = color;
     if (grid_ != nullptr) {
         grid_->setSelectedColor(selected_);
     }
     refreshCurrentPreview();
+    emit colorPreviewChanged(selected_);
+}
+
+void GnomeColorPickerDialog::restoreOriginalColor()
+{
+    chooseColor(original_);
 }
 
 void GnomeColorPickerDialog::openCustomDialog()
@@ -184,15 +241,30 @@ void GnomeColorPickerDialog::applyPalette(ColorPaletteId palette, bool persist)
 
 void GnomeColorPickerDialog::refreshCurrentPreview()
 {
-    if (current_swatch_ != nullptr) {
-        current_swatch_->setStyleSheet(
-            QStringLiteral("QLabel { background-color: %1; border: 1px solid #5e5c64; }")
-                .arg(colorToHex(selected_)));
-        current_swatch_->setToolTip(colorToHex(selected_));
+    if (auto *swatch = static_cast<ColorCompareSwatch *>(compare_swatch_)) {
+        swatch->setColors(original_, selected_);
+        swatch->setToolTip(QStringLiteral("Original %1 | New %2. Click the left half to restore the original color.")
+                               .arg(colorToHex(original_), colorToHex(selected_)));
     }
-    if (current_hex_ != nullptr) {
-        current_hex_->setText(colorToHex(selected_));
+    if (original_hex_ != nullptr) {
+        original_hex_->setText(colorToHex(original_));
     }
+    if (new_hex_ != nullptr) {
+        new_hex_->setText(colorToHex(selected_));
+    }
+}
+
+bool GnomeColorPickerDialog::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == compare_swatch_ && event != nullptr && event->type() == QEvent::MouseButtonPress) {
+        const auto *mouse = static_cast<const QMouseEvent *>(event);
+        if (mouse->button() == Qt::LeftButton
+            && mouse->position().x() < static_cast<qreal>(compare_swatch_->width()) / 2.0) {
+            restoreOriginalColor();
+            return true;
+        }
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 ColorSwatchButton::ColorSwatchButton(QWidget *parent)
@@ -216,12 +288,20 @@ void ColorSwatchButton::setColor(const QColor &color)
 
 void ColorSwatchButton::openPicker()
 {
+    const QColor original = color_;
     QWidget *host = window() != nullptr ? window() : parentWidget();
     GnomeColorPickerDialog dialog(color_, host);
+    connect(&dialog, &GnomeColorPickerDialog::colorPreviewChanged, this, [this](const QColor &color) {
+        setColor(color);
+        emit colorPreviewChanged(color_);
+    });
     if (dialog.exec() == QDialog::Accepted) {
         setColor(dialog.selectedColor());
         emit colorChanged(color_);
+        return;
     }
+    setColor(original);
+    emit colorPreviewChanged(color_);
 }
 
 void ColorSwatchButton::refreshAppearance()

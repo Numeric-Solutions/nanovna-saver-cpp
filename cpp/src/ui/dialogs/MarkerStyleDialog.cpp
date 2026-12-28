@@ -206,6 +206,7 @@ void MarkerStyleDialog::buildUi()
 void MarkerStyleDialog::connectLiveApply()
 {
     connect(color_, &ColorSwatchButton::colorChanged, this, [this](const QColor &) { applyStyles(); });
+    connect(color_, &ColorSwatchButton::colorPreviewChanged, this, [this](const QColor &) { applyStyles(); });
     connect(shape_, &QComboBox::currentIndexChanged, this, [this](int) { applyStyles(); });
     connect(size_, &QDoubleSpinBox::valueChanged, this, [this](double) { applyStyles(); });
 }

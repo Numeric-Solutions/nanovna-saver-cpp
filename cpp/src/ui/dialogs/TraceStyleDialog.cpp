@@ -276,13 +276,17 @@ void TraceStyleDialog::buildUi()
 
 void TraceStyleDialog::connectLiveApply()
 {
-    connect(line_color_, &ColorSwatchButton::colorChanged, this, [this](const QColor &color) {
+    const auto apply_line_color = [this](const QColor &color) {
         if (match_line_->isChecked()) {
             marker_color_->setColor(color);
         }
         applyStyles();
-    });
+    };
+    connect(line_color_, &ColorSwatchButton::colorChanged, this, apply_line_color);
+    connect(line_color_, &ColorSwatchButton::colorPreviewChanged, this, apply_line_color);
     connect(marker_color_, &ColorSwatchButton::colorChanged, this, [this](const QColor &) { applyStyles(); });
+    connect(marker_color_, &ColorSwatchButton::colorPreviewChanged, this,
+            [this](const QColor &) { applyStyles(); });
     connect(line_width_, &QDoubleSpinBox::valueChanged, this, [this](double) { applyStyles(); });
     connect(marker_size_, &QDoubleSpinBox::valueChanged, this, [this](double) { applyStyles(); });
     connect(line_style_, &QComboBox::currentIndexChanged, this, [this](int) { applyStyles(); });
