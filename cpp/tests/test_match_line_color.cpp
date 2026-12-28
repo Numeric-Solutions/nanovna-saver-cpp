@@ -64,6 +64,7 @@ private slots:
     void openTraceStyleDialogRefreshesReferenceWithoutClobberingCancel();
     void dialogMatchedColorFallsBackWhenSecondaryMissingOrPrimaryHidden();
     void dialogListIconUpdatesAfterTraceDrag();
+    void globalDialogMatchedColorFollowsReImDragAndHiddenPrimary();
     void matchedMarkerFollowsTertiaryRightY();
     void themeSwitchUpdatesOpenMarkerStyleDialog();
     void clearReferenceWhileReferenceRowSelected();
@@ -683,6 +684,82 @@ void TestMatchLineColor::dialogListIconUpdatesAfterTraceDrag()
     auto *color = dialog->findChild<nanovna::ColorSwatchButton *>(QStringLiteral("markerStyleColor"));
     QVERIFY(color != nullptr);
     QCOMPARE(color->color(), window.currentTraceStyles().overlay.lineColor);
+}
+
+void TestMatchLineColor::globalDialogMatchedColorFollowsReImDragAndHiddenPrimary()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleS11(), sampleS21());
+    window.setChartPaneKind(1, nanovna::ChartKind::RealImagS11);
+    QApplication::processEvents();
+    QVERIFY(enableMatchLineColor(&window));
+
+    nanovna::ChartWidget *smith = window.chartPane(0);
+    nanovna::ChartWidget *reim = window.chartPane(1);
+    QVERIFY(qobject_cast<nanovna::SmithChart *>(smith) != nullptr);
+    QVERIFY(qobject_cast<nanovna::RealImagChart *>(reim) != nullptr);
+    prepareChart(reim);
+
+    window.showMarkerStyleDialog();
+    QApplication::processEvents();
+    nanovna::MarkerStyleDialog *dialog = window.findChild<nanovna::MarkerStyleDialog *>();
+    QVERIFY(dialog != nullptr);
+    auto *list = dialog->findChild<QListWidget *>(QStringLiteral("markerStyleList"));
+    auto *color = dialog->findChild<nanovna::ColorSwatchButton *>(QStringLiteral("markerStyleColor"));
+    QVERIFY(list != nullptr);
+    QVERIFY(color != nullptr);
+    QCOMPARE(color->color(), window.currentTraceStyles().primary.lineColor);
+
+    const QPoint from = markerPos(reim, 1);
+    controller->markers().setTraceSlot(1, nanovna::MarkerTraceSlot::Secondary);
+    emit controller->markersChanged();
+    QApplication::processEvents();
+    prepareChart(reim);
+    const QPoint imag = markerPos(reim, 1);
+    controller->markers().setTraceSlot(1, nanovna::MarkerTraceSlot::Primary);
+    emit controller->markersChanged();
+    QApplication::processEvents();
+    prepareChart(reim);
+    drag(reim, from, QPoint(from.x(), imag.y()));
+    QCOMPARE(controller->markers().marker(1)->trace_slot, nanovna::MarkerTraceSlot::Secondary);
+    QCOMPARE(reim->resolvedFrequencyMarkerColor(1), window.currentTraceStyles().overlay.lineColor);
+    QCOMPARE(smith->resolvedFrequencyMarkerColor(1), window.currentTraceStyles().primary.lineColor);
+
+    list = dialog->findChild<QListWidget *>(QStringLiteral("markerStyleList"));
+    color = dialog->findChild<nanovna::ColorSwatchButton *>(QStringLiteral("markerStyleColor"));
+    QVERIFY(list != nullptr);
+    QVERIFY(color != nullptr);
+    QCOMPARE(color->color(), window.currentTraceStyles().overlay.lineColor);
+    QCOMPARE(listIconColor(list, 0), window.currentTraceStyles().overlay.lineColor);
+
+    auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("markerStyleCancel"));
+    QVERIFY(cancel != nullptr);
+    cancel->click();
+    QApplication::processEvents();
+
+    QVERIFY(enableMatchLineColor(&window));
+    controller->markers().setTraceSlot(1, nanovna::MarkerTraceSlot::Primary);
+    emit controller->markersChanged();
+    QApplication::processEvents();
+    nanovna::TraceStyleSet styles = window.currentTraceStyles();
+    styles.primary.hidden = true;
+    window.setTraceStyles(styles);
+    QApplication::processEvents();
+    QCOMPARE(reim->resolvedFrequencyMarkerColor(1), window.currentTraceStyles().overlay.lineColor);
+
+    window.showMarkerStyleDialog();
+    QApplication::processEvents();
+    dialog = window.findChild<nanovna::MarkerStyleDialog *>();
+    color = dialog->findChild<nanovna::ColorSwatchButton *>(QStringLiteral("markerStyleColor"));
+    list = dialog->findChild<QListWidget *>(QStringLiteral("markerStyleList"));
+    QVERIFY(color != nullptr);
+    QVERIFY(list != nullptr);
+    QCOMPARE(color->color(), window.currentTraceStyles().overlay.lineColor);
+    QCOMPARE(listIconColor(list, 0), window.currentTraceStyles().overlay.lineColor);
 }
 
 void TestMatchLineColor::matchedMarkerFollowsTertiaryRightY()

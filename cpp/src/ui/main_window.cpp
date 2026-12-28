@@ -1592,17 +1592,69 @@ ChartWidget *MainWindow::markerStyleSourceChart() const
     return nullptr;
 }
 
+ChartWidget *MainWindow::markerStyleSourceChartForMarker(const ChartMarker &marker) const
+{
+    if (marker_style_pane_index_ >= 0) {
+        return markerStyleSourceChart();
+    }
+    const int slot_count = gridSlotCount(layout_.grid);
+    const auto visit = [&](bool visible_only, auto predicate) -> ChartWidget * {
+        for (int i = 0; i < slot_count; ++i) {
+            ChartWidget *chart = panes_[static_cast<std::size_t>(i)].chart;
+            if (chart == nullptr || !chart->drawsFrequencyMarkers()) {
+                continue;
+            }
+            if (visible_only && !chart->isVisible()) {
+                continue;
+            }
+            if (predicate(chart)) {
+                return chart;
+            }
+        }
+        return nullptr;
+    };
+    if (ChartWidget *chart = visit(true, [&](ChartWidget *candidate) {
+            return candidate->markerSlotVisible(marker.trace_slot);
+        })) {
+        return chart;
+    }
+    if (ChartWidget *chart = visit(false, [&](ChartWidget *candidate) {
+            return candidate->markerSlotVisible(marker.trace_slot);
+        })) {
+        return chart;
+    }
+    if (ChartWidget *chart = visit(true, [&](ChartWidget *candidate) {
+            ChartMarker probe = marker;
+            if (const auto live = candidate->markers().marker(marker.id)) {
+                probe.trace_slot = live->trace_slot;
+            }
+            return candidate->markerAnchorDrawable(probe);
+        })) {
+        return chart;
+    }
+    if (ChartWidget *chart = visit(false, [&](ChartWidget *candidate) {
+            ChartMarker probe = marker;
+            if (const auto live = candidate->markers().marker(marker.id)) {
+                probe.trace_slot = live->trace_slot;
+            }
+            return candidate->markerAnchorDrawable(probe);
+        })) {
+        return chart;
+    }
+    return markerStyleSourceChart();
+}
+
 void MainWindow::refreshOpenMarkerStyleTraceColors()
 {
     if (marker_style_dialog_ == nullptr || !marker_style_dialog_->isVisible()) {
         return;
     }
     marker_style_dialog_->setTraceStyles(trace_styles_);
-    ChartWidget *chart = markerStyleSourceChart();
     const auto markers = marker_style_dialog_->markers();
     std::vector<QColor> colors;
     colors.reserve(markers.size());
     for (const ChartMarker &marker : markers) {
+        ChartWidget *chart = markerStyleSourceChartForMarker(marker);
         if (chart != nullptr) {
             ChartMarker probe = marker;
             probe.match_line_color = true;

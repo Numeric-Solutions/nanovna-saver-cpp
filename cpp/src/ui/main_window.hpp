@@ -167,6 +167,7 @@ private:
     void refreshOpenTraceStyleTraceList();
     void refreshOpenMarkerStyleTraceColors();
     [[nodiscard]] ChartWidget *markerStyleSourceChart() const;
+    [[nodiscard]] ChartWidget *markerStyleSourceChartForMarker(const ChartMarker &marker) const;
     [[nodiscard]] bool hasReferenceSweep() const;
     [[nodiscard]] std::vector<TraceStyleListEntry> globalTraceStyleEntriesForUi() const;
     [[nodiscard]] int paneIndexForChart(const ChartWidget *chart) const;
