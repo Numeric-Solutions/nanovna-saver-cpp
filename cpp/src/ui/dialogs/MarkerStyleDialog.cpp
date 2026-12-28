@@ -222,8 +222,7 @@ void MarkerStyleDialog::connectLiveApply()
         const int index = selectedIndex();
         if (index >= 0) {
             const ChartMarker &marker = current_[static_cast<std::size_t>(index)];
-            color_->setColor(matched ? matchedMarkerTraceColor(trace_styles_, marker.trace_slot)
-                                     : marker.color);
+            color_->setColor(matched ? matchedColorFor(marker) : marker.color);
         }
         syncMatchLineColorEnabled();
         applyStyles();
@@ -237,10 +236,20 @@ void MarkerStyleDialog::syncMatchLineColorEnabled()
     }
 }
 
+QColor MarkerStyleDialog::matchedColorFor(const ChartMarker &marker) const
+{
+    for (std::size_t i = 0; i < current_.size(); ++i) {
+        if (current_[i].id == marker.id && i < matched_colors_.size() && matched_colors_[i].isValid()) {
+            return matched_colors_[i];
+        }
+    }
+    return matchedMarkerTraceColor(trace_styles_, marker.trace_slot);
+}
+
 QColor MarkerStyleDialog::displayedMarkerColor(const ChartMarker &marker) const
 {
     if (marker.match_line_color) {
-        return matchedMarkerTraceColor(trace_styles_, marker.trace_slot);
+        return matchedColorFor(marker);
     }
     return marker.color;
 }
@@ -440,10 +449,8 @@ void MarkerStyleDialog::syncLiveMarkers(const std::vector<ChartMarker> &markers)
     const bool style_differs = !editorsMatch(marker);
     if (selection_changed || (style_differs && !sizeEditorHasFocus())) {
         loadEditors(marker);
+        refreshMarkerList();
         refreshPreview();
-        if (!markerListMatchesCurrent()) {
-            refreshMarkerList();
-        }
         return;
     }
     if (!sizeEditorHasFocus()) {
@@ -455,6 +462,23 @@ void MarkerStyleDialog::syncLiveMarkers(const std::vector<ChartMarker> &markers)
 void MarkerStyleDialog::setTraceStyles(const TraceStyleSet &styles)
 {
     trace_styles_ = styles;
+    const int index = selectedIndex();
+    if (index >= 0) {
+        const ChartMarker &marker = current_[static_cast<std::size_t>(index)];
+        if (marker.match_line_color && match_line_ != nullptr && match_line_->isChecked()) {
+            const bool previous_applying = applying_;
+            applying_ = true;
+            color_->setColor(displayedMarkerColor(marker));
+            applying_ = previous_applying;
+        }
+    }
+    refreshMarkerList();
+    refreshPreview();
+}
+
+void MarkerStyleDialog::setMatchedMarkerColors(const std::vector<QColor> &colors)
+{
+    matched_colors_ = colors;
     const int index = selectedIndex();
     if (index >= 0) {
         const ChartMarker &marker = current_[static_cast<std::size_t>(index)];

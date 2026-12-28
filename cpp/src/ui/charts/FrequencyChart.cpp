@@ -170,22 +170,6 @@ bool FrequencyChart::markerSlotVisible(MarkerTraceSlot slot) const
     return false;
 }
 
-TraceStyle FrequencyChart::markerSlotTraceStyle(MarkerTraceSlot slot) const
-{
-    switch (sanitizeMarkerTraceSlot(slot)) {
-    case MarkerTraceSlot::Secondary:
-        if (usesSecondaryLeftTrace()) {
-            return trace_styles_.overlay;
-        }
-        return overlayDrawStyle();
-    case MarkerTraceSlot::Tertiary:
-        return trace_styles_.tertiary;
-    case MarkerTraceSlot::Primary:
-        break;
-    }
-    return trace_styles_.primary;
-}
-
 PixelPoint FrequencyChart::markerAnchorPixel(const ChartMarker &marker) const
 {
     const MarkerTraceSlot slot =

@@ -437,14 +437,6 @@ bool SmithChart::markerSlotVisible(MarkerTraceSlot slot) const
     return false;
 }
 
-TraceStyle SmithChart::markerSlotTraceStyle(MarkerTraceSlot slot) const
-{
-    if (sanitizeMarkerTraceSlot(slot) == MarkerTraceSlot::Secondary) {
-        return trace_styles_.overlay;
-    }
-    return trace_styles_.primary;
-}
-
 PixelPoint SmithChart::markerAnchorPixel(const ChartMarker &marker) const
 {
     const MarkerTraceSlot slot =

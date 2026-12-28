@@ -359,7 +359,7 @@ an Igor-style two-pane layout: a **Traces** list on the left and live
 - **Secondary / Overlay Trace**
 - **3rd Trace (Overlay on Re/Im)**
 - **Reference Trace** — listed only while a reference sweep is loaded
-  (**File → Load Reference** or **Set Current as Reference**)
+  (**File → Open reference…** or **Set current sweep as reference**)
 
 A chart context menu lists the traces actually drawn on that pane, for
 example `S11 Real (Left Y)`, `S11 Imag (Left Y)`, `S11 Phase (Right Y)`,

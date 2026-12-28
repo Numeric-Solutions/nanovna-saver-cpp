@@ -24,6 +24,7 @@
 #include "ui/charts/MarkerStyle.hpp"
 #include "ui/charts/TraceStyle.hpp"
 
+#include <QColor>
 #include <QDialog>
 #include <vector>
 
@@ -50,6 +51,7 @@ public:
     void setThemeMode(ChartThemeMode theme);
     void applyThemeChange(ChartThemeMode theme);
     void setTraceStyles(const TraceStyleSet &styles);
+    void setMatchedMarkerColors(const std::vector<QColor> &colors);
     [[nodiscard]] std::vector<ChartMarker> markers() const;
     [[nodiscard]] std::vector<ChartMarker> originalMarkers() const { return original_; }
 
@@ -80,9 +82,11 @@ private:
     [[nodiscard]] bool editorsMatch(const ChartMarker &marker) const;
     [[nodiscard]] bool sizeEditorHasFocus() const;
     [[nodiscard]] QColor displayedMarkerColor(const ChartMarker &marker) const;
+    [[nodiscard]] QColor matchedColorFor(const ChartMarker &marker) const;
 
     ChartThemeMode theme_ = ChartThemeMode::Dark;
     TraceStyleSet trace_styles_ = defaultTraceStyles(ChartThemeMode::Dark);
+    std::vector<QColor> matched_colors_;
     std::vector<ChartMarker> original_;
     std::vector<ChartMarker> current_;
     int selected_id_ = 0;

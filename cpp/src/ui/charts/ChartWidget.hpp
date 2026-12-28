@@ -114,6 +114,7 @@ public:
     [[nodiscard]] PixelPoint frequencyMarkerPixel(int id) const;
     [[nodiscard]] QColor resolvedFrequencyMarkerColor(int id) const;
     [[nodiscard]] QColor resolvedFrequencyMarkerColor(const ChartMarker &marker) const;
+    [[nodiscard]] virtual bool drawsFrequencyMarkers() const;
     [[nodiscard]] bool markerDragging() const noexcept { return marker_dragging_; }
     [[nodiscard]] bool rubberBandActive() const noexcept { return boxing_; }
     [[nodiscard]] bool panning() const noexcept { return panning_; }
@@ -160,7 +161,6 @@ protected:
     virtual void applyZoomAround(double pixel_x, double pixel_y, double factor);
     virtual void applyPan(double delta_x, double delta_y);
     virtual void applyBoxZoom(double x1, double y1, double x2, double y2);
-    [[nodiscard]] virtual bool drawsFrequencyMarkers() const;
     [[nodiscard]] virtual PixelPoint markerAnchorPixel(const ChartMarker &marker) const;
     [[nodiscard]] virtual bool markerAnchorDrawable(const ChartMarker &marker) const;
     [[nodiscard]] virtual std::int64_t frequencyAtPixel(double pixel_x, double pixel_y) const;
