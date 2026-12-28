@@ -366,6 +366,25 @@ if(UNIX)
     set_tests_properties(test_build_script_qt_prefix_missing PROPERTIES WILL_FAIL TRUE)
 endif()
 
+qt_add_executable(test_sweep_panel test_sweep_panel.cpp)
+target_link_libraries(test_sweep_panel
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_sweep_panel
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_sweep_panel)
+add_test(NAME test_sweep_panel COMMAND test_sweep_panel)
+set_tests_properties(test_sweep_panel PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 60
+)
+
 qt_add_executable(test_help_about test_help_about.cpp)
 target_link_libraries(test_help_about
     PRIVATE

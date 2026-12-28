@@ -46,6 +46,8 @@ private slots:
     void layoutSettingsSerialization();
     void analysisReportsProduceText();
     void sweepSettingsRoundTrip();
+    void legacyTruncatesLoadAsTrimmedMean();
+    void invalidCombineModeFallsBackToMean();
     void recentFilesRoundTrip();
     void corruptSweepSettingsFallBackToDefaults();
     void hoverSettingsRoundTrip();
@@ -177,6 +179,7 @@ void TestUiModels::sweepSettingsRoundTrip()
     sweep.mode = nanovna::SweepMode::Average;
     sweep.avg_count = 7;
     sweep.trunc_count = 2;
+    sweep.combine_mode = nanovna::AverageCombineMode::TrimmedMean;
     nanovna::saveSweepSettings(settings, sweep);
     settings.sync();
     const nanovna::PersistedSweepSettings loaded = nanovna::loadSweepSettings(settings);
@@ -187,6 +190,40 @@ void TestUiModels::sweepSettingsRoundTrip()
     QCOMPARE(loaded.mode, sweep.mode);
     QCOMPARE(loaded.avg_count, sweep.avg_count);
     QCOMPARE(loaded.trunc_count, sweep.trunc_count);
+    QCOMPARE(loaded.combine_mode, sweep.combine_mode);
+}
+
+void TestUiModels::legacyTruncatesLoadAsTrimmedMean()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("legacy.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("sweep/avgCount"), 5);
+    settings.setValue(QStringLiteral("sweep/truncCount"), 2);
+    const nanovna::PersistedSweepSettings loaded = nanovna::loadSweepSettings(settings);
+    QCOMPARE(loaded.combine_mode, nanovna::AverageCombineMode::TrimmedMean);
+    QCOMPARE(loaded.avg_count, 5);
+    QCOMPARE(loaded.trunc_count, 2);
+}
+
+void TestUiModels::invalidCombineModeFallsBackToMean()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings settings(dir.filePath(QStringLiteral("combine.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("sweep/combineMode"), 99);
+    settings.setValue(QStringLiteral("sweep/avgCount"), 4);
+    const nanovna::PersistedSweepSettings loaded = nanovna::loadSweepSettings(settings);
+    QCOMPARE(loaded.combine_mode, nanovna::AverageCombineMode::Mean);
+    QCOMPARE(loaded.avg_count, 4);
+
+    QSettings median(dir.filePath(QStringLiteral("median.ini")), QSettings::IniFormat);
+    median.setValue(QStringLiteral("sweep/combineMode"),
+                    static_cast<int>(nanovna::AverageCombineMode::Median));
+    median.setValue(QStringLiteral("sweep/avgCount"), 4);
+    const nanovna::PersistedSweepSettings median_loaded = nanovna::loadSweepSettings(median);
+    QCOMPARE(median_loaded.combine_mode, nanovna::AverageCombineMode::Median);
+    QCOMPARE(median_loaded.avg_count, 3);
 }
 
 void TestUiModels::corruptSweepSettingsFallBackToDefaults()

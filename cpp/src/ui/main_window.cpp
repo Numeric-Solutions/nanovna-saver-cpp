@@ -440,6 +440,12 @@ void MainWindow::buildUi()
     connect(serial_panel_, &SerialControlWidget::driverOverrideChanged, this,
             [this](VnaDriverOverride) { persistSettings(); });
     sweep_panel_ = new SweepControlWidget(controller_, left_host);
+    connect(serial_panel_, &SerialControlWidget::pointsChanged, this, [this](int points) {
+        if (sweep_panel_ != nullptr) {
+            sweep_panel_->setPointsPerSeg(points);
+        }
+    });
+    sweep_panel_->setPointsPerSeg(serial_panel_->points());
     marker_panel_ = new MarkerControlWidget(controller_, left_host);
     connect(marker_panel_, &MarkerControlWidget::markerStyleRequested, this, &MainWindow::showMarkerStyleDialog);
     left->addWidget(serial_panel_);
@@ -1050,6 +1056,10 @@ void MainWindow::applyPersistedSweep()
     if (controller_ != nullptr) {
         controller_->setSweepRange(sweep.start_hz, sweep.stop_hz, sweep.segments, sweep.points);
         controller_->setSweepMode(sweep.mode, sweep.avg_count, sweep.trunc_count);
+        controller_->setAverageCombineMode(sweep.combine_mode);
+    }
+    if (sweep_panel_ != nullptr && serial_panel_ != nullptr) {
+        sweep_panel_->setPointsPerSeg(serial_panel_->points());
     }
 }
 

@@ -48,6 +48,7 @@ public:
 
 signals:
     void driverOverrideChanged(nanovna::VnaDriverOverride driver_override);
+    void pointsChanged(int points);
 
 private:
     void rebuildPorts();

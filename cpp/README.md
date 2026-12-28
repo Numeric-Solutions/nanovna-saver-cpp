@@ -256,10 +256,12 @@ The main window provides:
 
 - Serial panel: Rescan, `ReplayVNA (Demo)` plus discovered ports, Connect /
   Disconnect, optional Replay Touchstone load, device model / firmware /
-  frequency limits, points and bandwidth
+  frequency limits, **Points/Seg** and bandwidth
 - Sweep panel: Start / Stop / Center / Span with 64-bit SI sync, segments,
-  Single / Continuous / Averaged modes, Sweep / Stop, oscilloscope-style
-  Freeze / Pause, and a progress bar
+  live **Total: N pts**, Single / Continuous / Averaged modes, across-sweep
+  **Mean** / **Trimmed Mean** / **Median** combining, Sweep / Stop,
+  oscilloscope-style Freeze / Pause (hidden in **Single** mode), and a
+  progress bar
 - Marker panel: M1–M4+ enable, add/remove, frequency entry, Min S11 /
   Max S21 / Min SWR snap, live RF readout, and `Δ = M2 − M1`
 - Calibration, analysis, and display dialogs plus File / View menus for
@@ -321,8 +323,9 @@ Keyboard shortcuts:
   marker frequency field.
 
 Sweep settings (`start`, `stop`, `segments`, `points`, `mode`, `avgCount`,
-`truncCount`) and up to eight recent `.s1p` / `.s2p` files persist in
-`QSettings`. File → Recent Files includes Clear Recent. Serial connect
+`truncCount`, `combineMode`) and up to eight recent `.s1p` / `.s2p` files
+persist in `QSettings`. Missing or invalid `combineMode` falls back to
+**Mean**. File → Recent Files includes Clear Recent. Serial connect
 shows **Connecting…** and ignores duplicate Connect clicks. Help → About
 shows the C++20 / Qt 6.12 Numeric Solutions fork identity, key UI
 highlights, GPL-3.0-or-later license, upstream NanoVNA-Saver attribution,

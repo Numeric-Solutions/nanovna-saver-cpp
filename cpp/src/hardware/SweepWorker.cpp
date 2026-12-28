@@ -46,6 +46,19 @@ Complex averageComplex(const std::vector<Complex> &values)
     return sum / static_cast<double>(values.size());
 }
 
+double medianComponent(std::vector<double> values)
+{
+    if (values.empty()) {
+        return 0.0;
+    }
+    std::sort(values.begin(), values.end());
+    const std::size_t n = values.size();
+    if ((n % 2U) == 1U) {
+        return values[n / 2U];
+    }
+    return 0.5 * (values[n / 2U - 1U] + values[n / 2U]);
+}
+
 }  // namespace
 
 std::vector<std::vector<Complex>> truncateAverages(const std::vector<std::vector<Complex>> &values,
@@ -85,6 +98,56 @@ std::vector<std::vector<Complex>> truncateAverages(const std::vector<std::vector
         }
     }
     return out;
+}
+
+Complex medianComplex(const std::vector<Complex> &values)
+{
+    if (values.empty()) {
+        return {};
+    }
+    std::vector<double> re;
+    std::vector<double> im;
+    re.reserve(values.size());
+    im.reserve(values.size());
+    for (const Complex &value : values) {
+        re.push_back(value.real());
+        im.push_back(value.imag());
+    }
+    return {medianComponent(re), medianComponent(im)};
+}
+
+Complex combineSweepSamples(const std::vector<Complex> &values, AverageCombineMode mode,
+                            int truncates)
+{
+    if (values.empty()) {
+        return {};
+    }
+    if (mode == AverageCombineMode::Median) {
+        return medianComplex(values);
+    }
+    if (mode == AverageCombineMode::TrimmedMean) {
+        const int averages = static_cast<int>(values.size());
+        const int drop = snapTruncateCount(mode, averages, truncates);
+        if (averages >= kTrimmedAverageMin && drop >= 1 && drop < averages) {
+            std::vector<std::vector<Complex>> rows;
+            rows.reserve(values.size());
+            for (const Complex &value : values) {
+                rows.push_back({value});
+            }
+            const auto kept = truncateAverages(rows, drop);
+            std::vector<Complex> kept_values;
+            kept_values.reserve(kept.size());
+            for (const auto &row : kept) {
+                if (!row.empty()) {
+                    kept_values.push_back(row.front());
+                }
+            }
+            if (!kept_values.empty()) {
+                return averageComplex(kept_values);
+            }
+        }
+    }
+    return averageComplex(values);
 }
 
 SweepWorker::SweepWorker(QObject *parent)
@@ -433,10 +496,12 @@ void SweepWorker::readAveragedSegment(VNA &vna, const SweepSettings &sweep, std:
         }
     }
 
+    const AverageCombineMode combine_mode = sweep.properties().combine_mode;
     const int truncates = sweep.properties().truncates;
-    if (truncates > 0 && averages > 1) {
-        acc11 = truncateAverages(acc11, truncates);
-        acc21 = truncateAverages(acc21, truncates);
+    if (combine_mode == AverageCombineMode::TrimmedMean && averages > 1) {
+        const int drop = snapTruncateCount(combine_mode, averages, truncates);
+        acc11 = truncateAverages(acc11, drop);
+        acc21 = truncateAverages(acc21, drop);
     }
 
     values11->assign(expected, Complex{});
@@ -453,8 +518,13 @@ void SweepWorker::readAveragedSegment(VNA &vna, const SweepSettings &sweep, std:
             col11.push_back(acc11[r][p]);
             col21.push_back(acc21[r][p]);
         }
-        (*values11)[p] = averageComplex(col11);
-        (*values21)[p] = averageComplex(col21);
+        if (combine_mode == AverageCombineMode::Median) {
+            (*values11)[p] = medianComplex(col11);
+            (*values21)[p] = medianComplex(col21);
+        } else {
+            (*values11)[p] = averageComplex(col11);
+            (*values21)[p] = averageComplex(col21);
+        }
     }
 }
 

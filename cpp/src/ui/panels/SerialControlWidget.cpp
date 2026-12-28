@@ -93,7 +93,9 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     auto *form = new QFormLayout();
     points_spin_ = new QSpinBox(this);
     points_spin_->setObjectName(QStringLiteral("serialPoints"));
-    points_spin_->setToolTip(QStringLiteral("Number of sweep points requested from the device"));
+    points_spin_->setToolTip(QStringLiteral(
+        "Points per hardware sweep segment. One segment is faster and avoids PLL "
+        "re-settling when the VNA supports the desired point count in a single sweep."));
     points_spin_->setRange(11, 4096);
     points_spin_->setKeyboardTracking(false);
     points_spin_->setValue(101);
@@ -104,7 +106,7 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     bandwidth_spin_->setKeyboardTracking(false);
     bandwidth_spin_->setValue(1000);
     bandwidth_spin_->setSuffix(QStringLiteral(" Hz"));
-    form->addRow(QStringLiteral("Points"), points_spin_);
+    form->addRow(QStringLiteral("Points/Seg"), points_spin_);
     form->addRow(QStringLiteral("Bandwidth"), bandwidth_spin_);
     layout->addLayout(form);
 
@@ -121,10 +123,14 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     connect(port_combo_, &QComboBox::currentIndexChanged, this, [this](int) {
         updateModelComboEnabled();
     });
+    connect(points_spin_, &QSpinBox::valueChanged, this, [this](int value) {
+        emit pointsChanged(value);
+    });
     connect(points_spin_, &QSpinBox::editingFinished, this, [this]() {
         if (controller_ != nullptr && controller_->isConnected()) {
             controller_->setDevicePoints(points_spin_->value());
         }
+        emit pointsChanged(points_spin_->value());
     });
     connect(bandwidth_spin_, &QSpinBox::editingFinished, this, [this]() {
         if (controller_ != nullptr && controller_->isConnected()) {
@@ -238,6 +244,7 @@ void SerialControlWidget::loadReplayFile()
 void SerialControlWidget::setPoints(int points)
 {
     points_spin_->setValue(points);
+    emit pointsChanged(points_spin_->value());
 }
 
 int SerialControlWidget::points() const
@@ -331,6 +338,7 @@ void SerialControlWidget::refresh()
         }
         points_spin_->setValue(points);
     }
+    emit pointsChanged(points_spin_->value());
     if (!bandwidth_spin_->hasFocus() && info.bandwidth_hz > 0) {
         bandwidth_spin_->setValue(info.bandwidth_hz);
     }

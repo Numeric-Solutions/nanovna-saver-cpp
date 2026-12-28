@@ -82,6 +82,7 @@ void saveSweepSettings(QSettings &settings, const PersistedSweepSettings &sweep)
     settings.setValue(QStringLiteral("sweep/mode"), static_cast<int>(sweep.mode));
     settings.setValue(QStringLiteral("sweep/avgCount"), sweep.avg_count);
     settings.setValue(QStringLiteral("sweep/truncCount"), sweep.trunc_count);
+    settings.setValue(QStringLiteral("sweep/combineMode"), static_cast<int>(sweep.combine_mode));
 }
 
 PersistedSweepSettings loadSweepSettings(const QSettings &settings)
@@ -94,6 +95,7 @@ PersistedSweepSettings loadSweepSettings(const QSettings &settings)
     int mode_value = static_cast<int>(sweep.mode);
     int avg_count = sweep.avg_count;
     int trunc_count = sweep.trunc_count;
+    int combine_value = static_cast<int>(sweep.combine_mode);
 
     const bool have_start = readInt64(settings, QStringLiteral("sweep/start_hz"), &start_hz);
     const bool have_stop = readInt64(settings, QStringLiteral("sweep/stop_hz"), &stop_hz);
@@ -102,6 +104,9 @@ PersistedSweepSettings loadSweepSettings(const QSettings &settings)
     const bool have_mode = readInt(settings, QStringLiteral("sweep/mode"), &mode_value);
     const bool have_avg = readInt(settings, QStringLiteral("sweep/avgCount"), &avg_count);
     const bool have_trunc = readInt(settings, QStringLiteral("sweep/truncCount"), &trunc_count);
+    const bool have_combine = settings.contains(QStringLiteral("sweep/combineMode"));
+    const bool combine_parsed =
+        have_combine && readInt(settings, QStringLiteral("sweep/combineMode"), &combine_value);
 
     bool mode_ok = true;
     const SweepMode mode = have_mode ? modeFromInt(mode_value, &mode_ok) : sweep.mode;
@@ -140,6 +145,16 @@ PersistedSweepSettings loadSweepSettings(const QSettings &settings)
     if (have_trunc) {
         sweep.trunc_count = trunc_count;
     }
+    if (combine_parsed && isValidAverageCombineMode(combine_value)) {
+        sweep.combine_mode = averageCombineModeFromInt(combine_value);
+    } else if (!have_combine && sweep.trunc_count > 0) {
+        // Older settings stored Truncates without a combining mode.
+        sweep.combine_mode = AverageCombineMode::TrimmedMean;
+    } else {
+        sweep.combine_mode = AverageCombineMode::Mean;
+    }
+    sweep.avg_count = snapAverageCount(sweep.combine_mode, sweep.avg_count);
+    sweep.trunc_count = snapTruncateCount(sweep.combine_mode, sweep.avg_count, sweep.trunc_count);
     return sweep;
 }
 

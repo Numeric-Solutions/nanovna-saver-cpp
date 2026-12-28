@@ -135,5 +135,8 @@ private:
 
 [[nodiscard]] std::vector<std::vector<Complex>> truncateAverages(
     const std::vector<std::vector<Complex>> &values, int count);
+[[nodiscard]] Complex medianComplex(const std::vector<Complex> &values);
+[[nodiscard]] Complex combineSweepSamples(const std::vector<Complex> &values,
+                                          AverageCombineMode mode, int truncates);
 
 }  // namespace nanovna

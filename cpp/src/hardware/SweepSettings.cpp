@@ -25,6 +25,75 @@
 
 namespace nanovna {
 
+bool isValidAverageCombineMode(int value) noexcept
+{
+    return value == static_cast<int>(AverageCombineMode::Mean)
+        || value == static_cast<int>(AverageCombineMode::TrimmedMean)
+        || value == static_cast<int>(AverageCombineMode::Median);
+}
+
+AverageCombineMode averageCombineModeFromInt(int value) noexcept
+{
+    if (!isValidAverageCombineMode(value)) {
+        return AverageCombineMode::Mean;
+    }
+    return static_cast<AverageCombineMode>(value);
+}
+
+int averageCountMin(AverageCombineMode mode) noexcept
+{
+    if (mode == AverageCombineMode::Median) {
+        return kMedianAverageMin;
+    }
+    if (mode == AverageCombineMode::TrimmedMean) {
+        return kTrimmedAverageMin;
+    }
+    return kAverageCountMin;
+}
+
+int averageCountMax(AverageCombineMode mode) noexcept
+{
+    if (mode == AverageCombineMode::Median) {
+        return kMedianAverageMax;
+    }
+    return kAverageCountMax;
+}
+
+int averageCountStep(AverageCombineMode mode) noexcept
+{
+    return mode == AverageCombineMode::Median ? 2 : 1;
+}
+
+int snapAverageCount(AverageCombineMode mode, int count) noexcept
+{
+    const int min_count = averageCountMin(mode);
+    const int max_count = averageCountMax(mode);
+    int snapped = std::clamp(count, min_count, max_count);
+    if (mode == AverageCombineMode::Median && (snapped % 2) == 0) {
+        if (snapped - 1 >= min_count) {
+            snapped -= 1;
+        } else if (snapped + 1 <= max_count) {
+            snapped += 1;
+        } else {
+            snapped = min_count;
+        }
+    }
+    return snapped;
+}
+
+int snapTruncateCount(AverageCombineMode mode, int averages, int truncates) noexcept
+{
+    if (mode != AverageCombineMode::TrimmedMean) {
+        return std::clamp(truncates, kTruncateCountMin, kTruncateCountMax);
+    }
+    const int max_truncates = std::max(1, averages - 1);
+    int snapped = truncates;
+    if (snapped < 1) {
+        snapped = 1;
+    }
+    return std::clamp(snapped, 1, std::min(kTruncateCountMax, max_truncates));
+}
+
 SweepSettings::SweepSettings(std::int64_t start_hz, std::int64_t end_hz, int points, int segments,
                              SweepProperties properties)
     : start_hz_(start_hz)
@@ -74,6 +143,11 @@ void SweepSettings::setAverages(int amount, int truncates)
 {
     properties_.averages = amount;
     properties_.truncates = truncates;
+}
+
+void SweepSettings::setCombineMode(AverageCombineMode mode)
+{
+    properties_.combine_mode = averageCombineModeFromInt(static_cast<int>(mode));
 }
 
 void SweepSettings::setLogarithmic(bool logarithmic)
@@ -138,6 +212,7 @@ bool SweepSettings::operator==(const SweepSettings &other) const
         && properties_.mode == other.properties_.mode
         && properties_.averages == other.properties_.averages
         && properties_.truncates == other.properties_.truncates
+        && properties_.combine_mode == other.properties_.combine_mode
         && properties_.logarithmic == other.properties_.logarithmic;
 }
 
