@@ -33,14 +33,15 @@ public:
 
     void setXUnit(TdrXUnit unit);
     void setYUnit(TdrYUnit unit);
+    [[nodiscard]] TdrXUnit xUnit() const noexcept { return x_unit_; }
+    [[nodiscard]] TdrYUnit yUnit() const noexcept { return y_unit_; }
     void setVelocityFactor(double velocity_factor);
     void setFftPoints(int fft_points);
-    void toggleUnits() override;
     [[nodiscard]] QString chartTitle() const override;
 
 protected:
     void rebuildSeries() override;
-    void populateContextMenu(QMenu *menu) override;
+    void appendUnitMenus(QMenu *menu) override;
     HoverHit hitTest(double pixel_x, double pixel_y) const override;
     [[nodiscard]] double minimumYSpan() const override;
     [[nodiscard]] bool drawsFrequencyMarkers() const override;

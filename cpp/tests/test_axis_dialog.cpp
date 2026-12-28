@@ -1003,7 +1003,7 @@ void TestAxisDialog::plotTypeAndUnitChangeRetakeSnapshots()
     QCOMPARE(logmag->viewport().yMin(), -30.0);
     QCOMPARE(logmag->viewport().yMax(), 0.0);
 
-    logmag->toggleUnits();
+    logmag->setUnit(nanovna::LogMagUnit::Linear);
     QApplication::processEvents();
     const double linear_ymin = logmag->viewport().yMin();
     const double linear_ymax = logmag->viewport().yMax();

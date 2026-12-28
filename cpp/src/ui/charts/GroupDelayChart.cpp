@@ -22,6 +22,7 @@
 #include "ui/charts/ChartData.hpp"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QMenu>
 
 namespace nanovna {
@@ -41,6 +42,9 @@ void GroupDelayChart::setReflective(bool reflective)
 
 void GroupDelayChart::setUnit(GroupDelayUnit unit)
 {
+    if (unit_ == unit) {
+        return;
+    }
     unit_ = unit;
     switch (unit_) {
     case GroupDelayUnit::Seconds:
@@ -55,18 +59,7 @@ void GroupDelayChart::setUnit(GroupDelayUnit unit)
     }
     resetRangeForUnitChange();
     rebuildSeries();
-    requestRepaint();
-}
-
-void GroupDelayChart::toggleUnits()
-{
-    if (unit_ == GroupDelayUnit::Seconds) {
-        setUnit(GroupDelayUnit::Nanoseconds);
-    } else if (unit_ == GroupDelayUnit::Nanoseconds) {
-        setUnit(GroupDelayUnit::Picoseconds);
-    } else {
-        setUnit(GroupDelayUnit::Seconds);
-    }
+    finishUnitChange();
 }
 
 QString GroupDelayChart::chartTitle() const
@@ -102,15 +95,26 @@ OverlayUnitContext GroupDelayChart::overlayUnitContext() const
     return context;
 }
 
-void GroupDelayChart::populateContextMenu(QMenu *menu)
+void GroupDelayChart::appendUnitMenus(QMenu *menu)
 {
-    FrequencyChart::populateContextMenu(menu);
-    QAction *seconds = menu->addAction(QStringLiteral("Units: s"));
-    connect(seconds, &QAction::triggered, this, [this]() { setUnit(GroupDelayUnit::Seconds); });
-    QAction *nanos = menu->addAction(QStringLiteral("Units: ns"));
-    connect(nanos, &QAction::triggered, this, [this]() { setUnit(GroupDelayUnit::Nanoseconds); });
-    QAction *picos = menu->addAction(QStringLiteral("Units: ps"));
-    connect(picos, &QAction::triggered, this, [this]() { setUnit(GroupDelayUnit::Picoseconds); });
+    if (menu == nullptr) {
+        return;
+    }
+    QMenu *y_units = menu->addMenu(QStringLiteral("Y Units"));
+    y_units->setObjectName(QStringLiteral("chartContextYUnits"));
+    auto *group = new QActionGroup(y_units);
+    group->setExclusive(true);
+
+    const auto add_unit = [&](const QString &label, GroupDelayUnit unit) {
+        QAction *action = y_units->addAction(label);
+        action->setCheckable(true);
+        action->setChecked(unit_ == unit);
+        group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, unit]() { setUnit(unit); });
+    };
+    add_unit(QStringLiteral("Seconds (s)"), GroupDelayUnit::Seconds);
+    add_unit(QStringLiteral("Nanoseconds (ns)"), GroupDelayUnit::Nanoseconds);
+    add_unit(QStringLiteral("Picoseconds (ps)"), GroupDelayUnit::Picoseconds);
 }
 
 }  // namespace nanovna

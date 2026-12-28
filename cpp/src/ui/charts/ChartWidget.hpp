@@ -88,7 +88,6 @@ public:
     [[nodiscard]] const MarkerModel &markers() const noexcept { return markers_; }
 
     virtual void resetZoom();
-    virtual void toggleUnits();
     [[nodiscard]] virtual QString chartTitle() const;
     [[nodiscard]] virtual std::vector<TraceStyleListEntry> traceStyleEntries() const;
 
@@ -154,6 +153,7 @@ protected:
     virtual void paintChart(QCanvasPainter *painter);
     virtual HoverHit hitTest(double pixel_x, double pixel_y) const;
     virtual void populateContextMenu(QMenu *menu);
+    virtual void appendUnitMenus(QMenu *menu);
     virtual void applyZoomAround(double pixel_x, double pixel_y, double factor);
     virtual void applyPan(double delta_x, double delta_y);
     virtual void applyBoxZoom(double x1, double y1, double x2, double y2);

@@ -95,6 +95,16 @@ Install the optional HDF5 development package if you want `.h5xp` export:
 sudo apt-get install -y libhdf5-dev
 ```
 
+From the repository root, `scripts/build.sh` configures a Ninja Release
+build in `cpp/build`, compiles it, and runs headless CTest. Use `--debug`
+for `cpp/build-debug`, `--clean` to wipe the selected build directory,
+`--no-test` to skip CTest, `--run` to launch the app, and `--qt-prefix`
+when Qt is not under `$HOME/Qt/6.12.*/gcc_64`.
+
+```bash
+./scripts/build.sh
+```
+
 Point CMake at a Qt 6.12+ prefix if it is not on the default search path:
 
 ```bash
@@ -225,9 +235,9 @@ subclass Qt 6.12 `QCanvasPainterWidget` and paint with `QCanvasPainter`.
 | Widgets | `ChartWidget.*`, `FrequencyChart.*`, `SmithChart.*`, … | GPU charts with crosshair, markers, reference traces |
 
 The main toolbar buttons are **Open**, **Save**, **Calibration**,
-**Analysis**, and **Display**. Freeze / Pause, chart-type switching, unit
-toggles, and Reset zoom live on the sweep panel, chart context menus, and
-**View** menu.
+**Analysis**, and **Display**. Freeze / Pause, chart-type switching,
+**X Units** / **Y Units**, and Reset zoom live on the sweep panel, chart
+context menus, and **View** menu.
 
 Phase 3 CTest suites (headless, no GPU widget):
 
@@ -348,6 +358,10 @@ Both**. Interactive controls carry one-line tooltips.
   testing, SessionSettings round-trip, and Dark↔Light theme sync
 - `test_marker_drag` — marker hover/drag, trace transfer, rubber-band zoom,
   Ctrl-pan, Marker Style dialog preview/cancel, and decimal Size entry
+- `test_dual_y_units` — dual-Y wheel/box zoom and Ctrl-pan, Right Y Axis
+  Settings sync, and **X Units** / **Y Units** context-menu actions
+- `test_build_script_syntax` / `test_build_script_help` — `scripts/build.sh`
+  parses and prints usage
 
 Hover readout snaps to the nearest trace point when the cursor is within
 28 px of the trace, draws a highlight dot, and pins the values in the

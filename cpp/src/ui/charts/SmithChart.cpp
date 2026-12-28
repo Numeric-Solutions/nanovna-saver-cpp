@@ -80,21 +80,6 @@ void SmithChart::setOverlaySettings(const PaneOverlaySettings &settings)
     emit overlaySettingsChanged();
 }
 
-void SmithChart::toggleUnits()
-{
-    switch (grid_mode_) {
-    case SmithGridMode::Impedance:
-        setGridMode(SmithGridMode::Both);
-        break;
-    case SmithGridMode::Both:
-        setGridMode(SmithGridMode::Admittance);
-        break;
-    case SmithGridMode::Admittance:
-        setGridMode(SmithGridMode::Impedance);
-        break;
-    }
-}
-
 void SmithChart::resetZoom()
 {
     smithReset(&view_);

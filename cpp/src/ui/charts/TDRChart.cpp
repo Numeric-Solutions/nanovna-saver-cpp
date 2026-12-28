@@ -23,6 +23,7 @@
 #include "ui/charts/HoverReadout.hpp"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QMenu>
 
 #include <algorithm>
@@ -41,6 +42,9 @@ TDRChart::TDRChart(QWidget *parent)
 
 void TDRChart::setXUnit(TdrXUnit unit)
 {
+    if (x_unit_ == unit) {
+        return;
+    }
     x_unit_ = unit;
     switch (x_unit_) {
     case TdrXUnit::Meters:
@@ -55,16 +59,19 @@ void TDRChart::setXUnit(TdrXUnit unit)
     }
     resetRangeForUnitChange();
     refreshSeriesFromCache();
-    requestRepaint();
+    finishUnitChange();
 }
 
 void TDRChart::setYUnit(TdrYUnit unit)
 {
+    if (y_unit_ == unit) {
+        return;
+    }
     y_unit_ = unit;
     setYAxisTitle(y_unit_ == TdrYUnit::ImpedanceOhm ? QStringLiteral("Ω") : QStringLiteral("Γ"));
     resetRangeForUnitChange();
     refreshSeriesFromCache();
-    requestRepaint();
+    finishUnitChange();
 }
 
 void TDRChart::setVelocityFactor(double velocity_factor)
@@ -79,19 +86,6 @@ void TDRChart::setFftPoints(int fft_points)
     fft_points_ = fft_points >= 16384 ? 16384 : 4096;
     rebuildSeries();
     requestRepaint();
-}
-
-void TDRChart::toggleUnits()
-{
-    if (x_unit_ == TdrXUnit::Meters) {
-        setXUnit(TdrXUnit::Feet);
-    } else if (x_unit_ == TdrXUnit::Feet) {
-        setXUnit(TdrXUnit::Nanoseconds);
-    } else {
-        setXUnit(TdrXUnit::Meters);
-        setYUnit(y_unit_ == TdrYUnit::ImpedanceOhm ? TdrYUnit::ReflectionGamma
-                                                   : TdrYUnit::ImpedanceOhm);
-    }
 }
 
 QString TDRChart::chartTitle() const
@@ -156,18 +150,39 @@ void TDRChart::rebuildSeries()
     emit viewportChanged();
 }
 
-void TDRChart::populateContextMenu(QMenu *menu)
+void TDRChart::appendUnitMenus(QMenu *menu)
 {
-    FrequencyChart::populateContextMenu(menu);
-    QAction *meters = menu->addAction(QStringLiteral("X: meters"));
-    connect(meters, &QAction::triggered, this, [this]() { setXUnit(TdrXUnit::Meters); });
-    QAction *feet = menu->addAction(QStringLiteral("X: feet"));
-    connect(feet, &QAction::triggered, this, [this]() { setXUnit(TdrXUnit::Feet); });
-    QAction *nanos = menu->addAction(QStringLiteral("X: nanoseconds"));
-    connect(nanos, &QAction::triggered, this, [this]() { setXUnit(TdrXUnit::Nanoseconds); });
-    QAction *ohm = menu->addAction(QStringLiteral("Y: impedance Ω"));
+    if (menu == nullptr) {
+        return;
+    }
+    QMenu *x_units = menu->addMenu(QStringLiteral("X Units"));
+    x_units->setObjectName(QStringLiteral("chartContextXUnits"));
+    auto *x_group = new QActionGroup(x_units);
+    x_group->setExclusive(true);
+    const auto add_x = [&](const QString &label, TdrXUnit unit) {
+        QAction *action = x_units->addAction(label);
+        action->setCheckable(true);
+        action->setChecked(x_unit_ == unit);
+        x_group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, unit]() { setXUnit(unit); });
+    };
+    add_x(QStringLiteral("Meters (m)"), TdrXUnit::Meters);
+    add_x(QStringLiteral("Feet (ft)"), TdrXUnit::Feet);
+    add_x(QStringLiteral("Nanoseconds (ns)"), TdrXUnit::Nanoseconds);
+
+    QMenu *y_units = menu->addMenu(QStringLiteral("Y Units"));
+    y_units->setObjectName(QStringLiteral("chartContextYUnits"));
+    auto *y_group = new QActionGroup(y_units);
+    y_group->setExclusive(true);
+    QAction *ohm = y_units->addAction(QStringLiteral("Impedance (Ω)"));
+    ohm->setCheckable(true);
+    ohm->setChecked(y_unit_ == TdrYUnit::ImpedanceOhm);
+    y_group->addAction(ohm);
     connect(ohm, &QAction::triggered, this, [this]() { setYUnit(TdrYUnit::ImpedanceOhm); });
-    QAction *gamma = menu->addAction(QStringLiteral("Y: reflection Γ"));
+    QAction *gamma = y_units->addAction(QStringLiteral("Reflection (Γ)"));
+    gamma->setCheckable(true);
+    gamma->setChecked(y_unit_ == TdrYUnit::ReflectionGamma);
+    y_group->addAction(gamma);
     connect(gamma, &QAction::triggered, this, [this]() { setYUnit(TdrYUnit::ReflectionGamma); });
 }
 

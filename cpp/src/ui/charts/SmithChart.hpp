@@ -37,7 +37,6 @@ public:
     [[nodiscard]] bool overlayS21() const noexcept { return overlay_s21_; }
     [[nodiscard]] PaneOverlaySettings overlaySettings() const override;
     void setOverlaySettings(const PaneOverlaySettings &settings) override;
-    void toggleUnits() override;
     void resetZoom() override;
     [[nodiscard]] QString chartTitle() const override;
     [[nodiscard]] std::vector<TraceStyleListEntry> traceStyleEntries() const override;
