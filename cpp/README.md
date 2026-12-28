@@ -355,9 +355,13 @@ Both**. Interactive controls carry one-line tooltips.
 - `test_help_about` — Help → About rich text and links, Help → User Guide
   action wiring, and URL open without spawning a browser
 - `test_marker_style` — marker color/shape/size sanitizing, visible hit
-  testing, SessionSettings round-trip, and Dark↔Light theme sync
+  testing, SessionSettings round-trip, Match line color persistence, and
+  Dark↔Light theme sync
 - `test_marker_drag` — marker hover/drag, trace transfer, rubber-band zoom,
   Ctrl-pan, Marker Style dialog preview/cancel, and decimal Size entry
+- `test_match_line_color` — Match line color dialog preview/cancel, marker
+  color following Primary / Im / overlay / Smith S21, and hiding unused
+  Reference traces until a reference sweep is loaded
 - `test_dual_y_units` — dual-Y wheel/box zoom and Ctrl-pan, Right Y Axis
   Settings sync, and **X Units** / **Y Units** context-menu actions
 - `test_build_script_syntax` / `test_build_script_help` — `scripts/build.sh`

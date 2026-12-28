@@ -447,6 +447,7 @@ void saveMarkerStyles(QSettings &settings, const std::vector<ChartMarker> &marke
         settings.setValue(prefix + QStringLiteral("shape"), markerShapeName(marker.shape));
         settings.setValue(prefix + QStringLiteral("size"), marker.size);
         settings.setValue(prefix + QStringLiteral("colorCustomized"), marker.color_customized);
+        settings.setValue(prefix + QStringLiteral("matchLineColor"), marker.match_line_color);
         settings.setValue(prefix + QStringLiteral("traceSlot"), markerTraceSlotName(marker.trace_slot));
     }
 }
@@ -484,6 +485,10 @@ void loadMarkerStyles(const QSettings &settings, MarkerModel &markers, ChartThem
         } else if (settings.contains(prefix + QStringLiteral("color"))) {
             style.colorCustomized =
                 style.color.rgb() != defaultFrequencyMarkerColor(mode, static_cast<int>(i)).rgb();
+        }
+        if (settings.contains(prefix + QStringLiteral("matchLineColor"))) {
+            style.matchLineColor =
+                loadStrictBool(settings.value(prefix + QStringLiteral("matchLineColor")), false);
         }
         if (settings.contains(prefix + QStringLiteral("traceSlot"))) {
             bool ok = false;

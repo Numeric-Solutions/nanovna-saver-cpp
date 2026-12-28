@@ -315,6 +315,25 @@ set_tests_properties(test_trace_context_menu PROPERTIES
     TIMEOUT 60
 )
 
+qt_add_executable(test_match_line_color test_match_line_color.cpp)
+target_link_libraries(test_match_line_color
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_match_line_color
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_match_line_color)
+add_test(NAME test_match_line_color COMMAND test_match_line_color)
+set_tests_properties(test_match_line_color PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 60
+)
+
 qt_add_executable(test_dual_y_units test_dual_y_units.cpp)
 target_link_libraries(test_dual_y_units
     PRIVATE

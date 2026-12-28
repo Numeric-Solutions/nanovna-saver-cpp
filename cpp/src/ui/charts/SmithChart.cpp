@@ -98,7 +98,9 @@ std::vector<TraceStyleListEntry> SmithChart::traceStyleEntries() const
     if (overlay_s21_ && !live_s21_.empty()) {
         entries.push_back({QStringLiteral("S21"), TraceStyleSlot::Overlay});
     }
-    entries.push_back({QStringLiteral("Reference"), TraceStyleSlot::Reference});
+    if (hasReferenceSweep()) {
+        entries.push_back({QStringLiteral("Reference"), TraceStyleSlot::Reference});
+    }
     return entries;
 }
 

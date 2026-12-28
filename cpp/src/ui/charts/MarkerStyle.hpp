@@ -52,6 +52,7 @@ struct MarkerVisualStyle {
     MarkerShape shape = MarkerShape::Triangle;
     double size = kFrequencyMarkerSizeDefault;
     bool colorCustomized = false;
+    bool matchLineColor = false;
 
     [[nodiscard]] bool operator==(const MarkerVisualStyle &other) const;
     [[nodiscard]] bool operator!=(const MarkerVisualStyle &other) const { return !(*this == other); }

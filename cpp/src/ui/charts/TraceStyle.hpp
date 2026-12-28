@@ -20,6 +20,7 @@
 #pragma once
 
 #include "ui/charts/ChartTheme.hpp"
+#include "ui/charts/MarkerStyle.hpp"
 
 #include <QColor>
 #include <QString>
@@ -129,7 +130,9 @@ struct TraceStyleSet {
 [[nodiscard]] TraceStyle &traceStyleForSlot(TraceStyleSet &styles, TraceStyleSlot slot);
 [[nodiscard]] const TraceStyle &traceStyleForSlot(const TraceStyleSet &styles, TraceStyleSlot slot);
 void setTraceStyleForSlot(TraceStyleSet &styles, TraceStyleSlot slot, const TraceStyle &style);
-[[nodiscard]] std::vector<TraceStyleListEntry> globalTraceStyleEntries();
+[[nodiscard]] std::vector<TraceStyleListEntry> globalTraceStyleEntries(bool include_reference = true);
+[[nodiscard]] QColor resolvedVisibleTraceColor(const TraceStyle &style);
+[[nodiscard]] QColor matchedMarkerTraceColor(const TraceStyleSet &styles, MarkerTraceSlot slot);
 
 [[nodiscard]] QString lineStyleName(LineStyle style);
 [[nodiscard]] LineStyle lineStyleFromName(const QString &name, bool *ok = nullptr);

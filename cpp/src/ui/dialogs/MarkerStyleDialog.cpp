@@ -22,6 +22,7 @@
 #include "ui/dialogs/GnomeColorPicker.hpp"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -113,6 +114,7 @@ QPixmap previewPixmap(const ChartMarker &marker)
 MarkerStyleDialog::MarkerStyleDialog(std::vector<ChartMarker> markers, ChartThemeMode theme, QWidget *parent)
     : QDialog(parent)
     , theme_(theme)
+    , trace_styles_(defaultTraceStyles(theme))
     , original_(std::move(markers))
     , current_(original_)
 {
@@ -141,6 +143,9 @@ void MarkerStyleDialog::buildUi()
     color_ = new ColorSwatchButton(right);
     color_->setObjectName(QStringLiteral("markerStyleColor"));
     color_->setToolTip(QStringLiteral("Frequency marker color"));
+    match_line_ = new QCheckBox(QStringLiteral("Match line color"), right);
+    match_line_->setObjectName(QStringLiteral("markerMatchLineColor"));
+    match_line_->setToolTip(QStringLiteral("Use the attached trace color for this frequency marker"));
     shape_ = new QComboBox(right);
     shape_->setObjectName(QStringLiteral("markerStyleShape"));
     shape_->setToolTip(QStringLiteral("Frequency marker shape"));
@@ -162,6 +167,7 @@ void MarkerStyleDialog::buildUi()
     preview_->setFixedSize(96, 72);
     preview_->setToolTip(QStringLiteral("Live preview of the selected marker"));
     form->addRow(QStringLiteral("Color"), color_);
+    form->addRow(QString(), match_line_);
     form->addRow(QStringLiteral("Shape"), shape_);
     form->addRow(QStringLiteral("Size"), size_);
     form->addRow(QStringLiteral("Preview"), preview_);
@@ -183,7 +189,7 @@ void MarkerStyleDialog::buildUi()
     apply->setToolTip(QStringLiteral("Apply the current marker styles without closing"));
     ok->setToolTip(QStringLiteral("Apply the current marker styles and close"));
     cancel->setToolTip(QStringLiteral("Revert marker styles and close"));
-    reset->setToolTip(QStringLiteral("Restore the default marker colors, shapes, and sizes"));
+    reset->setToolTip(QStringLiteral("Restore the default marker colors, shapes, sizes, and Match line color"));
     root->addWidget(buttons);
 
     connect(marker_list_, &QListWidget::currentRowChanged, this, [this](int) { onMarkerSelectionChanged(); });
@@ -209,6 +215,43 @@ void MarkerStyleDialog::connectLiveApply()
     connect(color_, &ColorSwatchButton::colorPreviewChanged, this, [this](const QColor &) { applyStyles(); });
     connect(shape_, &QComboBox::currentIndexChanged, this, [this](int) { applyStyles(); });
     connect(size_, &QDoubleSpinBox::valueChanged, this, [this](double) { applyStyles(); });
+    connect(match_line_, &QCheckBox::toggled, this, [this](bool matched) {
+        if (applying_) {
+            return;
+        }
+        const int index = selectedIndex();
+        if (index >= 0) {
+            const ChartMarker &marker = current_[static_cast<std::size_t>(index)];
+            color_->setColor(matched ? matchedColorFor(marker) : marker.color);
+        }
+        syncMatchLineColorEnabled();
+        applyStyles();
+    });
+}
+
+void MarkerStyleDialog::syncMatchLineColorEnabled()
+{
+    if (color_ != nullptr && match_line_ != nullptr) {
+        color_->setEnabled(!match_line_->isChecked());
+    }
+}
+
+QColor MarkerStyleDialog::matchedColorFor(const ChartMarker &marker) const
+{
+    for (std::size_t i = 0; i < current_.size(); ++i) {
+        if (current_[i].id == marker.id && i < matched_colors_.size() && matched_colors_[i].isValid()) {
+            return matched_colors_[i];
+        }
+    }
+    return matchedMarkerTraceColor(trace_styles_, marker.trace_slot);
+}
+
+QColor MarkerStyleDialog::displayedMarkerColor(const ChartMarker &marker) const
+{
+    if (marker.match_line_color) {
+        return matchedColorFor(marker);
+    }
+    return marker.color;
 }
 
 int MarkerStyleDialog::selectedIndex() const
@@ -227,7 +270,8 @@ void MarkerStyleDialog::refreshMarkerList()
     marker_list_->clear();
     int selected_row = 0;
     for (std::size_t i = 0; i < current_.size(); ++i) {
-        auto *item = new QListWidgetItem(colorSwatchIcon(current_[i].color), current_[i].name, marker_list_);
+        auto *item =
+            new QListWidgetItem(colorSwatchIcon(displayedMarkerColor(current_[i])), current_[i].name, marker_list_);
         item->setData(Qt::UserRole, current_[i].id);
         if (current_[i].id == selected_id_) {
             selected_row = static_cast<int>(i);
@@ -261,7 +305,9 @@ void MarkerStyleDialog::onMarkerSelectionChanged()
 void MarkerStyleDialog::loadEditors(const ChartMarker &marker)
 {
     applying_ = true;
-    color_->setColor(marker.color);
+    match_line_->setChecked(marker.match_line_color);
+    color_->setColor(displayedMarkerColor(marker));
+    syncMatchLineColorEnabled();
     shape_->setCurrentIndex(comboIndexForData(shape_, static_cast<int>(marker.shape)));
     size_->setValue(marker.size);
     applying_ = false;
@@ -275,11 +321,14 @@ void MarkerStyleDialog::commitEditorsToCurrent()
     }
     ChartMarker &marker = current_[static_cast<std::size_t>(index)];
     MarkerVisualStyle style = marker.visualStyle();
-    style.color = color_->color();
+    style.matchLineColor = match_line_->isChecked();
+    if (!style.matchLineColor) {
+        style.color = color_->color();
+        style.colorCustomized = style.color.rgb()
+            != defaultFrequencyMarkerColor(theme_, index).rgb();
+    }
     style.shape = static_cast<MarkerShape>(shape_->currentData().toInt());
     style.size = size_->value();
-    style.colorCustomized = style.color.rgb()
-        != defaultFrequencyMarkerColor(theme_, index).rgb();
     marker.applyVisualStyle(style);
 }
 
@@ -289,7 +338,9 @@ void MarkerStyleDialog::refreshPreview()
     if (preview_ == nullptr || index < 0) {
         return;
     }
-    preview_->setPixmap(previewPixmap(current_[static_cast<std::size_t>(index)]));
+    ChartMarker preview = current_[static_cast<std::size_t>(index)];
+    preview.color = displayedMarkerColor(preview);
+    preview_->setPixmap(previewPixmap(preview));
 }
 
 void MarkerStyleDialog::setMarkers(const std::vector<ChartMarker> &markers)
@@ -323,11 +374,12 @@ bool MarkerStyleDialog::markerListMatchesCurrent() const
 
 bool MarkerStyleDialog::editorsMatch(const ChartMarker &marker) const
 {
-    if (color_ == nullptr || shape_ == nullptr || size_ == nullptr) {
+    if (color_ == nullptr || shape_ == nullptr || size_ == nullptr || match_line_ == nullptr) {
         return false;
     }
     const auto shape = static_cast<MarkerShape>(shape_->currentData().toInt());
-    return color_->color().rgb() == marker.color.rgb() && shape == marker.shape
+    return color_->color().rgb() == displayedMarkerColor(marker).rgb() && shape == marker.shape
+        && match_line_->isChecked() == marker.match_line_color
         && std::abs(size_->value() - marker.size) < 1e-9;
 }
 
@@ -397,12 +449,48 @@ void MarkerStyleDialog::syncLiveMarkers(const std::vector<ChartMarker> &markers)
     const bool style_differs = !editorsMatch(marker);
     if (selection_changed || (style_differs && !sizeEditorHasFocus())) {
         loadEditors(marker);
+        refreshMarkerList();
         refreshPreview();
         return;
     }
     if (!sizeEditorHasFocus()) {
+        refreshMarkerList();
         refreshPreview();
     }
+}
+
+void MarkerStyleDialog::setTraceStyles(const TraceStyleSet &styles)
+{
+    trace_styles_ = styles;
+    const int index = selectedIndex();
+    if (index >= 0) {
+        const ChartMarker &marker = current_[static_cast<std::size_t>(index)];
+        if (marker.match_line_color && match_line_ != nullptr && match_line_->isChecked()) {
+            const bool previous_applying = applying_;
+            applying_ = true;
+            color_->setColor(displayedMarkerColor(marker));
+            applying_ = previous_applying;
+        }
+    }
+    refreshMarkerList();
+    refreshPreview();
+}
+
+void MarkerStyleDialog::setMatchedMarkerColors(const std::vector<QColor> &colors)
+{
+    matched_colors_ = colors;
+    const int index = selectedIndex();
+    if (index >= 0) {
+        const ChartMarker &marker = current_[static_cast<std::size_t>(index)];
+        if (marker.match_line_color && match_line_ != nullptr && match_line_->isChecked()) {
+            const bool previous_applying = applying_;
+            applying_ = true;
+            color_->setColor(displayedMarkerColor(marker));
+            applying_ = previous_applying;
+        }
+    }
+    refreshMarkerList();
+    refreshPreview();
 }
 
 void MarkerStyleDialog::setThemeMode(ChartThemeMode theme)

@@ -725,7 +725,9 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
     connect(chart, &ChartWidget::traceQuickEditRequested, this, &MainWindow::handleTraceQuickEdit);
     connect(chart, &ChartWidget::traceQuickEditPreviewRequested, this,
             &MainWindow::handleTraceQuickEditPreview);
-    connect(chart, &ChartWidget::markerStyleRequested, this, &MainWindow::showMarkerStyleDialog);
+    connect(chart, &ChartWidget::markerStyleRequested, this, [this, pane_index]() {
+        showMarkerStyleDialogForChart(panes_[static_cast<std::size_t>(pane_index)].chart);
+    });
     connect(chart, &ChartWidget::markerDragRequested, this, &MainWindow::handleMarkerDrag);
     connect(chart, &ChartWidget::markerActivated, this, [this](int id) {
         if (marker_panel_ != nullptr) {
@@ -761,6 +763,7 @@ void MainWindow::connectChartSignals(ChartWidget *chart, int pane_index)
             pane_overlays_[static_cast<std::size_t>(pane_index)] = stored;
             persistPaneOverlays();
             refreshOpenTraceStyleTraceList();
+            refreshOpenMarkerStyleTraceColors();
             if (pane_chart->hasCartesianAxes()) {
                 const ChartAxisRange live = pane_chart->cartesianAxisRange();
                 if (signal_changed) {
@@ -854,6 +857,7 @@ void MainWindow::replacePaneChart(int index, ChartKind kind)
         refreshAxisSettingsDialogCharts();
     }
     refreshOpenTraceStyleTraceList();
+    refreshOpenMarkerStyleTraceColors();
     persistSettings();
 }
 
@@ -890,8 +894,11 @@ void MainWindow::applySweepToCharts()
         marker_panel_->refresh();
     }
     if (marker_style_dialog_ != nullptr && marker_style_dialog_->isVisible() && controller_ != nullptr) {
+        marker_style_dialog_->setTraceStyles(trace_styles_);
         marker_style_dialog_->syncLiveMarkers(controller_->markers().markers());
+        refreshOpenMarkerStyleTraceColors();
     }
+    refreshOpenTraceStyleTraceList();
     for (Pane &pane : panes_) {
         if (pane.chart != nullptr) {
             pane.chart->refreshHoverFromCursor();
@@ -919,6 +926,7 @@ void MainWindow::applyTheme()
             trace_style_dialog_->applyThemeChange(layout_.theme);
         }
         if (marker_style_dialog_ != nullptr) {
+            marker_style_dialog_->setTraceStyles(trace_styles_);
             marker_style_dialog_->applyThemeChange(layout_.theme);
         }
     }
@@ -1423,6 +1431,7 @@ void MainWindow::applyTraceStylesToCharts(bool sync_dialog)
         trace_style_dialog_->setThemeMode(layout_.theme);
         trace_style_dialog_->setStyles(trace_styles_);
     }
+    refreshOpenMarkerStyleTraceColors();
 }
 
 void MainWindow::persistTraceStyles()
@@ -1546,10 +1555,129 @@ int MainWindow::paneIndexForChart(const ChartWidget *chart) const
     return -1;
 }
 
+bool MainWindow::hasReferenceSweep() const
+{
+    if (controller_ == nullptr) {
+        return false;
+    }
+    return !controller_->referenceS11().empty() || !controller_->referenceS21().empty();
+}
+
+std::vector<TraceStyleListEntry> MainWindow::globalTraceStyleEntriesForUi() const
+{
+    return globalTraceStyleEntries(hasReferenceSweep());
+}
+
+ChartWidget *MainWindow::markerStyleSourceChart() const
+{
+    if (marker_style_pane_index_ >= 0 && marker_style_pane_index_ < 4) {
+        ChartWidget *chart = panes_[static_cast<std::size_t>(marker_style_pane_index_)].chart;
+        if (chart != nullptr && chart->drawsFrequencyMarkers()) {
+            return chart;
+        }
+    }
+    const int slot_count = gridSlotCount(layout_.grid);
+    for (int i = 0; i < slot_count; ++i) {
+        ChartWidget *chart = panes_[static_cast<std::size_t>(i)].chart;
+        if (chart != nullptr && chart->drawsFrequencyMarkers() && chart->isVisible()) {
+            return chart;
+        }
+    }
+    for (int i = 0; i < slot_count; ++i) {
+        ChartWidget *chart = panes_[static_cast<std::size_t>(i)].chart;
+        if (chart != nullptr && chart->drawsFrequencyMarkers()) {
+            return chart;
+        }
+    }
+    return nullptr;
+}
+
+ChartWidget *MainWindow::markerStyleSourceChartForMarker(const ChartMarker &marker) const
+{
+    if (marker_style_pane_index_ >= 0) {
+        return markerStyleSourceChart();
+    }
+    const int slot_count = gridSlotCount(layout_.grid);
+    const auto visit = [&](bool visible_only, auto predicate) -> ChartWidget * {
+        for (int i = 0; i < slot_count; ++i) {
+            ChartWidget *chart = panes_[static_cast<std::size_t>(i)].chart;
+            if (chart == nullptr || !chart->drawsFrequencyMarkers()) {
+                continue;
+            }
+            if (visible_only && !chart->isVisible()) {
+                continue;
+            }
+            if (predicate(chart)) {
+                return chart;
+            }
+        }
+        return nullptr;
+    };
+    if (ChartWidget *chart = visit(true, [&](ChartWidget *candidate) {
+            return candidate->markerSlotVisible(marker.trace_slot);
+        })) {
+        return chart;
+    }
+    if (ChartWidget *chart = visit(false, [&](ChartWidget *candidate) {
+            return candidate->markerSlotVisible(marker.trace_slot);
+        })) {
+        return chart;
+    }
+    if (ChartWidget *chart = visit(true, [&](ChartWidget *candidate) {
+            ChartMarker probe = marker;
+            if (const auto live = candidate->markers().marker(marker.id)) {
+                probe.trace_slot = live->trace_slot;
+            }
+            return candidate->markerAnchorDrawable(probe);
+        })) {
+        return chart;
+    }
+    if (ChartWidget *chart = visit(false, [&](ChartWidget *candidate) {
+            ChartMarker probe = marker;
+            if (const auto live = candidate->markers().marker(marker.id)) {
+                probe.trace_slot = live->trace_slot;
+            }
+            return candidate->markerAnchorDrawable(probe);
+        })) {
+        return chart;
+    }
+    return markerStyleSourceChart();
+}
+
+void MainWindow::refreshOpenMarkerStyleTraceColors()
+{
+    if (marker_style_dialog_ == nullptr || !marker_style_dialog_->isVisible()) {
+        return;
+    }
+    marker_style_dialog_->setTraceStyles(trace_styles_);
+    const auto markers = marker_style_dialog_->markers();
+    std::vector<QColor> colors;
+    colors.reserve(markers.size());
+    for (const ChartMarker &marker : markers) {
+        ChartWidget *chart = markerStyleSourceChartForMarker(marker);
+        if (chart != nullptr) {
+            ChartMarker probe = marker;
+            probe.match_line_color = true;
+            if (const auto live = chart->markers().marker(marker.id)) {
+                probe.trace_slot = live->trace_slot;
+            }
+            colors.push_back(chart->resolvedFrequencyMarkerColor(probe));
+        } else {
+            colors.push_back(marker.match_line_color
+                                 ? matchedMarkerTraceColor(trace_styles_, marker.trace_slot)
+                                 : marker.color);
+        }
+    }
+    marker_style_dialog_->setMatchedMarkerColors(colors);
+}
+
 void MainWindow::refreshOpenTraceStyleTraceList()
 {
-    if (trace_style_dialog_ == nullptr || !trace_style_dialog_->isVisible()
-        || trace_style_pane_index_ < 0) {
+    if (trace_style_dialog_ == nullptr || !trace_style_dialog_->isVisible()) {
+        return;
+    }
+    if (trace_style_pane_index_ < 0) {
+        trace_style_dialog_->setTraceEntries(globalTraceStyleEntriesForUi());
         return;
     }
     ChartWidget *chart = panes_[static_cast<std::size_t>(trace_style_pane_index_)].chart;
@@ -1561,7 +1689,8 @@ void MainWindow::refreshOpenTraceStyleTraceList()
 
 void MainWindow::presentTraceStyleDialog(ChartWidget *chart)
 {
-    const auto entries = chart != nullptr ? chart->traceStyleEntries() : globalTraceStyleEntries();
+    const auto entries =
+        chart != nullptr ? chart->traceStyleEntries() : globalTraceStyleEntriesForUi();
     trace_style_pane_index_ = paneIndexForChart(chart);
     if (trace_style_dialog_ != nullptr && trace_style_dialog_->isVisible()) {
         trace_style_dialog_->setTraceEntries(entries);
@@ -1922,12 +2051,25 @@ MarkerStyleDialog *MainWindow::markerStyleDialog()
     return marker_style_dialog_;
 }
 
+void MainWindow::showMarkerStyleDialogForChart(ChartWidget *chart)
+{
+    marker_style_pane_index_ = paneIndexForChart(chart);
+    presentMarkerStyleDialog();
+}
+
 void MainWindow::showMarkerStyleDialog()
+{
+    marker_style_pane_index_ = -1;
+    presentMarkerStyleDialog();
+}
+
+void MainWindow::presentMarkerStyleDialog()
 {
     if (controller_ == nullptr) {
         return;
     }
     if (marker_style_dialog_ != nullptr && marker_style_dialog_->isVisible()) {
+        refreshOpenMarkerStyleTraceColors();
         marker_style_dialog_->raise();
         marker_style_dialog_->activateWindow();
         return;
@@ -1948,8 +2090,10 @@ void MainWindow::showMarkerStyleDialog()
         marker_style_dialog_->setThemeMode(layout_.theme);
         marker_style_dialog_->setMarkers(controller_->markers().markers());
     }
+    marker_style_dialog_->setTraceStyles(trace_styles_);
     marker_style_dialog_->beginEdit();
     marker_style_dialog_->show();
+    refreshOpenMarkerStyleTraceColors();
     marker_style_dialog_->raise();
     marker_style_dialog_->activateWindow();
 }

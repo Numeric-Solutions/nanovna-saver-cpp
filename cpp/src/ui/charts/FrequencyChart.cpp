@@ -513,7 +513,9 @@ std::vector<TraceStyleListEntry> FrequencyChart::traceStyleEntries() const
         entries.push_back(
             {overlay_name, secondary ? TraceStyleSlot::Tertiary : TraceStyleSlot::Overlay});
     }
-    entries.push_back({QStringLiteral("Reference"), TraceStyleSlot::Reference});
+    if (hasReferenceSweep()) {
+        entries.push_back({QStringLiteral("Reference"), TraceStyleSlot::Reference});
+    }
     return entries;
 }
 

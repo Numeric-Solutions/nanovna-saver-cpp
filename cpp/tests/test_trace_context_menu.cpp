@@ -18,6 +18,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "session/SessionSettings.hpp"
+#include "session/VnaController.hpp"
 #include "ui/charts/FrequencyChart.hpp"
 #include "ui/charts/LogMagChart.hpp"
 #include "ui/charts/PhaseChart.hpp"
@@ -309,6 +310,12 @@ void TestTraceContextMenu::modifyTraceSelectsSlotInDialog()
     nanovna::MainWindow window;
     window.show();
     QApplication::processEvents();
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleSweep(), sampleSweep());
+    controller->setCurrentAsReference();
+    QApplication::processEvents();
+
     nanovna::ChartWidget *chart = window.chartPane(1);
     QVERIFY(chart != nullptr);
 
@@ -661,6 +668,12 @@ void TestTraceContextMenu::singleHiddenTraceShowsDirectUnhideAction()
     QCOMPARE(nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).primary.lineWidth,
              committed_width);
 
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleSweep(), sampleSweep());
+    controller->setCurrentAsReference();
+    QApplication::processEvents();
+
     nanovna::ChartWidget *tdr = window.chartPane(3);
     QVERIFY(qobject_cast<nanovna::TDRChart *>(tdr) != nullptr);
     hideSlots(&window, {nanovna::TraceStyleSlot::Reference});
@@ -733,6 +746,11 @@ void TestTraceContextMenu::multipleHiddenTracesShowSubmenuAndUnhideAll()
 
     window.setTraceStyles(nanovna::defaultTraceStyles(nanovna::ChartThemeMode::Dark));
     window.setChartPaneKind(1, nanovna::ChartKind::LogMagS11);
+    QApplication::processEvents();
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setLiveSweep(sampleSweep(), sampleSweep());
+    controller->setCurrentAsReference();
     QApplication::processEvents();
     nanovna::ChartWidget *logmag = window.chartPane(1);
     QVERIFY(logmag != nullptr);

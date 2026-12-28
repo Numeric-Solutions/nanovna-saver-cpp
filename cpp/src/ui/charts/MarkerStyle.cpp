@@ -28,7 +28,7 @@ namespace nanovna {
 bool MarkerVisualStyle::operator==(const MarkerVisualStyle &other) const
 {
     return color.rgba() == other.color.rgba() && shape == other.shape && size == other.size
-        && colorCustomized == other.colorCustomized;
+        && colorCustomized == other.colorCustomized && matchLineColor == other.matchLineColor;
 }
 
 QString markerShapeName(MarkerShape shape)
@@ -204,6 +204,7 @@ MarkerVisualStyle defaultMarkerVisualStyle(ChartThemeMode mode, int index)
     style.shape = MarkerShape::Triangle;
     style.size = kFrequencyMarkerSizeDefault;
     style.colorCustomized = false;
+    style.matchLineColor = false;
     return style;
 }
 

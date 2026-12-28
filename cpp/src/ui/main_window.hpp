@@ -90,6 +90,7 @@ public:
     void showTraceStyleDialogForChartSlot(ChartWidget *chart, TraceStyleSlot slot);
     MarkerStyleDialog *markerStyleDialog();
     void showMarkerStyleDialog();
+    void showMarkerStyleDialogForChart(ChartWidget *chart);
     [[nodiscard]] AxisStyleSettings currentAxisStyle() const { return axis_style_; }
     void setAxisStyle(const AxisStyleSettings &style);
     AxisSettingsDialog *axisSettingsDialog();
@@ -160,9 +161,15 @@ private:
     void persistTraceStyles();
     void persistPaneOverlays();
     void presentTraceStyleDialog(ChartWidget *chart);
+    void presentMarkerStyleDialog();
     void handleTraceQuickEdit(int slot, int field, const TraceStyle &patch);
     void handleTraceQuickEditPreview(int slot, int field, const TraceStyle &patch);
     void refreshOpenTraceStyleTraceList();
+    void refreshOpenMarkerStyleTraceColors();
+    [[nodiscard]] ChartWidget *markerStyleSourceChart() const;
+    [[nodiscard]] ChartWidget *markerStyleSourceChartForMarker(const ChartMarker &marker) const;
+    [[nodiscard]] bool hasReferenceSweep() const;
+    [[nodiscard]] std::vector<TraceStyleListEntry> globalTraceStyleEntriesForUi() const;
     [[nodiscard]] int paneIndexForChart(const ChartWidget *chart) const;
     void previewTraceStyles(const TraceStyleSet &styles);
     void commitTraceStyles(const TraceStyleSet &styles);
@@ -199,6 +206,7 @@ private:
     TraceStyleDialog *trace_style_dialog_ = nullptr;
     MarkerStyleDialog *marker_style_dialog_ = nullptr;
     int trace_style_pane_index_ = -1;
+    int marker_style_pane_index_ = -1;
     std::vector<ChartMarker> committed_marker_styles_;
     AxisSettingsDialog *axis_settings_dialog_ = nullptr;
     QMenu *recent_menu_ = nullptr;
