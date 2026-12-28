@@ -39,6 +39,7 @@ struct ChartMarker {
     MarkerShape shape = MarkerShape::Triangle;
     double size = kFrequencyMarkerSizeDefault;
     bool color_customized = false;
+    bool match_line_color = false;
     MarkerTraceSlot trace_slot = MarkerTraceSlot::Primary;
 
     [[nodiscard]] MarkerVisualStyle visualStyle() const;

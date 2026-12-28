@@ -148,6 +148,11 @@ void ChartWidget::setPortSweeps(std::vector<Datapoint> live_s11, std::vector<Dat
     reference_s21_ = std::move(reference_s21);
 }
 
+bool ChartWidget::hasReferenceSweep() const noexcept
+{
+    return !reference_s11_.empty() || !reference_s21_.empty() || !reference_.empty();
+}
+
 void ChartWidget::setOverlaySettings(const PaneOverlaySettings &settings)
 {
     static_cast<void>(settings);
@@ -170,10 +175,13 @@ QString ChartWidget::chartTitle() const
 
 std::vector<TraceStyleListEntry> ChartWidget::traceStyleEntries() const
 {
-    return {
+    std::vector<TraceStyleListEntry> entries{
         {chartKindPlotTypeName(chart_kind_), TraceStyleSlot::Primary},
-        {QStringLiteral("Reference"), TraceStyleSlot::Reference},
     };
+    if (hasReferenceSweep()) {
+        entries.push_back({QStringLiteral("Reference"), TraceStyleSlot::Reference});
+    }
+    return entries;
 }
 
 void ChartWidget::setChartKind(ChartKind kind)
@@ -467,6 +475,39 @@ bool ChartWidget::markerSlotVisible(MarkerTraceSlot slot) const
     return !trace_styles_.primary.hidden && !live_series_.empty();
 }
 
+TraceStyle ChartWidget::markerSlotTraceStyle(MarkerTraceSlot slot) const
+{
+    switch (sanitizeMarkerTraceSlot(slot)) {
+    case MarkerTraceSlot::Secondary:
+        return trace_styles_.overlay;
+    case MarkerTraceSlot::Tertiary:
+        return trace_styles_.tertiary;
+    case MarkerTraceSlot::Primary:
+        break;
+    }
+    return trace_styles_.primary;
+}
+
+QColor ChartWidget::resolvedFrequencyMarkerColor(const ChartMarker &marker) const
+{
+    if (!marker.match_line_color) {
+        return marker.color;
+    }
+    const MarkerTraceSlot slot =
+        resolveVisibleMarkerSlot(marker.trace_slot, markerSlotVisible(MarkerTraceSlot::Primary),
+                                 markerSlotVisible(MarkerTraceSlot::Secondary),
+                                 markerSlotVisible(MarkerTraceSlot::Tertiary));
+    return resolvedVisibleTraceColor(markerSlotTraceStyle(slot));
+}
+
+QColor ChartWidget::resolvedFrequencyMarkerColor(int id) const
+{
+    if (const auto marker = markers_.marker(id)) {
+        return resolvedFrequencyMarkerColor(*marker);
+    }
+    return {};
+}
+
 PixelPoint ChartWidget::markerAnchorPixel(const ChartMarker &marker) const
 {
     if (live_.empty() || live_series_.empty()) {
@@ -627,7 +668,9 @@ void ChartWidget::drawFrequencyMarkers(QCanvasPainter *painter) const
         const PixelPoint pixel = markerAnchorPixel(marker);
         const bool highlight =
             marker.id == hover_marker_id_ || (marker_dragging_ && marker.id == drag_marker_id_);
-        drawFrequencyMarkerShape(painter, marker, pixel, highlight);
+        ChartMarker drawn = marker;
+        drawn.color = resolvedFrequencyMarkerColor(marker);
+        drawFrequencyMarkerShape(painter, drawn, pixel, highlight);
     }
 }
 

@@ -137,6 +137,7 @@ void TestMarkerStyle::sessionRoundTripAndCorruptFallback()
     nanovna::MarkerVisualStyle custom = nanovna::defaultMarkerVisualStyle(nanovna::ChartThemeMode::Dark, 0);
     custom.color = QColor(0x12, 0x34, 0x56);
     custom.colorCustomized = true;
+    custom.matchLineColor = true;
     custom.shape = nanovna::MarkerShape::Diamond;
     custom.size = 11.5;
     model.setVisualStyle(1, custom);
@@ -150,12 +151,15 @@ void TestMarkerStyle::sessionRoundTripAndCorruptFallback()
     QCOMPARE(loaded.marker(1)->shape, nanovna::MarkerShape::Diamond);
     QCOMPARE(loaded.marker(1)->size, 11.5);
     QCOMPARE(loaded.marker(1)->color, QColor(0x12, 0x34, 0x56));
+    QVERIFY(loaded.marker(1)->match_line_color);
+    QVERIFY(!loaded.marker(2)->match_line_color);
     QCOMPARE(loaded.marker(1)->trace_slot, nanovna::MarkerTraceSlot::Secondary);
 
     settings.setValue(QStringLiteral("marker/0/size"), QStringLiteral("nope"));
     settings.setValue(QStringLiteral("marker/0/shape"), QStringLiteral("blob"));
     settings.setValue(QStringLiteral("marker/0/color"), QStringLiteral("not-a-color"));
     settings.setValue(QStringLiteral("marker/0/traceSlot"), QStringLiteral("nope"));
+    settings.setValue(QStringLiteral("marker/0/matchLineColor"), QStringLiteral("maybe"));
     nanovna::MarkerModel corrupt;
     corrupt.addMarker(10000000, {}, QStringLiteral("M1"));
     nanovna::loadMarkerStyles(settings, corrupt, nanovna::ChartThemeMode::Dark);
@@ -163,6 +167,13 @@ void TestMarkerStyle::sessionRoundTripAndCorruptFallback()
     QCOMPARE(corrupt.marker(1)->size, nanovna::kFrequencyMarkerSizeDefault);
     QCOMPARE(corrupt.marker(1)->color, nanovna::defaultFrequencyMarkerColor(nanovna::ChartThemeMode::Dark, 0));
     QCOMPARE(corrupt.marker(1)->trace_slot, nanovna::MarkerTraceSlot::Primary);
+    QVERIFY(!corrupt.marker(1)->match_line_color);
+
+    settings.setValue(QStringLiteral("marker/0/matchLineColor"), QStringLiteral("true"));
+    nanovna::MarkerModel matched;
+    matched.addMarker(10000000, {}, QStringLiteral("M1"));
+    nanovna::loadMarkerStyles(settings, matched, nanovna::ChartThemeMode::Dark);
+    QVERIFY(matched.marker(1)->match_line_color);
 }
 
 void TestMarkerStyle::themeRetargetKeepsCustomColors()

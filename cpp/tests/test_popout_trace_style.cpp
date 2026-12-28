@@ -344,7 +344,7 @@ void TestPopoutTraceStyle::traceStyleDialogRoundTrip()
 
     auto *list = dialog->findChild<QListWidget *>(QStringLiteral("traceStyleList"));
     QVERIFY(list != nullptr);
-    QCOMPARE(list->count(), 4);
+    QCOMPARE(list->count(), 3);
     QVERIFY(selectTraceNamed(dialog, QStringLiteral("Primary Trace")));
     auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"));
     auto *style = dialog->findChild<QComboBox *>(QStringLiteral("traceLineStyle"));
@@ -794,12 +794,11 @@ void TestPopoutTraceStyle::threeTraceChartListsTertiaryAndReverts()
     QApplication::processEvents();
 
     const auto entries = chart->traceStyleEntries();
-    QCOMPARE(static_cast<int>(entries.size()), 4);
+    QCOMPARE(static_cast<int>(entries.size()), 3);
     QCOMPARE(entries[0].name, QStringLiteral("S11 Real (Left Y)"));
     QCOMPARE(entries[1].name, QStringLiteral("S11 Imag (Left Y)"));
     QCOMPARE(entries[2].name, QStringLiteral("S11 Phase (Right Y)"));
     QCOMPARE(entries[2].slot, nanovna::TraceStyleSlot::Tertiary);
-    QCOMPARE(entries[3].name, QStringLiteral("Reference"));
 
     window.showTraceStyleDialogForChart(chart);
     QApplication::processEvents();
@@ -807,7 +806,7 @@ void TestPopoutTraceStyle::threeTraceChartListsTertiaryAndReverts()
     QVERIFY(dialog != nullptr);
     auto *list = dialog->findChild<QListWidget *>(QStringLiteral("traceStyleList"));
     QVERIFY(list != nullptr);
-    QCOMPARE(list->count(), 4);
+    QCOMPARE(list->count(), 3);
     QCOMPARE(list->item(2)->text(), QStringLiteral("S11 Phase (Right Y)"));
 
     QVERIFY(selectTraceNamed(dialog, QStringLiteral("S11 Phase (Right Y)")));
@@ -906,7 +905,7 @@ void TestPopoutTraceStyle::reopenFromAnotherChartUpdatesListWithoutClobberingCan
     QVERIFY(dialog != nullptr);
     auto *list = dialog->findChild<QListWidget *>(QStringLiteral("traceStyleList"));
     QVERIFY(list != nullptr);
-    QCOMPARE(list->count(), 4);
+    QCOMPARE(list->count(), 3);
     QCOMPARE(list->item(2)->text(), QStringLiteral("S11 Phase (Right Y)"));
 
     QVERIFY(selectTraceNamed(dialog, QStringLiteral("S11 Real (Left Y)")));
@@ -922,7 +921,7 @@ void TestPopoutTraceStyle::reopenFromAnotherChartUpdatesListWithoutClobberingCan
     QCOMPARE(dialog->originalStyles(), snapshot);
     list = dialog->findChild<QListWidget *>(QStringLiteral("traceStyleList"));
     QVERIFY(list != nullptr);
-    QVERIFY(list->count() >= 2);
+    QVERIFY(list->count() >= 1);
     QCOMPARE(list->item(0)->text(), QStringLiteral("S11"));
 
     auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("traceStyleCancel"));
@@ -1013,17 +1012,15 @@ void TestPopoutTraceStyle::smithAndLogMagTraceListEntries()
     smith.setPortSweeps(sampleS11(), sampleS21(), {}, {});
     smith.setLiveData(sampleS11());
     auto smith_entries = smith.traceStyleEntries();
-    QCOMPARE(static_cast<int>(smith_entries.size()), 2);
+    QCOMPARE(static_cast<int>(smith_entries.size()), 1);
     QCOMPARE(smith_entries[0].name, QStringLiteral("S11"));
-    QCOMPARE(smith_entries[1].name, QStringLiteral("Reference"));
 
     smith.setOverlayS21(true);
     smith_entries = smith.traceStyleEntries();
-    QCOMPARE(static_cast<int>(smith_entries.size()), 3);
+    QCOMPARE(static_cast<int>(smith_entries.size()), 2);
     QCOMPARE(smith_entries[0].name, QStringLiteral("S11"));
     QCOMPARE(smith_entries[1].name, QStringLiteral("S21"));
     QCOMPARE(smith_entries[1].slot, nanovna::TraceStyleSlot::Overlay);
-    QCOMPARE(smith_entries[2].name, QStringLiteral("Reference"));
 
     nanovna::LogMagChart logmag;
     logmag.setChartKind(nanovna::ChartKind::LogMagS11);
@@ -1034,11 +1031,19 @@ void TestPopoutTraceStyle::smithAndLogMagTraceListEntries()
     overlay.axis = nanovna::OverlayAxis::RightY;
     logmag.setOverlaySettings(overlay);
     const auto logmag_entries = logmag.traceStyleEntries();
-    QCOMPARE(static_cast<int>(logmag_entries.size()), 3);
+    QCOMPARE(static_cast<int>(logmag_entries.size()), 2);
     QCOMPARE(logmag_entries[0].name, QStringLiteral("S11 LogMag (Left Y)"));
     QCOMPARE(logmag_entries[1].name, QStringLiteral("S11 Phase (Right Y)"));
     QCOMPARE(logmag_entries[1].slot, nanovna::TraceStyleSlot::Overlay);
-    QCOMPARE(logmag_entries[2].name, QStringLiteral("Reference"));
+
+    smith.setPortSweeps(sampleS11(), sampleS21(), sampleS11(), sampleS21());
+    smith.setReferenceData(sampleS11());
+    smith_entries = smith.traceStyleEntries();
+    QCOMPARE(smith_entries.back().name, QStringLiteral("Reference"));
+    logmag.setPortSweeps(sampleS11(), sampleS21(), sampleS11(), sampleS21());
+    logmag.setReferenceData(sampleS11());
+    const auto logmag_with_ref = logmag.traceStyleEntries();
+    QCOMPARE(logmag_with_ref.back().name, QStringLiteral("Reference"));
 }
 
 void TestPopoutTraceStyle::overlayChangeRefreshesOpenTraceStyleList()
@@ -1063,7 +1068,7 @@ void TestPopoutTraceStyle::overlayChangeRefreshesOpenTraceStyleList()
     QVERIFY(dialog != nullptr);
     auto *list = dialog->findChild<QListWidget *>(QStringLiteral("traceStyleList"));
     QVERIFY(list != nullptr);
-    QCOMPARE(list->count(), 2);
+    QCOMPARE(list->count(), 1);
     QCOMPARE(list->item(0)->text(), QStringLiteral("S11 LogMag"));
 
     QVERIFY(selectTraceNamed(dialog, QStringLiteral("S11 LogMag")));
@@ -1081,7 +1086,7 @@ void TestPopoutTraceStyle::overlayChangeRefreshesOpenTraceStyleList()
 
     list = dialog->findChild<QListWidget *>(QStringLiteral("traceStyleList"));
     QVERIFY(list != nullptr);
-    QCOMPARE(list->count(), 3);
+    QCOMPARE(list->count(), 2);
     QCOMPARE(list->item(0)->text(), QStringLiteral("S11 LogMag (Left Y)"));
     QCOMPARE(list->item(1)->text(), QStringLiteral("S11 Phase (Right Y)"));
     QCOMPARE(dialog->originalStyles(), snapshot);

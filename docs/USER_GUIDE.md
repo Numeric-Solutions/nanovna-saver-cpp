@@ -353,16 +353,25 @@ Open **View → Trace Style…** or **Trace Style…** on a chart. The dialog us
 an Igor-style two-pane layout: a **Traces** list on the left and live
 **Properties** on the right.
 
-**View → Trace Style…** lists every style slot:
+**View → Trace Style…** lists the style slots that are currently in use:
 
 - **Primary Trace**
 - **Secondary / Overlay Trace**
 - **3rd Trace (Overlay on Re/Im)**
-- **Reference Trace**
+- **Reference Trace** — listed only while a reference sweep is loaded
+  (**File → Load Reference** or **Set Current as Reference**)
 
 A chart context menu lists the traces actually drawn on that pane, for
 example `S11 Real (Left Y)`, `S11 Imag (Left Y)`, `S11 Phase (Right Y)`,
 and `Reference` on an S11 Real / Imag plot with a Right-Y overlay.
+`Reference` appears in **Trace Style…** and in **Show Hidden Traces** /
+**Show Reference** only while a reference sweep is loaded. Clearing the
+reference hides those entries again. The saved Reference Trace style is
+kept in `QSettings` so a later reference load restores the preferred
+color and line settings. If **Trace Style…** is already open when a
+reference sweep is loaded or cleared, the left trace list updates
+immediately and **Cancel** still restores the styles from when the
+dialog opened.
 
 Each selected trace edits color, **Hide trace**, **Connected**, line width
 (`0.5`–`6.0 px`), line style (**Solid**, **Dashed**, **Dotted**, **None**),
@@ -391,13 +400,21 @@ drawing, hover snapping, and frequency-marker hit testing.
 Open **View → Marker Style…**, **Marker Style…** on a chart, or
 **Marker Style…** in the Markers panel. The dialog uses the same
 Igor-style two-pane layout as Trace Style: **M1**, **M2**, … on the left
-with color swatches, and **Color**, **Shape**, and **Size** on the right.
+with color swatches, and **Color**, **Match line color**, **Shape**, and
+**Size** on the right.
 
 Shapes are **Triangle** (default), **Inverted Triangle**, **Circle**,
 **Square**, **Diamond**, and **Cross**. Size accepts decimals from
 `4.0` to `18.0 px` (default `8.0 px`). Color uses the same picker, including
 the **Palette** dropdown and **Original | New** comparison swatch. Default
 colors follow the Dark / Light theme until a marker color is customized.
+**Match line color** is off by default so existing per-marker colors stay
+unchanged. When it is checked, the Color swatch is disabled and the marker
+uses the visible color of the trace it is currently drawn on (`Primary`,
+`Secondary` / `Im` / overlay, or the 3rd overlay). Dragging that marker
+onto another trace, changing the trace color, or switching Dark / Light
+theme updates the marker color immediately. Unchecking **Match line
+color** restores the marker's own Color swatch.
 
 Edits preview live. **Apply**, **Ok**, **Cancel**, and **Reset to
 Defaults** work as labeled. Closing the main window during an unconfirmed
@@ -467,7 +484,9 @@ CSV columns for a 1-port sweep:
 S21 columns are added when 2-port data is present.
 
 **File → Set current sweep as reference** and **Clear reference** control
-the reference traces drawn with the Reference Trace style.
+the reference traces drawn with the Reference Trace style. **Reference**
+appears in **Trace Style…** and hidden-trace menus only while a reference
+sweep is loaded.
 
 ## Help
 

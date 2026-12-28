@@ -33,6 +33,7 @@ MarkerVisualStyle ChartMarker::visualStyle() const
     style.shape = shape;
     style.size = size;
     style.colorCustomized = color_customized;
+    style.matchLineColor = match_line_color;
     return style;
 }
 
@@ -44,6 +45,7 @@ void ChartMarker::applyVisualStyle(const MarkerVisualStyle &style)
     shape = clean.shape;
     size = clean.size;
     color_customized = clean.colorCustomized;
+    match_line_color = clean.matchLineColor;
 }
 
 int MarkerModel::addMarker(std::int64_t freq_hz, QColor color, QString name)

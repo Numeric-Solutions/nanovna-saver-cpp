@@ -424,14 +424,39 @@ void setTraceStyleForSlot(TraceStyleSet &styles, TraceStyleSlot slot, const Trac
     traceStyleForSlot(styles, slot) = style;
 }
 
-std::vector<TraceStyleListEntry> globalTraceStyleEntries()
+std::vector<TraceStyleListEntry> globalTraceStyleEntries(bool include_reference)
 {
-    return {
+    std::vector<TraceStyleListEntry> entries{
         {QStringLiteral("Primary Trace"), TraceStyleSlot::Primary},
         {QStringLiteral("Secondary / Overlay Trace"), TraceStyleSlot::Overlay},
         {QStringLiteral("3rd Trace (Overlay on Re/Im)"), TraceStyleSlot::Tertiary},
-        {QStringLiteral("Reference Trace"), TraceStyleSlot::Reference},
     };
+    if (include_reference) {
+        entries.push_back({QStringLiteral("Reference Trace"), TraceStyleSlot::Reference});
+    }
+    return entries;
+}
+
+QColor resolvedVisibleTraceColor(const TraceStyle &style)
+{
+    const bool draws_line = style.connected && style.lineStyle != LineStyle::None;
+    if (draws_line) {
+        return style.lineColor;
+    }
+    return style.resolvedMarkerColor();
+}
+
+QColor matchedMarkerTraceColor(const TraceStyleSet &styles, MarkerTraceSlot slot)
+{
+    switch (sanitizeMarkerTraceSlot(slot)) {
+    case MarkerTraceSlot::Secondary:
+        return resolvedVisibleTraceColor(styles.overlay);
+    case MarkerTraceSlot::Tertiary:
+        return resolvedVisibleTraceColor(styles.tertiary);
+    case MarkerTraceSlot::Primary:
+        break;
+    }
+    return resolvedVisibleTraceColor(styles.primary);
 }
 
 QString lineStyleName(LineStyle style)

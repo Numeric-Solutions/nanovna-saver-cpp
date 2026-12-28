@@ -22,10 +22,12 @@
 #include "ui/charts/ChartTheme.hpp"
 #include "ui/charts/MarkerModel.hpp"
 #include "ui/charts/MarkerStyle.hpp"
+#include "ui/charts/TraceStyle.hpp"
 
 #include <QDialog>
 #include <vector>
 
+class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
@@ -47,6 +49,7 @@ public:
     void syncLiveMarkers(const std::vector<ChartMarker> &markers);
     void setThemeMode(ChartThemeMode theme);
     void applyThemeChange(ChartThemeMode theme);
+    void setTraceStyles(const TraceStyleSet &styles);
     [[nodiscard]] std::vector<ChartMarker> markers() const;
     [[nodiscard]] std::vector<ChartMarker> originalMarkers() const { return original_; }
 
@@ -71,17 +74,21 @@ private:
     void commitEditorsToCurrent();
     void connectLiveApply();
     void refreshPreview();
+    void syncMatchLineColorEnabled();
     [[nodiscard]] int selectedIndex() const;
     [[nodiscard]] bool markerListMatchesCurrent() const;
     [[nodiscard]] bool editorsMatch(const ChartMarker &marker) const;
     [[nodiscard]] bool sizeEditorHasFocus() const;
+    [[nodiscard]] QColor displayedMarkerColor(const ChartMarker &marker) const;
 
     ChartThemeMode theme_ = ChartThemeMode::Dark;
+    TraceStyleSet trace_styles_ = defaultTraceStyles(ChartThemeMode::Dark);
     std::vector<ChartMarker> original_;
     std::vector<ChartMarker> current_;
     int selected_id_ = 0;
     QListWidget *marker_list_ = nullptr;
     ColorSwatchButton *color_ = nullptr;
+    QCheckBox *match_line_ = nullptr;
     QComboBox *shape_ = nullptr;
     QDoubleSpinBox *size_ = nullptr;
     QLabel *preview_ = nullptr;

@@ -66,6 +66,7 @@ public:
     [[nodiscard]] bool drawsFrequencyMarkers() const override;
     [[nodiscard]] PixelPoint markerAnchorPixel(const ChartMarker &marker) const override;
     [[nodiscard]] bool markerSlotVisible(MarkerTraceSlot slot) const override;
+    [[nodiscard]] TraceStyle markerSlotTraceStyle(MarkerTraceSlot slot) const override;
     [[nodiscard]] MarkerTraceSlot nearestMarkerTraceSlot(std::int64_t freq_hz, double pixel_x, double pixel_y,
                                                          MarkerTraceSlot current) const override;
 

@@ -170,6 +170,22 @@ bool FrequencyChart::markerSlotVisible(MarkerTraceSlot slot) const
     return false;
 }
 
+TraceStyle FrequencyChart::markerSlotTraceStyle(MarkerTraceSlot slot) const
+{
+    switch (sanitizeMarkerTraceSlot(slot)) {
+    case MarkerTraceSlot::Secondary:
+        if (usesSecondaryLeftTrace()) {
+            return trace_styles_.overlay;
+        }
+        return overlayDrawStyle();
+    case MarkerTraceSlot::Tertiary:
+        return trace_styles_.tertiary;
+    case MarkerTraceSlot::Primary:
+        break;
+    }
+    return trace_styles_.primary;
+}
+
 PixelPoint FrequencyChart::markerAnchorPixel(const ChartMarker &marker) const
 {
     const MarkerTraceSlot slot =
@@ -513,7 +529,9 @@ std::vector<TraceStyleListEntry> FrequencyChart::traceStyleEntries() const
         entries.push_back(
             {overlay_name, secondary ? TraceStyleSlot::Tertiary : TraceStyleSlot::Overlay});
     }
-    entries.push_back({QStringLiteral("Reference"), TraceStyleSlot::Reference});
+    if (hasReferenceSweep()) {
+        entries.push_back({QStringLiteral("Reference"), TraceStyleSlot::Reference});
+    }
     return entries;
 }
 

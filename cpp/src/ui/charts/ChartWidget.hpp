@@ -81,6 +81,7 @@ public:
     [[nodiscard]] const std::vector<Datapoint> &liveS21() const noexcept { return live_s21_; }
     [[nodiscard]] const std::vector<Datapoint> &referenceS11() const noexcept { return reference_s11_; }
     [[nodiscard]] const std::vector<Datapoint> &referenceS21() const noexcept { return reference_s21_; }
+    [[nodiscard]] bool hasReferenceSweep() const noexcept;
     [[nodiscard]] virtual PaneOverlaySettings overlaySettings() const { return {}; }
     virtual void setOverlaySettings(const PaneOverlaySettings &settings);
 
@@ -111,6 +112,8 @@ public:
     void refreshHoverFromCursor();
     [[nodiscard]] MarkerHit hoveredFrequencyMarker() const;
     [[nodiscard]] PixelPoint frequencyMarkerPixel(int id) const;
+    [[nodiscard]] QColor resolvedFrequencyMarkerColor(int id) const;
+    [[nodiscard]] QColor resolvedFrequencyMarkerColor(const ChartMarker &marker) const;
     [[nodiscard]] bool markerDragging() const noexcept { return marker_dragging_; }
     [[nodiscard]] bool rubberBandActive() const noexcept { return boxing_; }
     [[nodiscard]] bool panning() const noexcept { return panning_; }
@@ -165,6 +168,7 @@ protected:
                                                                  double pixel_y,
                                                                  MarkerTraceSlot current) const;
     [[nodiscard]] virtual bool markerSlotVisible(MarkerTraceSlot slot) const;
+    [[nodiscard]] virtual TraceStyle markerSlotTraceStyle(MarkerTraceSlot slot) const;
     [[nodiscard]] virtual int visibleMarkerSlotCount() const;
     virtual void snapMarkerDrag(double pixel_x, double pixel_y, MarkerTraceSlot current,
                                 std::int64_t *freq_hz, MarkerTraceSlot *slot) const;

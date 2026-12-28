@@ -890,8 +890,10 @@ void MainWindow::applySweepToCharts()
         marker_panel_->refresh();
     }
     if (marker_style_dialog_ != nullptr && marker_style_dialog_->isVisible() && controller_ != nullptr) {
+        marker_style_dialog_->setTraceStyles(trace_styles_);
         marker_style_dialog_->syncLiveMarkers(controller_->markers().markers());
     }
+    refreshOpenTraceStyleTraceList();
     for (Pane &pane : panes_) {
         if (pane.chart != nullptr) {
             pane.chart->refreshHoverFromCursor();
@@ -919,6 +921,7 @@ void MainWindow::applyTheme()
             trace_style_dialog_->applyThemeChange(layout_.theme);
         }
         if (marker_style_dialog_ != nullptr) {
+            marker_style_dialog_->setTraceStyles(trace_styles_);
             marker_style_dialog_->applyThemeChange(layout_.theme);
         }
     }
@@ -1423,6 +1426,7 @@ void MainWindow::applyTraceStylesToCharts(bool sync_dialog)
         trace_style_dialog_->setThemeMode(layout_.theme);
         trace_style_dialog_->setStyles(trace_styles_);
     }
+    refreshOpenMarkerStyleTraceColors();
 }
 
 void MainWindow::persistTraceStyles()
@@ -1546,10 +1550,34 @@ int MainWindow::paneIndexForChart(const ChartWidget *chart) const
     return -1;
 }
 
+bool MainWindow::hasReferenceSweep() const
+{
+    if (controller_ == nullptr) {
+        return false;
+    }
+    return !controller_->referenceS11().empty() || !controller_->referenceS21().empty();
+}
+
+std::vector<TraceStyleListEntry> MainWindow::globalTraceStyleEntriesForUi() const
+{
+    return globalTraceStyleEntries(hasReferenceSweep());
+}
+
+void MainWindow::refreshOpenMarkerStyleTraceColors()
+{
+    if (marker_style_dialog_ == nullptr || !marker_style_dialog_->isVisible()) {
+        return;
+    }
+    marker_style_dialog_->setTraceStyles(trace_styles_);
+}
+
 void MainWindow::refreshOpenTraceStyleTraceList()
 {
-    if (trace_style_dialog_ == nullptr || !trace_style_dialog_->isVisible()
-        || trace_style_pane_index_ < 0) {
+    if (trace_style_dialog_ == nullptr || !trace_style_dialog_->isVisible()) {
+        return;
+    }
+    if (trace_style_pane_index_ < 0) {
+        trace_style_dialog_->setTraceEntries(globalTraceStyleEntriesForUi());
         return;
     }
     ChartWidget *chart = panes_[static_cast<std::size_t>(trace_style_pane_index_)].chart;
@@ -1561,7 +1589,8 @@ void MainWindow::refreshOpenTraceStyleTraceList()
 
 void MainWindow::presentTraceStyleDialog(ChartWidget *chart)
 {
-    const auto entries = chart != nullptr ? chart->traceStyleEntries() : globalTraceStyleEntries();
+    const auto entries =
+        chart != nullptr ? chart->traceStyleEntries() : globalTraceStyleEntriesForUi();
     trace_style_pane_index_ = paneIndexForChart(chart);
     if (trace_style_dialog_ != nullptr && trace_style_dialog_->isVisible()) {
         trace_style_dialog_->setTraceEntries(entries);
@@ -1948,6 +1977,7 @@ void MainWindow::showMarkerStyleDialog()
         marker_style_dialog_->setThemeMode(layout_.theme);
         marker_style_dialog_->setMarkers(controller_->markers().markers());
     }
+    marker_style_dialog_->setTraceStyles(trace_styles_);
     marker_style_dialog_->beginEdit();
     marker_style_dialog_->show();
     marker_style_dialog_->raise();

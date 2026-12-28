@@ -163,6 +163,9 @@ private:
     void handleTraceQuickEdit(int slot, int field, const TraceStyle &patch);
     void handleTraceQuickEditPreview(int slot, int field, const TraceStyle &patch);
     void refreshOpenTraceStyleTraceList();
+    void refreshOpenMarkerStyleTraceColors();
+    [[nodiscard]] bool hasReferenceSweep() const;
+    [[nodiscard]] std::vector<TraceStyleListEntry> globalTraceStyleEntriesForUi() const;
     [[nodiscard]] int paneIndexForChart(const ChartWidget *chart) const;
     void previewTraceStyles(const TraceStyleSet &styles);
     void commitTraceStyles(const TraceStyleSet &styles);
