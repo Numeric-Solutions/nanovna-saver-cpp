@@ -44,6 +44,9 @@ private slots:
     void medianOddCountEnforcement();
     void combineModeSettingsRoundTrip();
     void freezeHiddenInSingleAndClearedWhenEnteringSingle();
+    void switchingToSingleStopsRunningContinuousSweep();
+    void destroyWhileAveragesFocused();
+    void totalUsesSnappedDevicePointsWhenConnected();
 };
 
 namespace {
@@ -88,14 +91,17 @@ void TestSweepPanel::pointsPerSegAndTotalUpdateAcrossEdits()
     QVERIFY(points->toolTip().contains(QStringLiteral("Points per hardware sweep segment")));
     QVERIFY(points->toolTip().contains(QStringLiteral("PLL")));
 
-    QCOMPARE(total->text(), QStringLiteral("Total: 101 pts"));
+    QCOMPARE(total->text(), QStringLiteral("101 pts"));
+    QLabel *total_label = formLabelFor(&window, total);
+    QVERIFY(total_label != nullptr);
+    QCOMPARE(total_label->text(), QStringLiteral("Total"));
     points->setValue(201);
-    QCOMPARE(total->text(), QStringLiteral("Total: 201 pts"));
+    QCOMPARE(total->text(), QStringLiteral("201 pts"));
     segments->setValue(3);
-    QCOMPARE(total->text(), QStringLiteral("Total: 603 pts"));
+    QCOMPARE(total->text(), QStringLiteral("603 pts"));
     points->setValue(101);
     segments->setValue(2);
-    QCOMPARE(total->text(), QStringLiteral("Total: 202 pts"));
+    QCOMPARE(total->text(), QStringLiteral("202 pts"));
 }
 
 void TestSweepPanel::totalUpdatesOnSettingsRestore()
@@ -121,7 +127,7 @@ void TestSweepPanel::totalUpdatesOnSettingsRestore()
     QVERIFY(total != nullptr);
     QCOMPARE(points->value(), 201);
     QCOMPARE(segments->value(), 4);
-    QCOMPARE(total->text(), QStringLiteral("Total: 804 pts"));
+    QCOMPARE(total->text(), QStringLiteral("804 pts"));
 }
 
 void TestSweepPanel::medianOddCountEnforcement()
@@ -226,6 +232,106 @@ void TestSweepPanel::freezeHiddenInSingleAndClearedWhenEnteringSingle()
     panel.toggleFreezePause();
     QVERIFY(!controller.isPaused());
     QVERIFY(freeze->isHidden());
+}
+
+void TestSweepPanel::switchingToSingleStopsRunningContinuousSweep()
+{
+    nanovna::VnaController controller;
+    nanovna::SerialControlWidget serial(&controller);
+    nanovna::SweepControlWidget panel(&controller);
+    serial.show();
+    panel.show();
+
+    auto *mode = panel.findChild<QComboBox *>(QStringLiteral("sweepMode"));
+    auto *freeze = panel.findChild<QPushButton *>(QStringLiteral("sweepFreeze"));
+    QVERIFY(mode != nullptr);
+    QVERIFY(freeze != nullptr);
+
+    controller.connectReplay();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    serial.refresh();
+    panel.refresh();
+
+    mode->setCurrentIndex(mode->findText(QStringLiteral("Continuous")));
+    panel.startSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isSweeping(), 5000);
+    QVERIFY(!freeze->isHidden());
+
+    freeze->setChecked(true);
+    QVERIFY(controller.isPaused());
+    mode->setCurrentIndex(mode->findText(QStringLiteral("Single")));
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
+    QVERIFY(freeze->isHidden());
+    QVERIFY(!controller.isPaused());
+    QVERIFY(!controller.isFrozen());
+
+    mode->setCurrentIndex(mode->findText(QStringLiteral("Continuous")));
+    panel.startSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isSweeping(), 5000);
+    mode->setCurrentIndex(mode->findText(QStringLiteral("Single")));
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
+    QVERIFY(freeze->isHidden());
+    controller.disconnectDevice();
+}
+
+void TestSweepPanel::destroyWhileAveragesFocused()
+{
+    nanovna::VnaController controller;
+    auto *panel = new nanovna::SweepControlWidget(&controller);
+    panel->show();
+    QApplication::processEvents();
+    auto *averages = panel->findChild<QSpinBox *>(QStringLiteral("sweepAverages"));
+    QVERIFY(averages != nullptr);
+    averages->setFocus();
+    QApplication::processEvents();
+    delete panel;
+}
+
+void TestSweepPanel::totalUsesSnappedDevicePointsWhenConnected()
+{
+    nanovna::VnaController controller;
+    nanovna::SerialControlWidget serial(&controller);
+    nanovna::SweepControlWidget panel(&controller);
+    QObject::connect(&serial, &nanovna::SerialControlWidget::pointsChanged, &panel,
+                     &nanovna::SweepControlWidget::setPointsPerSeg);
+    serial.show();
+    panel.show();
+
+    controller.connectReplay();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    serial.refresh();
+    panel.setPointsPerSeg(serial.points());
+
+    auto *points = serial.findChild<QSpinBox *>(QStringLiteral("serialPoints"));
+    auto *total = panel.findChild<QLabel *>(QStringLiteral("sweepTotalPoints"));
+    QVERIFY(points != nullptr);
+    QVERIFY(total != nullptr);
+
+    points->setValue(150);
+    QMetaObject::invokeMethod(points, "editingFinished");
+    QCOMPARE(serial.points(), 101);
+    QCOMPARE(panel.pointsPerSeg(), 101);
+    QCOMPARE(total->text(), QStringLiteral("101 pts"));
+    QTRY_COMPARE_WITH_TIMEOUT(controller.sweepSettings().points(), 101, 5000);
+
+    points->setValue(201);
+    QMetaObject::invokeMethod(points, "editingFinished");
+    QCOMPARE(serial.points(), 201);
+    points->setValue(202);
+    QMetaObject::invokeMethod(points, "editingFinished");
+    QCOMPARE(serial.points(), 201);
+    QCOMPARE(panel.pointsPerSeg(), 201);
+    QCOMPARE(total->text(), QStringLiteral("201 pts"));
+    QTRY_COMPARE_WITH_TIMEOUT(controller.sweepSettings().points(), 201, 5000);
+
+    controller.disconnectDevice();
+    serial.refresh();
+    controller.connectReplay();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    serial.refresh();
+    panel.setPointsPerSeg(serial.points());
+    QCOMPARE(total->text(), QStringLiteral("%1 pts").arg(serial.points()));
+    controller.disconnectDevice();
 }
 
 QTEST_MAIN(TestSweepPanel)

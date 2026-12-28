@@ -204,6 +204,22 @@ void TestUiModels::legacyTruncatesLoadAsTrimmedMean()
     QCOMPARE(loaded.combine_mode, nanovna::AverageCombineMode::TrimmedMean);
     QCOMPARE(loaded.avg_count, 5);
     QCOMPARE(loaded.trunc_count, 2);
+
+    QSettings unusable(dir.filePath(QStringLiteral("legacy-unusable.ini")), QSettings::IniFormat);
+    unusable.setValue(QStringLiteral("sweep/avgCount"), 2);
+    unusable.setValue(QStringLiteral("sweep/truncCount"), 1);
+    const nanovna::PersistedSweepSettings unusable_loaded = nanovna::loadSweepSettings(unusable);
+    QCOMPARE(unusable_loaded.combine_mode, nanovna::AverageCombineMode::Mean);
+    QCOMPARE(unusable_loaded.avg_count, 2);
+    QCOMPARE(unusable_loaded.trunc_count, 1);
+
+    QSettings too_many(dir.filePath(QStringLiteral("legacy-too-many.ini")), QSettings::IniFormat);
+    too_many.setValue(QStringLiteral("sweep/avgCount"), 5);
+    too_many.setValue(QStringLiteral("sweep/truncCount"), 5);
+    const nanovna::PersistedSweepSettings too_many_loaded = nanovna::loadSweepSettings(too_many);
+    QCOMPARE(too_many_loaded.combine_mode, nanovna::AverageCombineMode::Mean);
+    QCOMPARE(too_many_loaded.avg_count, 5);
+    QCOMPARE(too_many_loaded.trunc_count, 5);
 }
 
 void TestUiModels::invalidCombineModeFallsBackToMean()

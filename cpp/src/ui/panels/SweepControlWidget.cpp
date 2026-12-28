@@ -88,6 +88,7 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
     total_points_label_->setToolTip(
         QStringLiteral("Total sweep points: Points/Seg × Segments"));
     form->addRow(QStringLiteral("Total"), total_points_label_);
+    total_points_label_->setText(QStringLiteral("101 pts"));
     mode_combo_ = new QComboBox(this);
     mode_combo_->setObjectName(QStringLiteral("sweepMode"));
     mode_combo_->setToolTip(QStringLiteral("Single, continuous, or averaged sweep mode"));
@@ -163,6 +164,10 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
         applyRangeToController();
     });
     connect(mode_combo_, &QComboBox::currentIndexChanged, this, [this](int) {
+        if (currentSweepMode() == SweepMode::Single && controller_ != nullptr
+            && controller_->isSweeping()) {
+            controller_->stopSweep();
+        }
         updateFreezeVisibility();
         applyRangeToController();
     });
@@ -218,18 +223,23 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
 
 SweepControlWidget::~SweepControlWidget()
 {
-    if (start_edit_ != nullptr) {
-        disconnect(start_edit_, nullptr, this, nullptr);
-    }
-    if (stop_edit_ != nullptr) {
-        disconnect(stop_edit_, nullptr, this, nullptr);
-    }
-    if (center_edit_ != nullptr) {
-        disconnect(center_edit_, nullptr, this, nullptr);
-    }
-    if (span_edit_ != nullptr) {
-        disconnect(span_edit_, nullptr, this, nullptr);
-    }
+    const auto disconnect_widget = [this](QObject *object) {
+        if (object != nullptr) {
+            disconnect(object, nullptr, this, nullptr);
+        }
+    };
+    disconnect_widget(start_edit_);
+    disconnect_widget(stop_edit_);
+    disconnect_widget(center_edit_);
+    disconnect_widget(span_edit_);
+    disconnect_widget(segments_spin_);
+    disconnect_widget(mode_combo_);
+    disconnect_widget(combine_combo_);
+    disconnect_widget(averages_spin_);
+    disconnect_widget(truncates_spin_);
+    disconnect_widget(sweep_button_);
+    disconnect_widget(stop_button_);
+    disconnect_widget(freeze_button_);
 }
 
 SweepRange SweepControlWidget::currentRange() const
@@ -359,24 +369,17 @@ void SweepControlWidget::applyRangeToController()
     }
     snapAveragesSpin();
     const SweepRange range = last_valid_range_.spanHz() > 0 ? last_valid_range_ : currentRange();
-    int points = controller_->sweepSettings().points();
+    int points = points_per_seg_ > 0 ? points_per_seg_ : controller_->sweepSettings().points();
     if (controller_->isConnected()) {
         const DeviceInfo &info = controller_->deviceInfo();
         if (!info.valid_datapoints.empty()) {
-            int best = info.valid_datapoints.front();
-            int best_delta = std::abs(best - points);
-            for (const int candidate : info.valid_datapoints) {
-                const int delta = std::abs(candidate - points);
-                if (delta < best_delta) {
-                    best = candidate;
-                    best_delta = delta;
-                }
-            }
-            points = best;
+            points = snapDatapointCount(points, info.valid_datapoints);
         } else if (info.datapoints > 0 && points <= 0) {
             points = info.datapoints;
         }
     }
+    points_per_seg_ = std::max(points, 1);
+    updateTotalPoints();
     controller_->setSweepRange(range.start_hz, range.stop_hz, segments_spin_->value(), points);
     controller_->setSweepMode(currentSweepMode(), averages_spin_->value(), truncates_spin_->value());
     controller_->setAverageCombineMode(currentCombineMode());
@@ -443,7 +446,7 @@ void SweepControlWidget::applyPersisted(const PersistedSweepSettings &settings)
     }
     averages_spin_->setValue(settings.avg_count);
     truncates_spin_->setValue(settings.trunc_count);
-    points_per_seg_ = settings.points;
+    setPointsPerSeg(settings.points);
     applyCombineModeUi();
     updateTotalPoints();
     updateFreezeVisibility();
@@ -484,7 +487,11 @@ void SweepControlWidget::refresh()
 
 void SweepControlWidget::setPointsPerSeg(int points)
 {
-    points_per_seg_ = std::max(points, 1);
+    int snapped = std::max(points, 1);
+    if (controller_ != nullptr && controller_->isConnected()) {
+        snapped = snapDatapointCount(snapped, controller_->deviceInfo().valid_datapoints);
+    }
+    points_per_seg_ = std::max(snapped, 1);
     updateTotalPoints();
 }
 
@@ -499,7 +506,7 @@ void SweepControlWidget::updateTotalPoints()
     if (total_points_label_ == nullptr) {
         return;
     }
-    total_points_label_->setText(QStringLiteral("Total: %1 pts").arg(totalPoints()));
+    total_points_label_->setText(QStringLiteral("%1 pts").arg(totalPoints()));
 }
 
 AverageCombineMode SweepControlWidget::currentCombineMode() const

@@ -68,18 +68,20 @@ run a synthetic sweep without USB hardware.
   `3.6 MHz`. Editing Start/Stop updates Center/Span and vice versa.
 - **Segments** — 1–64 stitched segments for more than one device page of
   points.
-- **Total** — live **Total: N pts** readout of **Points/Seg × Segments**.
+- **Total** — live `N pts` readout of **Points/Seg × Segments**.
   It updates immediately when **Points/Seg** or **Segments** changes,
-  including model/preset changes and `QSettings` restore.
+  including model/preset changes and `QSettings` restore. After connect,
+  **Points/Seg** and **Total** use the device's nearest valid point count.
 - **Mode** — **Single**, **Continuous**, or **Averaged**.
 - **Averages** — combining-mode dropdown plus sample-count spin box.
   **Mean** (default) is the complex mean of `Re` and `Im` across sweeps
   at each frequency (1–64). **Trimmed Mean** drops the samples furthest
   from the average, then takes the mean; it needs at least 3 sweeps.
   **Median** is the component-wise median of `Re` and `Im` and rejects
-  single-sweep spikes without losing frequency resolution. **Median**
-  accepts only odd counts `>= 3` (`3, 5, 7, …`); even or smaller values
-  snap to the nearest valid odd count.
+  single-sweep spikes without losing frequency resolution. In **Median**
+  mode the sample-count spin box allows odd values from 3 to 63. Switching
+  to **Median**, stepping, or committing an even count snaps to a valid
+  odd count in that range.
 - **Truncates** — shown for **Trimmed Mean**. Discard this many values
   furthest from the average at each frequency.
 

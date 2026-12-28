@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace {
 
@@ -137,6 +138,25 @@ void TestSweepWorker::combineSweepSampleModes()
         nanovna::combineSweepSamples(spiked, nanovna::AverageCombineMode::Median, 0);
     QVERIFY(std::abs(spike_median.real() - 0.2) < 1e-12);
     QVERIFY(std::abs(spike_median.imag() + 0.1) < 1e-12);
+
+    const std::vector<nanovna::Complex> two_pass = {
+        nanovna::Complex{0.0, 0.0},
+        nanovna::Complex{4.0, -2.0},
+    };
+    const nanovna::Complex two_trim =
+        nanovna::combineSweepSamples(two_pass, nanovna::AverageCombineMode::TrimmedMean, 1);
+    QVERIFY(std::isfinite(two_trim.real()));
+    QVERIFY(std::isfinite(two_trim.imag()));
+
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const std::vector<nanovna::Complex> nan_samples = {
+        nanovna::Complex{0.1, -0.2},
+        nanovna::Complex{nan, 0.0},
+        nanovna::Complex{0.3, -0.1},
+    };
+    const nanovna::Complex nan_median =
+        nanovna::combineSweepSamples(nan_samples, nanovna::AverageCombineMode::Median, 0);
+    QVERIFY(std::isnan(nan_median.real()) || std::isnan(nan_median.imag()));
 }
 
 void TestSweepWorker::snapAverageCountHelpers()
@@ -178,7 +198,8 @@ private:
 };
 
 void runAveragedSweep(nanovna::VNA &vna, nanovna::AverageCombineMode mode, int averages, int truncates,
-                      int segments, std::vector<nanovna::Datapoint> *raw11)
+                      int segments, std::vector<nanovna::Datapoint> *raw11,
+                      std::vector<nanovna::Datapoint> *raw21 = nullptr)
 {
     nanovna::SweepSettings settings(1000000, 2000000, 11, segments);
     settings.setMode(nanovna::SweepMode::Average);
@@ -195,8 +216,21 @@ void runAveragedSweep(nanovna::VNA &vna, nanovna::AverageCombineMode mode, int a
     QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
     QVERIFY(finished.wait(5000));
     *raw11 = worker.rawData11();
+    if (raw21 != nullptr) {
+        *raw21 = worker.rawData21();
+    }
     thread.quit();
     QVERIFY(thread.wait(2000));
+}
+
+void checkAllPoints(const std::vector<nanovna::Datapoint> &data, int expected_size, double re,
+                    double im)
+{
+    QCOMPARE(static_cast<int>(data.size()), expected_size);
+    for (const nanovna::Datapoint &point : data) {
+        QVERIFY(std::abs(point.re - re) < 1e-12);
+        QVERIFY(std::abs(point.im - im) < 1e-12);
+    }
 }
 
 }  // namespace
@@ -205,17 +239,27 @@ void TestSweepWorker::medianAndTrimmedMeanRejectSpikes()
 {
     SpikePassVna median_vna;
     std::vector<nanovna::Datapoint> median_raw;
-    runAveragedSweep(median_vna, nanovna::AverageCombineMode::Median, 3, 0, 1, &median_raw);
-    QCOMPARE(static_cast<int>(median_raw.size()), 11);
-    QVERIFY(std::abs(median_raw.front().re - 0.1) < 1e-12);
-    QVERIFY(std::abs(median_raw.front().im + 0.2) < 1e-12);
+    std::vector<nanovna::Datapoint> median_s21;
+    runAveragedSweep(median_vna, nanovna::AverageCombineMode::Median, 3, 0, 1, &median_raw,
+                     &median_s21);
+    checkAllPoints(median_raw, 11, 0.1, -0.2);
+    checkAllPoints(median_s21, 11, 0.4, 0.1);
 
     SpikePassVna trimmed_vna;
     std::vector<nanovna::Datapoint> trimmed_raw;
-    runAveragedSweep(trimmed_vna, nanovna::AverageCombineMode::TrimmedMean, 3, 1, 2, &trimmed_raw);
-    QCOMPARE(static_cast<int>(trimmed_raw.size()), 22);
-    QVERIFY(std::abs(trimmed_raw.front().re - 0.1) < 1e-12);
-    QVERIFY(std::abs(trimmed_raw.front().im + 0.2) < 1e-12);
+    std::vector<nanovna::Datapoint> trimmed_s21;
+    runAveragedSweep(trimmed_vna, nanovna::AverageCombineMode::TrimmedMean, 3, 1, 2, &trimmed_raw,
+                     &trimmed_s21);
+    checkAllPoints(trimmed_raw, 22, 0.1, -0.2);
+    checkAllPoints(trimmed_s21, 22, 0.4, 0.1);
+
+    SpikePassVna median_multi_vna;
+    std::vector<nanovna::Datapoint> median_multi_raw;
+    std::vector<nanovna::Datapoint> median_multi_s21;
+    runAveragedSweep(median_multi_vna, nanovna::AverageCombineMode::Median, 3, 0, 2, &median_multi_raw,
+                     &median_multi_s21);
+    checkAllPoints(median_multi_raw, 22, 0.1, -0.2);
+    checkAllPoints(median_multi_s21, 22, 0.4, 0.1);
 
     SpikePassVna mean_vna;
     std::vector<nanovna::Datapoint> mean_raw;

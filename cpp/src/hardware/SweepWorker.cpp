@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace nanovna {
 namespace {
@@ -50,6 +51,11 @@ double medianComponent(std::vector<double> values)
 {
     if (values.empty()) {
         return 0.0;
+    }
+    for (const double value : values) {
+        if (std::isnan(value)) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
     }
     std::sort(values.begin(), values.end());
     const std::size_t n = values.size();
@@ -128,7 +134,7 @@ Complex combineSweepSamples(const std::vector<Complex> &values, AverageCombineMo
     if (mode == AverageCombineMode::TrimmedMean) {
         const int averages = static_cast<int>(values.size());
         const int drop = snapTruncateCount(mode, averages, truncates);
-        if (averages >= kTrimmedAverageMin && drop >= 1 && drop < averages) {
+        if (drop >= 1 && drop < averages) {
             std::vector<std::vector<Complex>> rows;
             rows.reserve(values.size());
             for (const Complex &value : values) {
@@ -498,11 +504,6 @@ void SweepWorker::readAveragedSegment(VNA &vna, const SweepSettings &sweep, std:
 
     const AverageCombineMode combine_mode = sweep.properties().combine_mode;
     const int truncates = sweep.properties().truncates;
-    if (combine_mode == AverageCombineMode::TrimmedMean && averages > 1) {
-        const int drop = snapTruncateCount(combine_mode, averages, truncates);
-        acc11 = truncateAverages(acc11, drop);
-        acc21 = truncateAverages(acc21, drop);
-    }
 
     values11->assign(expected, Complex{});
     values21->assign(expected, Complex{});
@@ -518,13 +519,8 @@ void SweepWorker::readAveragedSegment(VNA &vna, const SweepSettings &sweep, std:
             col11.push_back(acc11[r][p]);
             col21.push_back(acc21[r][p]);
         }
-        if (combine_mode == AverageCombineMode::Median) {
-            (*values11)[p] = medianComplex(col11);
-            (*values21)[p] = medianComplex(col21);
-        } else {
-            (*values11)[p] = averageComplex(col11);
-            (*values21)[p] = averageComplex(col21);
-        }
+        (*values11)[p] = combineSweepSamples(col11, combine_mode, truncates);
+        (*values21)[p] = combineSweepSamples(col21, combine_mode, truncates);
     }
 }
 

@@ -20,6 +20,7 @@
 #include "ui/panels/SerialControlWidget.hpp"
 
 #include "core/Formatting.hpp"
+#include "hardware/SweepSettings.h"
 #include "session/VnaController.hpp"
 
 #include <QComboBox>
@@ -123,10 +124,12 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     connect(port_combo_, &QComboBox::currentIndexChanged, this, [this](int) {
         updateModelComboEnabled();
     });
-    connect(points_spin_, &QSpinBox::valueChanged, this, [this](int value) {
-        emit pointsChanged(value);
+    connect(points_spin_, &QSpinBox::valueChanged, this, [this](int) {
+        snapPointsToDevice();
+        emit pointsChanged(points_spin_->value());
     });
     connect(points_spin_, &QSpinBox::editingFinished, this, [this]() {
+        snapPointsToDevice();
         if (controller_ != nullptr && controller_->isConnected()) {
             controller_->setDevicePoints(points_spin_->value());
         }
@@ -244,7 +247,22 @@ void SerialControlWidget::loadReplayFile()
 void SerialControlWidget::setPoints(int points)
 {
     points_spin_->setValue(points);
+    snapPointsToDevice();
     emit pointsChanged(points_spin_->value());
+}
+
+void SerialControlWidget::snapPointsToDevice()
+{
+    if (points_spin_ == nullptr || controller_ == nullptr || !controller_->isConnected()) {
+        return;
+    }
+    const int snapped =
+        snapDatapointCount(points_spin_->value(), controller_->deviceInfo().valid_datapoints);
+    if (snapped == points_spin_->value()) {
+        return;
+    }
+    const QSignalBlocker blocker(points_spin_);
+    points_spin_->setValue(snapped);
 }
 
 int SerialControlWidget::points() const
@@ -323,16 +341,7 @@ void SerialControlWidget::refresh()
     int points = editing_points ? info.datapoints : points_spin_->value();
     if (!editing_points) {
         if (!info.valid_datapoints.empty()) {
-            int best = info.valid_datapoints.front();
-            int best_delta = std::abs(best - points);
-            for (const int candidate : info.valid_datapoints) {
-                const int delta = std::abs(candidate - points);
-                if (delta < best_delta) {
-                    best = candidate;
-                    best_delta = delta;
-                }
-            }
-            points = best;
+            points = snapDatapointCount(points, info.valid_datapoints);
         } else {
             points = std::clamp(points, points_spin_->minimum(), points_spin_->maximum());
         }

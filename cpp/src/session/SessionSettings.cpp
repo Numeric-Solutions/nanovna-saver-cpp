@@ -147,14 +147,16 @@ PersistedSweepSettings loadSweepSettings(const QSettings &settings)
     }
     if (combine_parsed && isValidAverageCombineMode(combine_value)) {
         sweep.combine_mode = averageCombineModeFromInt(combine_value);
-    } else if (!have_combine && sweep.trunc_count > 0) {
-        // Older settings stored Truncates without a combining mode.
+        sweep.avg_count = snapAverageCount(sweep.combine_mode, sweep.avg_count);
+        sweep.trunc_count = snapTruncateCount(sweep.combine_mode, sweep.avg_count, sweep.trunc_count);
+    } else if (!have_combine && sweep.trunc_count > 0 && sweep.avg_count >= kTrimmedAverageMin
+               && sweep.trunc_count < sweep.avg_count) {
+        // Older settings stored a usable Truncates count without a combining mode.
         sweep.combine_mode = AverageCombineMode::TrimmedMean;
+        sweep.trunc_count = snapTruncateCount(sweep.combine_mode, sweep.avg_count, sweep.trunc_count);
     } else {
         sweep.combine_mode = AverageCombineMode::Mean;
     }
-    sweep.avg_count = snapAverageCount(sweep.combine_mode, sweep.avg_count);
-    sweep.trunc_count = snapTruncateCount(sweep.combine_mode, sweep.avg_count, sweep.trunc_count);
     return sweep;
 }
 

@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace nanovna {
@@ -79,6 +80,23 @@ int snapAverageCount(AverageCombineMode mode, int count) noexcept
         }
     }
     return snapped;
+}
+
+int snapDatapointCount(int points, const std::vector<int> &valid_datapoints) noexcept
+{
+    if (valid_datapoints.empty()) {
+        return points;
+    }
+    int best = valid_datapoints.front();
+    int best_delta = std::abs(best - points);
+    for (const int candidate : valid_datapoints) {
+        const int delta = std::abs(candidate - points);
+        if (delta < best_delta) {
+            best = candidate;
+            best_delta = delta;
+        }
+    }
+    return best;
 }
 
 int snapTruncateCount(AverageCombineMode mode, int averages, int truncates) noexcept

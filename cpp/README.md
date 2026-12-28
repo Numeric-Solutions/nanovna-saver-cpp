@@ -217,8 +217,8 @@ Phase 2 CTest suites (MockTransport / ReplayVNA, no USB hardware):
 
 - `test_vna_v1` — ASCII framing, H4 features, detection, errors
 - `test_vna_v2` — register bytes, FIFO decode, LiteVNA/VNA6000 detect and driver overrides
-- `test_sweep_worker` — QThread sweeps, stitching, averaging, calibration,
-  Freeze / Pause / Resume, cancellation
+- `test_sweep_worker` — QThread sweeps, stitching, Mean / Trimmed Mean /
+  Median combining, calibration, Freeze / Pause / Resume, cancellation
 
 ## Phase 3 GPU charts
 
@@ -258,7 +258,7 @@ The main window provides:
   Disconnect, optional Replay Touchstone load, device model / firmware /
   frequency limits, **Points/Seg** and bandwidth
 - Sweep panel: Start / Stop / Center / Span with 64-bit SI sync, segments,
-  live **Total: N pts**, Single / Continuous / Averaged modes, across-sweep
+  live **Total** `N pts`, Single / Continuous / Averaged modes, across-sweep
   **Mean** / **Trimmed Mean** / **Median** combining, Sweep / Stop,
   oscilloscope-style Freeze / Pause (hidden in **Single** mode), and a
   progress bar
@@ -310,8 +310,9 @@ Keyboard shortcuts:
 - `Ctrl+O` — Open Touchstone
 - `Ctrl+S` — Save Touchstone
 - `Ctrl+E` — Export CSV
-- `Space` — Freeze / Pause, unless focus is in a `QLineEdit`, `QSpinBox`,
-  `QComboBox`, or button
+- `Space` — Freeze / Pause in **Continuous** or **Averaged** mode, unless
+  focus is in a `QLineEdit`, `QSpinBox`, `QComboBox`, or button. Hidden
+  and inactive in **Single** mode.
 - `H` — Cycle persistent hover mode (`Off` → `Hover` → `Hover + Crosshairs`)
 - Hold `C` — Momentary hover readout without crosshairs
 - Hold `X` — Momentary hover readout with crosshairs
@@ -325,7 +326,10 @@ Keyboard shortcuts:
 Sweep settings (`start`, `stop`, `segments`, `points`, `mode`, `avgCount`,
 `truncCount`, `combineMode`) and up to eight recent `.s1p` / `.s2p` files
 persist in `QSettings`. Missing or invalid `combineMode` falls back to
-**Mean**. File → Recent Files includes Clear Recent. Serial connect
+**Mean**. Legacy files that stored a usable **Truncates** count without
+`combineMode` load as **Trimmed Mean**; if Truncates cannot drop outliers
+(`averages < 3` or `truncates >= averages`), the load stays on **Mean**.
+File → Recent Files includes Clear Recent. Serial connect
 shows **Connecting…** and ignores duplicate Connect clicks. Help → About
 shows the C++20 / Qt 6.12 Numeric Solutions fork identity, key UI
 highlights, GPL-3.0-or-later license, upstream NanoVNA-Saver attribution,
@@ -367,6 +371,10 @@ Both**. Interactive controls carry one-line tooltips.
   Reference traces until a reference sweep is loaded
 - `test_dual_y_units` — dual-Y wheel/box zoom and Ctrl-pan, Right Y Axis
   Settings sync, and **X Units** / **Y Units** context-menu actions
+- `test_sweep_panel` — **Points/Seg** and **Total** `N pts` updates,
+  combining-mode odd-count snapping, settings restore, Freeze / Pause
+  visibility, and stopping a running Continuous sweep when switching to
+  **Single**
 - `test_build_script_syntax` / `test_build_script_help` — `scripts/build.sh`
   parses and prints usage
 

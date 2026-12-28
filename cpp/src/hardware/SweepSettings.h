@@ -57,6 +57,7 @@ inline constexpr int kTruncateCountMax = 32;
 [[nodiscard]] int averageCountStep(AverageCombineMode mode) noexcept;
 [[nodiscard]] int snapAverageCount(AverageCombineMode mode, int count) noexcept;
 [[nodiscard]] int snapTruncateCount(AverageCombineMode mode, int averages, int truncates) noexcept;
+[[nodiscard]] int snapDatapointCount(int points, const std::vector<int> &valid_datapoints) noexcept;
 
 struct SweepProperties {
     QString name;

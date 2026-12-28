@@ -57,6 +57,7 @@ private:
 
     void updateModelComboEnabled();
     [[nodiscard]] bool replaySelected() const;
+    void snapPointsToDevice();
 
     VnaController *controller_ = nullptr;
     QComboBox *port_combo_ = nullptr;
