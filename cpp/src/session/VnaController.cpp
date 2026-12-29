@@ -63,6 +63,7 @@ void VnaController::ensureThread()
     worker_->moveToThread(thread_);
     SweepWorker *sweep = worker_->sweepWorker();
     sweep->moveToThread(thread_);
+    sweep->bindLiveStartGeneration(&start_generation_);
 
     connect(worker_, &HardwareWorker::connected, this, [this](const DeviceInfo &info) {
         device_ = info;
@@ -366,6 +367,9 @@ void VnaController::startSweep()
     user_stop_requested_ = false;
     const int generation = start_generation_.load() + 1;
     start_generation_.store(generation);
+    if (SweepWorker *sweep = sweepWorker()) {
+        sweep->setExpectedStartGeneration(generation);
+    }
     pending_start_ = true;
     SweepSettings copy = sweep_.copy();
     copy.setCalibration(active_cal_);
@@ -380,11 +384,19 @@ void VnaController::startSweep()
             if (generation != start_generation_.load()) {
                 return;
             }
+            if (before_worker_start_hook_) {
+                before_worker_start_hook_();
+            }
             worker_->startSweep();
         },
         Qt::QueuedConnection);
     progress_ = 0.0;
     emit sweepStarted();
+}
+
+void VnaController::setBeforeWorkerStartHookForTest(std::function<void()> hook)
+{
+    before_worker_start_hook_ = std::move(hook);
 }
 
 void VnaController::stopSweep()

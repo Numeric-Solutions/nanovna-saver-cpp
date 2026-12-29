@@ -28,8 +28,11 @@
 #include <QTextStream>
 #include <QtTest>
 
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 
 class TestVnaController : public QObject
 {
@@ -46,6 +49,7 @@ private slots:
     void referenceAndTouchstoneRoundTrip();
     void s2pWritesZeroS12S22AndFailedSaveKeepsFile();
     void continuousStartStopAndDisconnectDoNotDeadlock();
+    void stopBetweenGenerationCheckAndStartDoesNotLoseCancel();
     void boundedReplayContinuousMode();
     void disconnectAndDestroyWhileSweeping();
     void vna6000OverrideSweepsToSixGigahertz();
@@ -321,6 +325,61 @@ void TestVnaController::continuousStartStopAndDisconnectDoNotDeadlock()
     controller.startSweep();
     controller.disconnectDevice();
     QVERIFY(!controller.isConnected());
+}
+
+void TestVnaController::stopBetweenGenerationCheckAndStartDoesNotLoseCancel()
+{
+    nanovna::VnaController controller;
+    controller.connectReplay();
+    QVERIFY(waitConnected(controller));
+    controller.setSweepRange(1000000, 2000000, 1, 11);
+    controller.setSweepMode(nanovna::SweepMode::Continuous);
+
+    struct StartLatch {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool reached_start_window = false;
+        bool release_start = false;
+    };
+    const auto latch = std::make_shared<StartLatch>();
+    const auto release_latch = [latch]() {
+        {
+            std::lock_guard<std::mutex> lock(latch->mutex);
+            latch->release_start = true;
+        }
+        latch->cv.notify_all();
+    };
+    controller.setBeforeWorkerStartHookForTest([latch]() {
+        std::unique_lock<std::mutex> lock(latch->mutex);
+        latch->reached_start_window = true;
+        latch->cv.notify_all();
+        latch->cv.wait_for(lock, std::chrono::seconds(5),
+                           [latch]() { return latch->release_start; });
+    });
+
+    controller.startSweep();
+    bool reached = false;
+    {
+        std::unique_lock<std::mutex> lock(latch->mutex);
+        reached = latch->cv.wait_for(lock, std::chrono::seconds(5),
+                                     [latch]() { return latch->reached_start_window; });
+    }
+    if (!reached) {
+        release_latch();
+        controller.setBeforeWorkerStartHookForTest({});
+        QFAIL("worker did not reach the start window");
+    }
+
+    // Worker has passed the generation check and has not yet entered
+    // startSweep(), so it still looks idle to cancelPendingStart().
+    controller.stopSweep();
+    release_latch();
+
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 2000);
+    QTest::qWait(150);
+    QVERIFY(!controller.isSweeping());
+    controller.setBeforeWorkerStartHookForTest({});
+    controller.disconnectDevice();
 }
 
 void TestVnaController::boundedReplayContinuousMode()

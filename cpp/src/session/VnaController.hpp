@@ -143,6 +143,11 @@ public:
 
     void shutdown();
 
+    // Test-only latch: invoked on the worker thread after the start generation
+    // check and before HardwareWorker::startSweep(). Lets a regression test
+    // force Stop into that window.
+    void setBeforeWorkerStartHookForTest(std::function<void()> hook);
+
 signals:
     void portsChanged();
     void connectingChanged(bool connecting);
@@ -195,6 +200,7 @@ private:
     std::shared_ptr<Calibration> active_cal_;
     MarkerModel markers_;
     std::atomic<int> start_generation_{0};
+    std::function<void()> before_worker_start_hook_;
     double progress_ = 0.0;
     int pending_points_ = 0;
     int pending_bandwidth_hz_ = 0;

@@ -405,11 +405,13 @@ set_tests_properties(test_help_about PROPERTIES
 )
 
 if(NANOVNA_ENABLE_SANITIZERS)
-    # Source of truth for sanitizer runtime options. Per-test ENVIRONMENT
-    # overrides inherited ASAN_OPTIONS / UBSAN_OPTIONS / LSAN_OPTIONS, so
-    # CTest, CI, and the sanitize preset all pick these up. Leak detection
-    # stays on; LSAN exitcode=23 prevents an inherited exitcode=0 from
-    # hiding leaks. Halt on the first report so CTest fails.
+    # Must stay at the end of this file so every test registered above
+    # receives the sanitizer environment. Source of truth for sanitizer
+    # runtime options. Per-test ENVIRONMENT overrides inherited
+    # ASAN_OPTIONS / UBSAN_OPTIONS / LSAN_OPTIONS, so CTest, CI, and the
+    # sanitize preset all pick these up. Leak detection stays on; LSAN
+    # exitcode=23 prevents an inherited exitcode=0 from hiding leaks.
+    # Halt on the first report so CTest fails.
     set(nanovna_asan_options
         "detect_leaks=1:halt_on_error=1:abort_on_error=1:detect_stack_use_after_return=1:check_initialization_order=1")
     set(nanovna_ubsan_options "halt_on_error=1:print_stacktrace=1")

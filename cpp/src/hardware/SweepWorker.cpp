@@ -288,9 +288,27 @@ void SweepWorker::waitUntilIdle(int timeout_ms)
     }
 }
 
+void SweepWorker::bindLiveStartGeneration(std::atomic<int> *live_generation)
+{
+    live_start_generation_.store(live_generation);
+}
+
+void SweepWorker::setExpectedStartGeneration(int generation)
+{
+    expected_start_generation_.store(generation);
+}
+
 bool SweepWorker::shouldStop() const
 {
-    return stop_.load();
+    if (stop_.load()) {
+        return true;
+    }
+    // A Stop that lands after the controller's generation check but before
+    // startSweep() leaves the worker idle, so requestStop() is never sent.
+    // Treat a stale start generation as cancellation so that lost Stop still
+    // aborts the sweep.
+    const std::atomic<int> *live = live_start_generation_.load();
+    return live != nullptr && expected_start_generation_.load() != live->load();
 }
 
 bool SweepWorker::interruptibleSleep(int ms)
@@ -310,7 +328,7 @@ bool SweepWorker::interruptibleSleep(int ms)
 void SweepWorker::waitIfPaused()
 {
     QMutexLocker lock(&mutex_);
-    while (paused_.load() && !stop_.load()) {
+    while (paused_.load() && !shouldStop()) {
         pause_cv_.wait(&mutex_, 50);
     }
 }
@@ -362,7 +380,7 @@ void SweepWorker::finishRun()
 void SweepWorker::startSweep()
 {
     state_.store(State::PendingStart);
-    if (stop_.load()) {
+    if (shouldStop()) {
         emit sweepFinished();
         finishRun();
         return;
