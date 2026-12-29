@@ -85,7 +85,10 @@ public:
     // generation captured for this start. That closes the window where Stop
     // arrives after the controller has decided the worker is still idle.
     void bindLiveStartGeneration(std::atomic<int> *live_generation);
-    void setExpectedStartGeneration(int generation);
+    // Worker thread only. Records this start's generation and clears a leftover
+    // stop_ from a previous cancel. Safe because a real Stop has already
+    // advanced the live generation, so shouldStop() still sees the cancel.
+    void beginStart(int generation);
 
 public slots:
     void startSweep();
@@ -93,7 +96,7 @@ public slots:
 signals:
     void progressChanged(double percent);
     void sweepUpdated();
-    void sweepFinished();
+    void sweepFinished(int start_generation);
     void errorOccurred(const QString &message);
 
 private:
@@ -117,6 +120,7 @@ private:
                           std::vector<Datapoint> *out21) const;
     void emitProgress(double percent);
     void emitUpdated();
+    void emitSweepFinished();
     void finishRun();
 
     VNA *vna_ = nullptr;

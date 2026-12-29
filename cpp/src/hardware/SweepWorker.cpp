@@ -293,9 +293,15 @@ void SweepWorker::bindLiveStartGeneration(std::atomic<int> *live_generation)
     live_start_generation_.store(live_generation);
 }
 
-void SweepWorker::setExpectedStartGeneration(int generation)
+void SweepWorker::beginStart(int generation)
 {
+    stop_.store(false);
     expected_start_generation_.store(generation);
+}
+
+void SweepWorker::emitSweepFinished()
+{
+    emit sweepFinished(expected_start_generation_.load());
 }
 
 bool SweepWorker::shouldStop() const
@@ -381,7 +387,7 @@ void SweepWorker::startSweep()
 {
     state_.store(State::PendingStart);
     if (shouldStop()) {
-        emit sweepFinished();
+        emitSweepFinished();
         finishRun();
         return;
     }
@@ -400,12 +406,12 @@ void SweepWorker::startSweep()
         }
         if (vna == nullptr || !vna->connected()) {
             emit errorOccurred(QStringLiteral("Attempted to sweep without a connected VNA"));
-            emit sweepFinished();
+            emitSweepFinished();
             finishRun();
             return;
         }
         if (shouldStop()) {
-            emit sweepFinished();
+            emitSweepFinished();
             finishRun();
             return;
         }
@@ -418,11 +424,11 @@ void SweepWorker::startSweep()
             vna->resetSweep(sweep.startHz(), sweep.endHz());
         }
         emitProgress(100.0);
-        emit sweepFinished();
+        emitSweepFinished();
     } catch (const std::exception &ex) {
         emit errorOccurred(QStringLiteral("ERROR during sweep\n\nStopped\n\n%1")
                                .arg(QString::fromUtf8(ex.what())));
-        emit sweepFinished();
+        emitSweepFinished();
     }
     finishRun();
 }
