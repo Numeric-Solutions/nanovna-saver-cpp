@@ -403,3 +403,23 @@ set_tests_properties(test_help_about PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 60
 )
+
+if(NANOVNA_ENABLE_SANITIZERS)
+    # Source of truth for sanitizer runtime options. Per-test ENVIRONMENT
+    # overrides inherited ASAN_OPTIONS / UBSAN_OPTIONS / LSAN_OPTIONS, so
+    # CTest, CI, and the sanitize preset all pick these up. Leak detection
+    # stays on; LSAN exitcode=23 prevents an inherited exitcode=0 from
+    # hiding leaks. Halt on the first report so CTest fails.
+    set(nanovna_asan_options
+        "detect_leaks=1:halt_on_error=1:abort_on_error=1:detect_stack_use_after_return=1:check_initialization_order=1")
+    set(nanovna_ubsan_options "halt_on_error=1:print_stacktrace=1")
+    set(nanovna_lsan_options "exitcode=23")
+    get_property(nanovna_test_names DIRECTORY PROPERTY TESTS)
+    foreach(nanovna_test_name IN LISTS nanovna_test_names)
+        set_property(TEST ${nanovna_test_name} APPEND PROPERTY ENVIRONMENT
+            "ASAN_OPTIONS=${nanovna_asan_options}"
+            "UBSAN_OPTIONS=${nanovna_ubsan_options}"
+            "LSAN_OPTIONS=${nanovna_lsan_options}"
+        )
+    endforeach()
+endif()

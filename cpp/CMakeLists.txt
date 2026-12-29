@@ -323,18 +323,3 @@ nanovna_set_warnings(nanovna-saver-cpp)
 
 enable_testing()
 add_subdirectory(tests)
-
-if(NANOVNA_ENABLE_SANITIZERS)
-    # Leak detection stays on. Halt on the first ASan/UBSan report so CTest
-    # fails instead of continuing after a recoverable diagnostic.
-    set(nanovna_asan_options
-        "detect_leaks=1:halt_on_error=1:abort_on_error=1:detect_stack_use_after_return=1:check_initialization_order=1")
-    set(nanovna_ubsan_options "halt_on_error=1:print_stacktrace=1")
-    get_property(nanovna_test_names DIRECTORY tests PROPERTY TESTS)
-    foreach(nanovna_test_name IN LISTS nanovna_test_names)
-        set_property(TEST ${nanovna_test_name} DIRECTORY tests APPEND PROPERTY ENVIRONMENT
-            "ASAN_OPTIONS=${nanovna_asan_options}"
-            "UBSAN_OPTIONS=${nanovna_ubsan_options}"
-        )
-    endforeach()
-endif()

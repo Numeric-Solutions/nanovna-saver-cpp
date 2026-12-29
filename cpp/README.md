@@ -131,19 +131,23 @@ cmake -S cpp -B cpp/build-sanitize -G Ninja \
   -DCMAKE_PREFIX_PATH=/path/to/Qt/6.12.1/gcc_64 \
   -DNANOVNA_ENABLE_SANITIZERS=ON
 cmake --build cpp/build-sanitize
-ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1:detect_stack_use_after_return=1:check_initialization_order=1 \
-UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 QT_QPA_PLATFORM=offscreen ctest --test-dir cpp/build-sanitize --output-on-failure
 ```
 
+CMake pins `ASAN_OPTIONS`, `UBSAN_OPTIONS`, and `LSAN_OPTIONS` on every
+CTest case when `NANOVNA_ENABLE_SANITIZERS=ON`. Those per-test values are
+the source of truth and override inherited environment variables.
+
 ```bash
-cmake --preset sanitize -S cpp -DCMAKE_PREFIX_PATH=/path/to/Qt/6.12.1/gcc_64
+cd cpp
+cmake --preset sanitize -DCMAKE_PREFIX_PATH=/path/to/Qt/6.12.1/gcc_64
 cmake --build --preset sanitize
 ctest --preset sanitize
 ```
 
-GitHub Actions runs this sanitizer suite on every push and pull request
-as **Linux Qt 6.12 ASan+UBSan**, alongside the existing Release job.
+GitHub Actions runs this sanitizer suite on pushes to `main` and on every
+pull request as **Linux Qt 6.12 ASan+UBSan**, alongside the existing
+Release job.
 
 Build without HDF5:
 

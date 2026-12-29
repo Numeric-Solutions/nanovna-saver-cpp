@@ -202,8 +202,11 @@ cmake_args=(
 )
 if ((do_sanitize)); then
     cmake_args+=("-DNANOVNA_ENABLE_SANITIZERS=ON")
+    # CTest uses the per-test ENVIRONMENT set in cpp/tests/CMakeLists.txt.
+    # These exports apply to --run of the instrumented application.
     export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1:halt_on_error=1:abort_on_error=1:detect_stack_use_after_return=1:check_initialization_order=1}"
     export UBSAN_OPTIONS="${UBSAN_OPTIONS:-halt_on_error=1:print_stacktrace=1}"
+    export LSAN_OPTIONS="${LSAN_OPTIONS:-exitcode=23}"
 fi
 if [[ -n "${qt_prefix}" ]]; then
     cmake_args+=("-DCMAKE_PREFIX_PATH=${qt_prefix}")
