@@ -1,14 +1,8 @@
-# For most projects, this workflow file will not need changing; you simply need
-# to commit it to your repository.
-#
-# You may wish to alter this file to override the set of languages analyzed,
-# or to provide custom queries or build logic.
-#
-# ******** NOTE ********
-# We have attempted to detect the languages in your repository. Please check
-# the `language` matrix defined below to confirm you have the correct set of
-# supported CodeQL languages.
-#
+# CodeQL analysis for the Python reference app and the Qt 6 / C++ port.
+# Copyright (C) 2019, 2020 Rune B. Broberg
+# Copyright (C) 2020ff NanoVNA-Saver Authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 name: "CodeQL"
 
 on:
@@ -24,6 +18,7 @@ jobs:
   analyze:
     name: Analyze
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       actions: read
       contents: read
@@ -32,41 +27,104 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [ 'python' ]
-        # CodeQL supports [ 'cpp', 'csharp', 'go', 'java', 'javascript', 'python', 'ruby' ]
-        # Learn more about CodeQL language support at https://aka.ms/codeql-docs/language-support
+        include:
+          # Existing Python scan: no compile step, default query suite.
+          - language: python
+            build-mode: none
+          # C/C++ needs the same Qt 6.12 Release build as Linux CI.
+          # Autobuild cannot find that Qt install, so the build is manual.
+          - language: c-cpp
+            build-mode: manual
+            queries: security-extended
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
 
-    # Initializes the CodeQL tools for scanning.
+    - name: Install Linux GL / XKB / Wayland packages
+      if: matrix.build-mode == 'manual'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          ninja-build \
+          pkg-config \
+          libhdf5-dev \
+          libgl1-mesa-dev \
+          libglu1-mesa-dev \
+          libegl1-mesa-dev \
+          libgles2-mesa-dev \
+          libvulkan-dev \
+          libxkbcommon-dev \
+          libxkbcommon-x11-dev \
+          libwayland-dev \
+          '^libxcb.*-dev' \
+          libx11-xcb-dev \
+          libfontconfig1-dev \
+          libdbus-1-3 \
+          libxcb-cursor0 \
+          libxcb-icccm4 \
+          libxcb-image0 \
+          libxcb-keysyms1 \
+          libxcb-randr0 \
+          libxcb-render-util0 \
+          libxcb-shape0 \
+          libxcb-xinerama0 \
+          libxcb-xkb1
+
+    - name: Install Qt 6.12.1
+      if: matrix.build-mode == 'manual'
+      uses: jurplel/install-qt-action@v4
+      with:
+        version: "6.12.1"
+        host: linux
+        target: desktop
+        arch: linux_gcc_64
+        modules: "qtserialport qtcanvaspainter qtshadertools"
+        cache: true
+        install-deps: true
+
     - name: Initialize CodeQL
-      uses: github/codeql-action/init@v2
+      if: matrix.language != 'c-cpp'
+      uses: github/codeql-action/init@v4
       with:
         languages: ${{ matrix.language }}
-        # If you wish to specify custom queries, you can do so here or in a config file.
-        # By default, queries listed here will override any specified in a config file.
-        # Prefix the list here with "+" to use these queries and those in the config file.
+        build-mode: ${{ matrix.build-mode }}
+        config-file: .github/codeql/codeql-config.yml
 
-        # Details on CodeQL's query packs refer to : https://docs.github.com/en/code-security/code-scanning/automatically-scanning-your-code-for-vulnerabilities-and-errors/configuring-code-scanning#using-queries-in-ql-packs
-        # queries: security-extended,security-and-quality
+    - name: Initialize CodeQL (C/C++)
+      if: matrix.language == 'c-cpp'
+      uses: github/codeql-action/init@v4
+      with:
+        languages: ${{ matrix.language }}
+        build-mode: ${{ matrix.build-mode }}
+        config-file: .github/codeql/codeql-config.yml
+        queries: ${{ matrix.queries }}
 
-
-    # Autobuild attempts to build any compiled languages  (C/C++, C#, or Java).
-    # If this step fails, then you should remove it and run the build manually (see below)
-    - name: Autobuild
-      uses: github/codeql-action/autobuild@v2
-
-    # ℹ️ Command-line programs to run using the OS shell.
-    # 📚 See https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idstepsrun
-
-    #   If the Autobuild fails above, remove it and uncomment the following three lines.
-    #   modify them (or add more) to build your code if your project, please refer to the EXAMPLE below for guidance.
-
-    # - run: |
-    #   echo "Run, Build Application using script"
-    #   ./location_of_script_within_repo/buildscript.sh
+    - name: Build C++ Release
+      if: matrix.build-mode == 'manual'
+      working-directory: cpp
+      run: |
+        cmake -S . -B build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_PREFIX_PATH="${{ env.QT_ROOT_DIR }}" \
+          -DNANOVNA_ENABLE_IGOR_H5XP=ON
+        cmake --build build --parallel
 
     - name: Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@v2
+      uses: github/codeql-action/analyze@v4
+      with:
+        category: "/language:${{ matrix.language }}"
+        output: sarif-results
+        # C++ results are filtered below before upload. Python uploads here.
+        upload: ${{ matrix.language == 'c-cpp' && 'failure-only' || 'always' }}
+
+    - name: Exclude vendored and generated C++ results
+      if: matrix.language == 'c-cpp'
+      run: python3 .github/codeql/filter_sarif.py sarif-results
+
+    - name: Upload filtered C++ SARIF
+      if: matrix.language == 'c-cpp'
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: sarif-results
+        category: "/language:${{ matrix.language }}"
