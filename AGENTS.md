@@ -125,4 +125,7 @@ compare numerical results within documented tolerances.
 
 ## Build (C++ port)
 
-See [`cpp/README.md`](cpp/README.md).
+See [`cpp/README.md`](cpp/README.md). Linux CI builds Release and, in a
+separate job, Debug with ASan + UBSan (`-DNANOVNA_ENABLE_SANITIZERS=ON`).
+Reproduce the sanitizer suite locally with `./scripts/build.sh --sanitize`
+or `cmake --preset sanitize` from `cpp/`.
