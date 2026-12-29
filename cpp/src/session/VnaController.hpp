@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 class QThread;
@@ -143,6 +144,17 @@ public:
 
     void shutdown();
 
+    // Test-only hooks. Set or clear the start hook only while the controller
+    // is idle (no pending start and the worker is not sweeping). The cancel
+    // hook may be installed while a sweep is running so a test can delay
+    // requestStop() until the worker has gone idle. The start hook runs on
+    // the worker thread after the generation checks and beginStart(),
+    // immediately before HardwareWorker::startSweep(). The cancel hook runs
+    // on the GUI thread after the live generation is bumped and before
+    // requestStop() if the worker was busy when the generation was bumped.
+    void setBeforeWorkerStartHookForTest(std::function<void()> hook);
+    void setAfterCancelGenerationBumpHookForTest(std::function<void()> hook);
+
 signals:
     void portsChanged();
     void connectingChanged(bool connecting);
@@ -195,6 +207,10 @@ private:
     std::shared_ptr<Calibration> active_cal_;
     MarkerModel markers_;
     std::atomic<int> start_generation_{0};
+    int pending_start_generation_ = 0;
+    mutable std::mutex test_hook_mutex_;
+    std::function<void()> before_worker_start_hook_;
+    std::function<void()> after_cancel_generation_bump_hook_;
     double progress_ = 0.0;
     int pending_points_ = 0;
     int pending_bandwidth_hz_ = 0;

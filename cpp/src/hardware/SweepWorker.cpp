@@ -288,9 +288,33 @@ void SweepWorker::waitUntilIdle(int timeout_ms)
     }
 }
 
+void SweepWorker::bindLiveStartGeneration(std::atomic<int> *live_generation)
+{
+    live_start_generation_.store(live_generation);
+}
+
+void SweepWorker::beginStart(int generation)
+{
+    stop_.store(false);
+    expected_start_generation_.store(generation);
+}
+
+void SweepWorker::emitSweepFinished()
+{
+    emit sweepFinished(expected_start_generation_.load());
+}
+
 bool SweepWorker::shouldStop() const
 {
-    return stop_.load();
+    if (stop_.load()) {
+        return true;
+    }
+    // A Stop that lands after the controller's generation check but before
+    // startSweep() leaves the worker idle, so requestStop() is never sent.
+    // Treat a stale start generation as cancellation so that lost Stop still
+    // aborts the sweep.
+    const std::atomic<int> *live = live_start_generation_.load();
+    return live != nullptr && expected_start_generation_.load() != live->load();
 }
 
 bool SweepWorker::interruptibleSleep(int ms)
@@ -310,7 +334,7 @@ bool SweepWorker::interruptibleSleep(int ms)
 void SweepWorker::waitIfPaused()
 {
     QMutexLocker lock(&mutex_);
-    while (paused_.load() && !stop_.load()) {
+    while (paused_.load() && !shouldStop()) {
         pause_cv_.wait(&mutex_, 50);
     }
 }
@@ -362,8 +386,8 @@ void SweepWorker::finishRun()
 void SweepWorker::startSweep()
 {
     state_.store(State::PendingStart);
-    if (stop_.load()) {
-        emit sweepFinished();
+    if (shouldStop()) {
+        emitSweepFinished();
         finishRun();
         return;
     }
@@ -382,12 +406,12 @@ void SweepWorker::startSweep()
         }
         if (vna == nullptr || !vna->connected()) {
             emit errorOccurred(QStringLiteral("Attempted to sweep without a connected VNA"));
-            emit sweepFinished();
+            emitSweepFinished();
             finishRun();
             return;
         }
         if (shouldStop()) {
-            emit sweepFinished();
+            emitSweepFinished();
             finishRun();
             return;
         }
@@ -400,11 +424,11 @@ void SweepWorker::startSweep()
             vna->resetSweep(sweep.startHz(), sweep.endHz());
         }
         emitProgress(100.0);
-        emit sweepFinished();
+        emitSweepFinished();
     } catch (const std::exception &ex) {
         emit errorOccurred(QStringLiteral("ERROR during sweep\n\nStopped\n\n%1")
                                .arg(QString::fromUtf8(ex.what())));
-        emit sweepFinished();
+        emitSweepFinished();
     }
     finishRun();
 }

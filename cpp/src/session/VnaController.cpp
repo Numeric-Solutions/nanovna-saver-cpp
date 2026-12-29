@@ -63,6 +63,7 @@ void VnaController::ensureThread()
     worker_->moveToThread(thread_);
     SweepWorker *sweep = worker_->sweepWorker();
     sweep->moveToThread(thread_);
+    sweep->bindLiveStartGeneration(&start_generation_);
 
     connect(worker_, &HardwareWorker::connected, this, [this](const DeviceInfo &info) {
         device_ = info;
@@ -95,7 +96,13 @@ void VnaController::ensureThread()
     });
     connect(worker_, &HardwareWorker::errorOccurred, this, &VnaController::errorOccurred);
     connect(sweep, &SweepWorker::sweepUpdated, this, [this]() { scheduleSweepFlush(false); });
-    connect(sweep, &SweepWorker::sweepFinished, this, [this]() {
+    connect(sweep, &SweepWorker::sweepFinished, this, [this](int start_generation) {
+        // A cancelled start can finish after a newer start is already pending.
+        // Ignore that stale queued signal so it cannot clear the new run.
+        if (pending_start_ && start_generation != 0
+            && start_generation != pending_start_generation_) {
+            return;
+        }
         pending_start_ = false;
         progress_ = 100.0;
         copySweepData(true);
@@ -169,8 +176,23 @@ void VnaController::cancelPendingStart()
     start_generation_.fetch_add(1);
     pending_start_ = false;
     user_stop_requested_ = true;
-    if (SweepWorker *sweep = sweepWorker()) {
-        if (sweep->isRunning() || sweep->state() == SweepWorker::State::PendingStart) {
+    std::function<void()> after_bump_hook;
+    {
+        std::lock_guard<std::mutex> lock(test_hook_mutex_);
+        after_bump_hook = after_cancel_generation_bump_hook_;
+    }
+    SweepWorker *sweep = sweepWorker();
+    const bool worker_busy =
+        sweep != nullptr
+        && (sweep->isRunning() || sweep->state() == SweepWorker::State::PendingStart);
+    if (after_bump_hook) {
+        after_bump_hook();
+    }
+    if (sweep != nullptr) {
+        // Always requestStop when the worker looked busy, even if it went idle
+        // after the generation bump. finishRun() clears stop_, so a late
+        // requestStop() can otherwise leave stop_ set for the next start.
+        if (worker_busy) {
             sweep->requestStop();
         }
         sweep->setPaused(false);
@@ -366,6 +388,7 @@ void VnaController::startSweep()
     user_stop_requested_ = false;
     const int generation = start_generation_.load() + 1;
     start_generation_.store(generation);
+    pending_start_generation_ = generation;
     pending_start_ = true;
     SweepSettings copy = sweep_.copy();
     copy.setCalibration(active_cal_);
@@ -375,16 +398,39 @@ void VnaController::startSweep()
             if (generation != start_generation_.load()) {
                 return;
             }
+            if (SweepWorker *sweep = sweepWorker()) {
+                sweep->beginStart(generation);
+            }
             worker_->setDevicePoints(copy.points());
             worker_->applySweepSettings(copy);
             if (generation != start_generation_.load()) {
                 return;
+            }
+            std::function<void()> start_hook;
+            {
+                std::lock_guard<std::mutex> lock(test_hook_mutex_);
+                start_hook = before_worker_start_hook_;
+            }
+            if (start_hook) {
+                start_hook();
             }
             worker_->startSweep();
         },
         Qt::QueuedConnection);
     progress_ = 0.0;
     emit sweepStarted();
+}
+
+void VnaController::setBeforeWorkerStartHookForTest(std::function<void()> hook)
+{
+    std::lock_guard<std::mutex> lock(test_hook_mutex_);
+    before_worker_start_hook_ = std::move(hook);
+}
+
+void VnaController::setAfterCancelGenerationBumpHookForTest(std::function<void()> hook)
+{
+    std::lock_guard<std::mutex> lock(test_hook_mutex_);
+    after_cancel_generation_bump_hook_ = std::move(hook);
 }
 
 void VnaController::stopSweep()

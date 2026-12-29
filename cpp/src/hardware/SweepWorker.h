@@ -80,13 +80,23 @@ public:
     void setPaused(bool paused);
     void waitUntilIdle(int timeout_ms = 5000);
 
+    // Optional start-generation handshake with VnaController. When bound,
+    // shouldStop() is true if the live generation no longer matches the
+    // generation captured for this start. That closes the window where Stop
+    // arrives after the controller has decided the worker is still idle.
+    void bindLiveStartGeneration(std::atomic<int> *live_generation);
+    // Worker thread only. Records this start's generation and clears a leftover
+    // stop_ from a previous cancel. Safe because a real Stop has already
+    // advanced the live generation, so shouldStop() still sees the cancel.
+    void beginStart(int generation);
+
 public slots:
     void startSweep();
 
 signals:
     void progressChanged(double percent);
     void sweepUpdated();
-    void sweepFinished();
+    void sweepFinished(int start_generation);
     void errorOccurred(const QString &message);
 
 private:
@@ -110,6 +120,7 @@ private:
                           std::vector<Datapoint> *out21) const;
     void emitProgress(double percent);
     void emitUpdated();
+    void emitSweepFinished();
     void finishRun();
 
     VNA *vna_ = nullptr;
@@ -127,6 +138,8 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<bool> pending_update_{false};
     std::atomic<State> state_{State::Idle};
+    std::atomic<std::atomic<int> *> live_start_generation_{nullptr};
+    std::atomic<int> expected_start_generation_{0};
 
     mutable QMutex mutex_;
     QWaitCondition pause_cv_;
