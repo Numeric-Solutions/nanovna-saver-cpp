@@ -20,6 +20,8 @@ find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets SerialPort CanvasPainter Test 
 qt_standard_project_setup()
 
 option(NANOVNA_ENABLE_IGOR_H5XP "Enable Igor Pro HDF5 .h5xp export" ON)
+option(NANOVNA_ENABLE_SANITIZERS
+    "Build with AddressSanitizer and UndefinedBehaviorSanitizer (GCC/Clang)" OFF)
 set(NANOVNA_IGOR_H5XP_ACTIVE OFF)
 if(NANOVNA_ENABLE_IGOR_H5XP)
     find_package(HDF5 COMPONENTS C)
@@ -31,6 +33,17 @@ if(NANOVNA_ENABLE_IGOR_H5XP)
     endif()
 endif()
 
+if(NANOVNA_ENABLE_SANITIZERS)
+    if(MSVC)
+        message(FATAL_ERROR "NANOVNA_ENABLE_SANITIZERS requires GCC or Clang")
+    endif()
+    if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+        message(WARNING
+            "NANOVNA_ENABLE_SANITIZERS is most useful with CMAKE_BUILD_TYPE=Debug or RelWithDebInfo")
+    endif()
+    message(STATUS "ASan + UBSan enabled (-fno-sanitize-recover=all)")
+endif()
+
 function(nanovna_set_warnings target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive- /WX /utf-8)
@@ -39,6 +52,20 @@ function(nanovna_set_warnings target)
         target_compile_options(${target} PRIVATE
             -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
             -ffp-contract=off
+        )
+    endif()
+    if(NANOVNA_ENABLE_SANITIZERS AND NOT MSVC)
+        # Apply to every library, the app, and each QtTest binary. Static
+        # libraries still need the compile flags so their objects are
+        # instrumented; executables also need the matching link flags.
+        target_compile_options(${target} PRIVATE
+            -fsanitize=address,undefined
+            -fno-sanitize-recover=all
+            -fno-omit-frame-pointer
+        )
+        target_link_options(${target} PRIVATE
+            -fsanitize=address,undefined
+            -fno-sanitize-recover=all
         )
     endif()
 endfunction()

@@ -28,6 +28,7 @@ build_dir="${repo_root}/cpp/build"
 do_clean=0
 do_test=1
 do_run=0
+do_sanitize=0
 cli_qt_prefix=""
 qt_prefix_required=0
 
@@ -40,6 +41,7 @@ Configure, build, and test the NanoVNA Saver C++ / Qt 6 port.
 Options:
   --release          Release build in cpp/build (default)
   --debug            Debug build in cpp/build-debug
+  --sanitize         Debug ASan+UBSan build in cpp/build-sanitize
   --clean            Remove the selected build directory before configuring
   --no-test          Skip ctest after the build
   --run              Launch the built application after build/test
@@ -134,11 +136,19 @@ while (($# > 0)); do
     --release)
         build_type="Release"
         build_dir="${repo_root}/cpp/build"
+        do_sanitize=0
         shift
         ;;
     --debug)
         build_type="Debug"
         build_dir="${repo_root}/cpp/build-debug"
+        do_sanitize=0
+        shift
+        ;;
+    --sanitize)
+        build_type="Debug"
+        build_dir="${repo_root}/cpp/build-sanitize"
+        do_sanitize=1
         shift
         ;;
     --clean)
@@ -190,6 +200,14 @@ cmake_args=(
     -G Ninja
     "-DCMAKE_BUILD_TYPE=${build_type}"
 )
+if ((do_sanitize)); then
+    cmake_args+=("-DNANOVNA_ENABLE_SANITIZERS=ON")
+    # CTest uses the per-test ENVIRONMENT set in cpp/tests/CMakeLists.txt.
+    # These exports apply to --run of the instrumented application.
+    export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1:halt_on_error=1:abort_on_error=1:detect_stack_use_after_return=1:check_initialization_order=1}"
+    export UBSAN_OPTIONS="${UBSAN_OPTIONS:-halt_on_error=1:print_stacktrace=1}"
+    export LSAN_OPTIONS="${LSAN_OPTIONS:-exitcode=23}"
+fi
 if [[ -n "${qt_prefix}" ]]; then
     cmake_args+=("-DCMAKE_PREFIX_PATH=${qt_prefix}")
     local_qt6_dir="${qt_prefix}/lib/cmake/Qt6"

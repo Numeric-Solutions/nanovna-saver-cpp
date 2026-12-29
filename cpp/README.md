@@ -97,9 +97,11 @@ sudo apt-get install -y libhdf5-dev
 
 From the repository root, `scripts/build.sh` configures a Ninja Release
 build in `cpp/build`, compiles it, and runs headless CTest. Use `--debug`
-for `cpp/build-debug`, `--clean` to wipe the selected build directory,
-`--no-test` to skip CTest, `--run` to launch the app, and `--qt-prefix`
-when Qt is not under `$HOME/Qt/6.12.*/gcc_64`.
+for `cpp/build-debug`, `--sanitize` for a Debug AddressSanitizer +
+UndefinedBehaviorSanitizer build in `cpp/build-sanitize`, `--clean` to
+wipe the selected build directory, `--no-test` to skip CTest, `--run` to
+launch the app, and `--qt-prefix` when Qt is not under
+`$HOME/Qt/6.12.*/gcc_64`.
 
 ```bash
 ./scripts/build.sh
@@ -114,6 +116,38 @@ cmake -S cpp -B cpp/build -G Ninja \
 cmake --build cpp/build
 QT_QPA_PLATFORM=offscreen ctest --test-dir cpp/build --output-on-failure
 ```
+
+Sanitizer build (GCC or Clang; leak detection on, UBSan does not recover):
+
+```bash
+./scripts/build.sh --sanitize --qt-prefix /path/to/Qt/6.12.1/gcc_64
+```
+
+Or with CMake directly / the `sanitize` preset:
+
+```bash
+cmake -S cpp -B cpp/build-sanitize -G Ninja \
+  -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_PREFIX_PATH=/path/to/Qt/6.12.1/gcc_64 \
+  -DNANOVNA_ENABLE_SANITIZERS=ON
+cmake --build cpp/build-sanitize
+QT_QPA_PLATFORM=offscreen ctest --test-dir cpp/build-sanitize --output-on-failure
+```
+
+CMake pins `ASAN_OPTIONS`, `UBSAN_OPTIONS`, and `LSAN_OPTIONS` on every
+CTest case when `NANOVNA_ENABLE_SANITIZERS=ON`. Those per-test values are
+the source of truth and override inherited environment variables.
+
+```bash
+cd cpp
+cmake --preset sanitize -DCMAKE_PREFIX_PATH=/path/to/Qt/6.12.1/gcc_64
+cmake --build --preset sanitize
+ctest --preset sanitize
+```
+
+GitHub Actions runs this sanitizer suite on pushes to `main` and on every
+pull request as **Linux Qt 6.12 ASan+UBSan**, alongside the existing
+Release job.
 
 Build without HDF5:
 
