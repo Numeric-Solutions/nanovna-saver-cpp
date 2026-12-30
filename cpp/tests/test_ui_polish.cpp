@@ -66,6 +66,7 @@ private slots:
     void contextMenuEventPlotTypeSwitchDoesNotCrash();
     void tooltipsOnKeyControls();
     void sweepRevalidatePreservesCenterSpanErrorsAndHalfTypedInput();
+    void calibrationDialogClearsErrorOnSweepFinished();
 };
 
 namespace {
@@ -485,6 +486,30 @@ void TestUiPolish::sweepRevalidatePreservesCenterSpanErrorsAndHalfTypedInput()
     QCOMPARE(start->text(), QStringLiteral("1."));
     QVERIFY(!start->styleSheet().contains(QLatin1String("c62828")));
     QCOMPARE(sweep.persistedSettings().start_hz, committed.start_hz);
+    controller.disconnectDevice();
+}
+
+void TestUiPolish::calibrationDialogClearsErrorOnSweepFinished()
+{
+    nanovna::VnaController controller;
+    controller.connectReplay();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 2000000, 1, 11);
+    controller.setSweepMode(nanovna::SweepMode::Continuous);
+    controller.startSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isSweeping(), 5000);
+
+    nanovna::CalibrationDialog dialog(&controller);
+    QPushButton *reset = dialog.findChild<QPushButton *>(QStringLiteral("calReset"));
+    QLabel *error = dialog.findChild<QLabel *>(QStringLiteral("calError"));
+    QVERIFY(reset != nullptr);
+    QVERIFY(error != nullptr);
+    reset->click();
+    QVERIFY2(error->text().contains(QStringLiteral("Stop the sweep")), qPrintable(error->text()));
+
+    controller.stopSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(error->text().isEmpty(), 5000);
     controller.disconnectDevice();
 }
 

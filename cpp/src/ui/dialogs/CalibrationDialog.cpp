@@ -72,6 +72,7 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     status_label_ = new QLabel(this);
     error_label_ = new QLabel(this);
+    error_label_->setObjectName(QStringLiteral("calError"));
     error_label_->setStyleSheet(QStringLiteral("color: #c62828;"));
     error_label_->setWordWrap(true);
     layout->addWidget(status_label_);

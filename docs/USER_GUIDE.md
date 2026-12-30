@@ -104,10 +104,12 @@ Open **Calibration → Calibration…** or the toolbar **Calibration** button.
 Capture or load each standard:
 
 - **Capture Short** / **Open** / **Load** / **Isolation** / **Through** /
-  **Thru reflect** — store a completed sweep. Stop the sweep, or wait
-  for a **Single** sweep to finish, before capturing a standard. Capture
-  during **Continuous** is refused so a mid-pass standard swap cannot
-  store the previous pass. Stopping a **Single** or **Averaged** sweep
+  **Thru reflect** — store a completed sweep. Stop the sweep first, or
+  wait for a **Single** sweep to finish, before capturing a standard.
+  Capture during **Continuous** is refused so a mid-pass standard swap
+  cannot store the previous pass. If Stop has already been pressed and
+  the sweep is still finishing, Capture asks you to try again when it
+  finishes. Stopping a **Single** or **Averaged** sweep
   before it finishes leaves a partial measurement; capture then reports
   that a completed sweep is required and does not store the standard.
   After a stopped or failed sweep, the previous complete sweep is no
@@ -130,13 +132,16 @@ coefficients. Delays are in picoseconds:
 
 Then:
 
-- **Apply** — compute and apply calibration (stop the sweep first)
-- **Reset** — clear captured standards and calibration (stop the sweep first).
-  Reset is refused while a sweep is running, or while a stopped sweep is
-  still finishing, so the status bar and saved data cannot disagree about
-  whether calibration is applied.
+- **Apply** — compute and apply calibration. Stop the sweep first. Apply
+  is refused while a sweep is running, or while a stopped sweep is still
+  finishing.
+- **Reset** — clear captured standards and calibration. Stop the sweep
+  first. Reset is refused while a sweep is running, or while a stopped
+  sweep is still finishing, so the status bar and saved data cannot
+  disagree about whether calibration is applied.
 - **Save .cal** / **Load .cal** — calibration files; `.cal` is appended
-  whenever the filename does not already end in `.cal`
+  whenever the filename does not already end in `.cal`. Load is refused
+  while a sweep is running, or while a stopped sweep is still finishing.
 
 The status bar shows **1-port SOL** or **2-port SOLT** after a successful
 apply.

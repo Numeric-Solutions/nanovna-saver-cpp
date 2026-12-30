@@ -760,12 +760,19 @@ bool VnaController::standardUsesS21(CalibrationStandard standard)
     return standard == CalibrationStandard::Isolation || standard == CalibrationStandard::Through;
 }
 
+QString VnaController::stoppedSweepRefusalMessage() const
+{
+    if (pending_start_) {
+        return QStringLiteral("Stop the sweep first");
+    }
+    return QStringLiteral("The sweep is still stopping. Try again when it finishes.");
+}
+
 bool VnaController::captureStandard(CalibrationStandard standard, QString *error)
 {
     if (isSweeping() || !has_completed_raw_sweep_) {
         const QString message = isSweeping()
-            ? QStringLiteral(
-                  "Stop the sweep (or wait for a Single sweep to finish) before capturing a standard")
+            ? stoppedSweepRefusalMessage()
             : QStringLiteral("Capture %1 requires a completed sweep").arg(standardName(standard));
         if (error != nullptr) {
             *error = message;
@@ -817,7 +824,7 @@ bool VnaController::loadStandardTouchstone(CalibrationStandard standard, const Q
 bool VnaController::applyCalibration(QString *error)
 {
     if (isSweeping()) {
-        const QString message = QStringLiteral("Stop the sweep before applying calibration");
+        const QString message = stoppedSweepRefusalMessage();
         if (error != nullptr) {
             *error = message;
         }
@@ -862,11 +869,7 @@ bool VnaController::resetCalibration(QString *error)
     // worker. Resetting now would mark the session Uncalibrated while later
     // Continuous passes, or a finish still queued after Stop, stay corrected.
     if (isSweeping()) {
-        // After Stop, pending_start_ is already false while the worker may
-        // still be winding down. Asking the user to stop again is misleading.
-        const QString message = pending_start_
-            ? QStringLiteral("Stop the sweep before resetting calibration")
-            : QStringLiteral("The sweep is still stopping. Try Reset again when it finishes.");
+        const QString message = stoppedSweepRefusalMessage();
         if (error != nullptr) {
             *error = message;
         }
@@ -918,7 +921,7 @@ bool VnaController::loadCalibration(const QString &path, QString *error)
 {
     try {
         if (isSweeping()) {
-            throw std::runtime_error("Stop the sweep before loading calibration");
+            throw std::runtime_error(stoppedSweepRefusalMessage().toStdString());
         }
         Calibration loaded;
         loaded.load(path);

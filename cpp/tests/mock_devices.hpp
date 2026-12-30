@@ -31,8 +31,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <vector>
 
 namespace mock {
@@ -83,6 +85,8 @@ public:
     std::atomic<bool> empty_data{false};
     std::atomic<bool> in_data_read{false};
     std::atomic<bool> fail_sweep_command{false};
+    std::atomic<bool> hold_data_read{false};
+    std::atomic<int> reads_to_allow{0};
     std::atomic<int> data_delay_ms{0};
     std::atomic<int> s11_re_milli{100};
     std::atomic<int> data_reads{0};
@@ -91,6 +95,8 @@ public:
     std::int64_t stop_hz = 11000000;
     QByteArray last_command;
     nanovna::MockTransport *transport = nullptr;
+
+    ~V1Device() { setHoldDataRead(false); }
 
     void attach(nanovna::MockTransport &port)
     {
@@ -102,9 +108,33 @@ public:
 
     void closePort()
     {
+        setHoldDataRead(false);
         if (transport != nullptr) {
             transport->close();
         }
+    }
+
+    void setHoldDataRead(bool hold)
+    {
+        {
+            std::lock_guard<std::mutex> lock(hold_mutex_);
+            hold_data_read.store(hold);
+            if (!hold) {
+                reads_to_allow.store(0);
+            }
+        }
+        if (!hold) {
+            hold_cv_.notify_all();
+        }
+    }
+
+    void releaseOneDataRead()
+    {
+        {
+            std::lock_guard<std::mutex> lock(hold_mutex_);
+            reads_to_allow.fetch_add(1);
+        }
+        hold_cv_.notify_all();
     }
 
     void handle(nanovna::MockTransport &port, const QByteArray &data)
@@ -161,12 +191,7 @@ public:
             if (text == QLatin1String("frequencies") || text.endsWith(QLatin1String("0b001"))) {
                 appendFrequencies(response);
             } else if (text.endsWith(QLatin1String("0b110"))) {
-                in_data_read.store(true);
-                const int delay_ms = data_delay_ms.load();
-                if (delay_ms > 0) {
-                    QThread::msleep(static_cast<unsigned long>(delay_ms));
-                }
-                in_data_read.store(false);
+                beginDataRead();
                 data_reads.fetch_add(1);
                 if (!empty_data.load()) {
                     appendData(response, text);
@@ -175,12 +200,7 @@ public:
         } else if (text == QLatin1String("frequencies")) {
             appendFrequencies(response);
         } else if (text == QLatin1String("data 0") || text == QLatin1String("data 1")) {
-            in_data_read.store(true);
-            const int delay_ms = data_delay_ms.load();
-            if (delay_ms > 0) {
-                QThread::msleep(static_cast<unsigned long>(delay_ms));
-            }
-            in_data_read.store(false);
+            beginDataRead();
             data_reads.fetch_add(1);
             if (!empty_data.load()) {
                 appendData(response, text);
@@ -190,6 +210,25 @@ public:
         }
         response.append("ch> ");
         port.queueIncoming(response);
+    }
+
+    void beginDataRead()
+    {
+        in_data_read.store(true);
+        {
+            std::unique_lock<std::mutex> lock(hold_mutex_);
+            hold_cv_.wait(lock, [this]() {
+                return !hold_data_read.load() || reads_to_allow.load() > 0;
+            });
+            if (hold_data_read.load() && reads_to_allow.load() > 0) {
+                reads_to_allow.fetch_sub(1);
+            }
+        }
+        const int delay_ms = data_delay_ms.load();
+        if (delay_ms > 0) {
+            QThread::msleep(static_cast<unsigned long>(delay_ms));
+        }
+        in_data_read.store(false);
     }
 
     void appendFrequencies(QByteArray &response) const
@@ -223,6 +262,10 @@ public:
             }
         }
     }
+
+private:
+    std::mutex hold_mutex_;
+    std::condition_variable hold_cv_;
 };
 
 class V2Device

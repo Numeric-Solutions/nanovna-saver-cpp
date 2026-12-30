@@ -52,7 +52,10 @@ private slots:
     void applyResetRefreshesExistingSweep();
     void resetDuringContinuousKeepsCalibrationConsistent();
     void resetRightAfterStopKeepsUncorrectedData();
+    void resetAfterStopFinishHandlerSeesConsistentStatusAndData_data();
     void resetAfterStopFinishHandlerSeesConsistentStatusAndData();
+    void staleGenerationFlushDoesNotReachSweepUpdated();
+    void calibrationActionsRefuseWhileSweepStopping();
     void failedStartDoesNotRestoreStaleWorkerData();
     void fastSingleSweepEmitsSweepUpdated();
     void stopThenOpenFileWhileFinishQueuedKeepsLoadedMeasurement();
@@ -206,20 +209,30 @@ bool tracesMatch(const std::vector<nanovna::Datapoint> &left,
         && std::abs(left.front().im - right.front().im) < 1e-12;
 }
 
-void insertNonIdealSol(nanovna::VnaController &controller)
+void insertSol(nanovna::VnaController &controller, double short_re, double open_re, double load_re)
 {
     std::vector<nanovna::Datapoint> short_dp;
     std::vector<nanovna::Datapoint> open_dp;
     std::vector<nanovna::Datapoint> load_dp;
     for (const nanovna::Datapoint &dp : controller.liveS11()) {
-        short_dp.push_back({dp.freq_hz, -0.85, 0.05});
-        open_dp.push_back({dp.freq_hz, 0.90, -0.04});
-        load_dp.push_back({dp.freq_hz, 0.04, 0.01});
+        short_dp.push_back({dp.freq_hz, short_re, 0.05});
+        open_dp.push_back({dp.freq_hz, open_re, -0.04});
+        load_dp.push_back({dp.freq_hz, load_re, 0.01});
     }
     controller.workingCalibration() = nanovna::Calibration{};
     controller.workingCalibration().insert(QStringLiteral("short"), short_dp);
     controller.workingCalibration().insert(QStringLiteral("open"), open_dp);
     controller.workingCalibration().insert(QStringLiteral("load"), load_dp);
+}
+
+void insertNonIdealSol(nanovna::VnaController &controller)
+{
+    insertSol(controller, -0.85, 0.90, 0.04);
+}
+
+void insertAlternateSol(nanovna::VnaController &controller)
+{
+    insertSol(controller, -0.55, 0.70, 0.12);
 }
 
 bool waitUntilIdleWithoutGuiEvents(nanovna::VnaController &controller, int timeout_ms)
@@ -231,6 +244,16 @@ bool waitUntilIdleWithoutGuiEvents(nanovna::VnaController &controller, int timeo
     }
     return !controller.isSweeping();
 }
+
+struct ReleaseHoldOnExit {
+    std::shared_ptr<mock::V1Device> device;
+    ~ReleaseHoldOnExit()
+    {
+        if (device) {
+            device->setHoldDataRead(false);
+        }
+    }
+};
 
 }  // namespace
 
@@ -429,6 +452,7 @@ void TestVnaController::resetRightAfterStopKeepsUncorrectedData()
 {
     nanovna::VnaController controller;
     auto device = std::make_shared<mock::V1Device>();
+    ReleaseHoldOnExit release_hold{device};
     installV1MockFactory(controller, device);
     controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
     QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
@@ -440,19 +464,21 @@ void TestVnaController::resetRightAfterStopKeepsUncorrectedData()
     QVERIFY2(controller.applyCalibration(&error), qPrintable(error));
     QVERIFY(tracesDiffer(controller.liveS11(), controller.rawS11()));
 
-    device->data_delay_ms.store(80);
-    const int reads_before = device->data_reads.load();
+    device->setHoldDataRead(true);
     controller.startSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(device->in_data_read.load(), 8000);
+    const int reads_before = device->data_reads.load();
+    device->releaseOneDataRead();
     QTRY_VERIFY_WITH_TIMEOUT(device->data_reads.load() > reads_before, 8000);
     QTRY_VERIFY_WITH_TIMEOUT(device->in_data_read.load(), 8000);
     QVERIFY(controller.isSweeping());
     controller.stopSweep();
-    if (controller.isSweeping()) {
-        error.clear();
-        QVERIFY2(!controller.resetCalibration(&error),
-                 "Reset while the worker is still stopping must be refused");
-        QVERIFY2(error.contains(QStringLiteral("still stopping")), qPrintable(error));
-    }
+    QVERIFY2(controller.isSweeping(), "held mock read must keep the worker stopping");
+    error.clear();
+    QVERIFY2(!controller.resetCalibration(&error),
+             "Reset while the worker is still stopping must be refused");
+    QVERIFY2(error.contains(QStringLiteral("still stopping")), qPrintable(error));
+    device->setHoldDataRead(false);
     QVERIFY2(waitUntilIdleWithoutGuiEvents(controller, 8000),
              "worker did not go idle after Stop");
 
@@ -479,8 +505,18 @@ void TestVnaController::resetRightAfterStopKeepsUncorrectedData()
     controller.disconnectDevice();
 }
 
+void TestVnaController::resetAfterStopFinishHandlerSeesConsistentStatusAndData_data()
+{
+    QTest::addColumn<QString>("action");
+    QTest::newRow("reset") << QStringLiteral("reset");
+    QTest::newRow("apply") << QStringLiteral("apply");
+    QTest::newRow("load") << QStringLiteral("load");
+}
+
 void TestVnaController::resetAfterStopFinishHandlerSeesConsistentStatusAndData()
 {
+    QFETCH(QString, action);
+
     nanovna::VnaController controller;
     auto device = std::make_shared<mock::V1Device>();
     installV1MockFactory(controller, device);
@@ -494,6 +530,16 @@ void TestVnaController::resetAfterStopFinishHandlerSeesConsistentStatusAndData()
     QVERIFY2(controller.applyCalibration(&error), qPrintable(error));
     QVERIFY(tracesDiffer(controller.liveS11(), controller.rawS11()));
 
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString cal_path = dir.filePath(QStringLiteral("alternate.cal"));
+    if (action == QLatin1String("load")) {
+        insertAlternateSol(controller);
+        QVERIFY2(controller.saveCalibration(cal_path, &error), qPrintable(error));
+        insertNonIdealSol(controller);
+        QVERIFY2(controller.applyCalibration(&error), qPrintable(error));
+    }
+
     device->data_delay_ms.store(80);
     const int reads_before = device->data_reads.load();
     controller.startSweep();
@@ -504,10 +550,17 @@ void TestVnaController::resetAfterStopFinishHandlerSeesConsistentStatusAndData()
     QVERIFY2(waitUntilIdleWithoutGuiEvents(controller, 8000),
              "worker did not go idle after Stop");
 
+    const QString summary_before = controller.calibrationSummary();
+    const auto live_before = controller.liveS11();
+    const auto active_before = controller.activeCalibration();
+    QVERIFY(summary_before.contains(QStringLiteral("1-port")));
+    QVERIFY(tracesDiffer(live_before, controller.rawS11()));
+
     bool handler_ran = false;
     bool consistent = false;
+    bool calibration_changed_before_finish = false;
     QString summary_in_handler;
-    const QMetaObject::Connection connection = QObject::connect(
+    const QMetaObject::Connection finished_connection = QObject::connect(
         &controller, &nanovna::VnaController::sweepFinished, &controller, [&]() {
             handler_ran = true;
             summary_in_handler = controller.calibrationSummary();
@@ -515,16 +568,152 @@ void TestVnaController::resetAfterStopFinishHandlerSeesConsistentStatusAndData()
             const bool uncalibrated = summary_in_handler == QStringLiteral("Uncalibrated");
             const bool corrected = tracesDiffer(controller.liveS11(), controller.rawS11());
             const bool uncorrected = tracesMatch(controller.liveS11(), controller.rawS11());
-            consistent = (calibrated && corrected) || (uncalibrated && uncorrected);
+            consistent = ((calibrated && corrected) || (uncalibrated && uncorrected))
+                && controller.activeCalibration() == active_before;
         });
-    QVERIFY2(controller.resetCalibration(&error), qPrintable(error));
-    QObject::disconnect(connection);
-    QVERIFY2(handler_ran, "Reset after Stop did not deliver the queued sweepFinished");
+    const QMetaObject::Connection changed_connection = QObject::connect(
+        &controller, &nanovna::VnaController::calibrationChanged, &controller, [&]() {
+            if (!handler_ran) {
+                calibration_changed_before_finish = true;
+            }
+        });
+
+    if (action == QLatin1String("reset")) {
+        QVERIFY2(controller.resetCalibration(&error), qPrintable(error));
+    } else if (action == QLatin1String("apply")) {
+        insertAlternateSol(controller);
+        QVERIFY2(controller.applyCalibration(&error), qPrintable(error));
+    } else {
+        QVERIFY2(controller.loadCalibration(cal_path, &error), qPrintable(error));
+    }
+    QObject::disconnect(finished_connection);
+    QObject::disconnect(changed_connection);
+    QVERIFY2(handler_ran,
+             qPrintable(QStringLiteral("%1 after Stop did not deliver the queued sweepFinished")
+                            .arg(action)));
+    QVERIFY2(!calibration_changed_before_finish,
+             qPrintable(QStringLiteral("%1 changed calibration before the queued sweepFinished")
+                            .arg(action)));
     QVERIFY2(consistent,
              qPrintable(QStringLiteral("sweepFinished handler saw mismatched status '%1'")
                             .arg(summary_in_handler)));
+    if (action == QLatin1String("reset")) {
+        QCOMPARE(controller.calibrationSummary(), QStringLiteral("Uncalibrated"));
+        QVERIFY(tracesMatch(controller.liveS11(), controller.rawS11()));
+    } else {
+        QVERIFY(controller.calibrationSummary().contains(QStringLiteral("1-port")));
+        QVERIFY(tracesDiffer(controller.liveS11(), live_before));
+        QVERIFY(tracesDiffer(controller.liveS11(), controller.rawS11()));
+    }
+    controller.disconnectDevice();
+}
+
+void TestVnaController::staleGenerationFlushDoesNotReachSweepUpdated()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    ReleaseHoldOnExit release_hold{device};
+    installV1MockFactory(controller, device);
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 2000000, 1, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+    QVERIFY(waitSweepFinished(controller));
+    insertNonIdealSol(controller);
+    QString error;
+    QVERIFY2(controller.applyCalibration(&error), qPrintable(error));
+    QVERIFY(tracesDiffer(controller.liveS11(), controller.rawS11()));
+
+    controller.setSweepMode(nanovna::SweepMode::Continuous);
+    device->setHoldDataRead(true);
+    controller.startSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(device->in_data_read.load(), 8000);
+    controller.setFrozen(true);
+    QVERIFY(controller.isFrozen());
+    const int reads_before_unhold = device->data_reads.load();
+    device->setHoldDataRead(false);
+    // Wait for a later read so the frozen worker has stored the previous
+    // segment and left a pending update that Start will flush.
+    QTRY_VERIFY_WITH_TIMEOUT(device->data_reads.load() >= reads_before_unhold + 2, 8000);
+    controller.stopSweep();
+    QVERIFY2(waitUntilIdleWithoutGuiEvents(controller, 8000),
+             "worker did not go idle after Stop");
+    QVERIFY2(controller.resetCalibration(&error), qPrintable(error));
     QCOMPARE(controller.calibrationSummary(), QStringLiteral("Uncalibrated"));
     QVERIFY(tracesMatch(controller.liveS11(), controller.rawS11()));
+    const auto uncorrected = controller.liveS11();
+
+    auto latch = std::make_shared<StartLatch>();
+    installFirstCallStartLatch(controller, latch);
+    QSignalSpy updated(&controller, &nanovna::VnaController::sweepUpdated);
+    controller.startSweep();
+    QVERIFY2(waitForLatch(latch), "new sweep did not reach the start window");
+    QCoreApplication::processEvents();
+    QCOMPARE(updated.count(), 0);
+    QCOMPARE(controller.calibrationSummary(), QStringLiteral("Uncalibrated"));
+    QVERIFY2(tracesMatch(controller.liveS11(), uncorrected),
+             "stale worker update restored the previous calibrated trace");
+    QVERIFY2(tracesMatch(controller.liveS11(), controller.rawS11()),
+             "stale worker update corrected the live trace after Reset");
+    releaseLatch(latch);
+    controller.stopSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
+    clearControllerTestHooks(controller);
+}
+
+void TestVnaController::calibrationActionsRefuseWhileSweepStopping()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    ReleaseHoldOnExit release_hold{device};
+    installV1MockFactory(controller, device);
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 2000000, 1, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+    QVERIFY(waitSweepFinished(controller));
+    insertNonIdealSol(controller);
+    QString error;
+    QVERIFY2(controller.applyCalibration(&error), qPrintable(error));
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString cal_path = dir.filePath(QStringLiteral("refuse.cal"));
+    QVERIFY2(controller.saveCalibration(cal_path, &error), qPrintable(error));
+
+    const auto refused_with = [&](const QString &needle) {
+        QString apply_error;
+        QString load_error;
+        QString reset_error;
+        QString capture_error;
+        const bool apply_refused = !controller.applyCalibration(&apply_error);
+        const bool load_refused = !controller.loadCalibration(cal_path, &load_error);
+        const bool reset_refused = !controller.resetCalibration(&reset_error);
+        const bool capture_refused =
+            !controller.captureStandard(nanovna::CalibrationStandard::Short, &capture_error);
+        return apply_refused && load_refused && reset_refused && capture_refused
+            && apply_error.contains(needle) && load_error.contains(needle)
+            && reset_error.contains(needle) && capture_error.contains(needle)
+            && controller.activeCalibration();
+    };
+
+    controller.setSweepMode(nanovna::SweepMode::Continuous);
+    device->setHoldDataRead(true);
+    controller.startSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(device->in_data_read.load(), 8000);
+    QVERIFY(controller.isSweeping());
+    QVERIFY2(refused_with(QStringLiteral("Stop the sweep first")),
+             "Apply, Load, Reset, and Capture must ask to stop a running sweep");
+
+    controller.stopSweep();
+    QVERIFY2(controller.isSweeping(), "held mock read must keep the worker stopping");
+    QVERIFY2(refused_with(QStringLiteral("still stopping")),
+             "Apply, Load, Reset, and Capture must say the sweep is still stopping");
+
+    device->setHoldDataRead(false);
+    QVERIFY2(waitUntilIdleWithoutGuiEvents(controller, 8000),
+             "worker did not go idle after Stop");
+    QVERIFY(controller.activeCalibration());
     controller.disconnectDevice();
 }
 
