@@ -166,17 +166,17 @@ Change layout from **View**:
 Right-click empty plot space, an axis, or any point farther than about
 9 px from a visible trace for **Plot Type**:
 
-- Smith
-- S11 LogMag
-- S21 LogMag
-- S11 SWR
-- S11 Phase
-- S21 Phase
-- S11 Group Delay
-- S21 Group Delay
-- TDR
-- S11 Real / Imag
-- S21 Real / Imag
+- **Smith**
+- **S11 LogMag**
+- **S21 LogMag**
+- **S11 SWR**
+- **S11 Phase**
+- **S21 Phase**
+- **S11 Group Delay**
+- **S21 Group Delay**
+- **TDR**
+- **S11 Real / Imag**
+- **S21 Real / Imag**
 
 The same context menu also has **Reset zoom**, **X Units ▸** and
 **Y Units ▸** when that chart has alternate units, **Show Hover Readout**,
@@ -226,7 +226,7 @@ Chart-specific items:
 
 | Chart | Extra context-menu items |
 | --- | --- |
-| Smith | **Grid → Impedance / Admittance / Both**, **Overlay S21** |
+| Smith | **Grid ▸** **Impedance**, **Admittance**, **Both**; **Overlay S21** |
 | S11 / S21 LogMag | **Y Units ▸** **dB**, **Linear (\|S\|)** |
 | S11 / S21 Phase | **Unwrap phase**, **Y Units ▸** **Degrees (°)**, **Radians (rad)** |
 | S11 / S21 Group Delay | **Y Units ▸** **Seconds (s)**, **Nanoseconds (ns)**, **Picoseconds (ps)** |
@@ -262,18 +262,18 @@ Frequency charts (LogMag, SWR, Phase, Group Delay, Real / Imag) add:
 
 **Overlay Signal**
 
-- None
-- S11 LogMag
-- S21 LogMag
-- S11 SWR
-- S11 Phase
-- S21 Phase
-- S11 Group Delay
-- S21 Group Delay
-- S11 Real (Γ)
-- S11 Imag (Γ)
-- S21 Real (Γ)
-- S21 Imag (Γ)
+- **None**
+- **S11 LogMag**
+- **S21 LogMag**
+- **S11 SWR**
+- **S11 Phase**
+- **S21 Phase**
+- **S11 Group Delay**
+- **S21 Group Delay**
+- **S11 Real (Γ)**
+- **S11 Imag (Γ)**
+- **S21 Real (Γ)**
+- **S21 Imag (Γ)**
 
 **Overlay Axis**
 
@@ -423,7 +423,7 @@ point marker (**None**, **Point**, **Open Circle**, **Filled Circle**,
 
 Clicking a color swatch opens the color picker: a **Palette** dropdown
 (**Classic Material**, **GNOME HIG**, **Scientific (Colorblind-Safe)**,
-**Lab / Oscilloscope**), a 9×5 grid of 45 swatches, an **Original | New**
+**Lab / Oscilloscope**), a 9×5 grid of 45 swatches, an **Original** | **New**
 side-by-side comparison swatch with the original and new hex readouts, and
 **Custom…**. Click the left **Original** half to jump back to the color
 from when the picker opened. Swatch and **Custom…** picks preview live on
@@ -432,7 +432,7 @@ a two-tone border so it stays visible on both Dark and Light dialog
 backgrounds. The last palette you choose is remembered. Defaults use the
 Numeric Solutions muted palette and follow the Dark / Light theme.
 
-**Apply**, **Ok**, **Cancel**, and **Reset to Defaults** behave as labeled.
+**Apply**, **OK**, **Cancel**, and **Reset to Defaults** behave as labeled.
 Confirmed styles persist in `QSettings`. Hidden traces are omitted from
 drawing, hover snapping, and frequency-marker hit testing.
 
@@ -447,7 +447,7 @@ with color swatches, and **Color**, **Match line color**, **Shape**, and
 Shapes are **Triangle** (default), **Inverted Triangle**, **Circle**,
 **Square**, **Diamond**, and **Cross**. Size accepts decimals from
 `4.0` to `18.0 px` (default `8.0 px`). Color uses the same picker, including
-the **Palette** dropdown and **Original | New** comparison swatch. Default
+the **Palette** dropdown and **Original** / **New** comparison swatch. Default
 colors follow the Dark / Light theme until a marker color is customized.
 **Match line color** is off by default so existing per-marker colors stay
 unchanged. When it is checked, the Color swatch is disabled and the marker
@@ -457,7 +457,7 @@ onto another trace, changing the trace color, or switching Dark / Light
 theme updates the marker color immediately. Unchecking **Match line
 color** restores the marker's own Color swatch.
 
-Edits preview live. **Apply**, **Ok**, **Cancel**, and **Reset to
+Edits preview live. **Apply**, **OK**, **Cancel**, and **Reset to
 Defaults** work as labeled. Closing the main window during an unconfirmed
 preview reverts the markers. Confirmed styles persist in `QSettings`.
 
@@ -474,7 +474,7 @@ double-click an axis.
 - **Style / Ticks** — **Minor ticks per major** (1–9, default 4) and
   **Axis font size** (7–18 pt, default 10 pt)
 
-Minimum / Maximum accept decimals and SI prefixes. **Apply**, **Ok**,
+Minimum / Maximum accept decimals and SI prefixes. **Apply**, **OK**,
 **Cancel**, and **Reset to Defaults** work as labeled. Axis *style*
 (gridlines, ticks, font) persists; per-chart ranges are live view state.
 
@@ -490,14 +490,14 @@ Minimum / Maximum accept decimals and SI prefixes. **Apply**, **Ok**,
 
 **Analysis → Sweep analysis…** (toolbar **Analysis**) runs:
 
-- Peak Search
-- Band Pass
-- Band Stop
-- Low Pass
-- High Pass
-- VSWR
-- Resonance
-- Cable Loss
+- **Peak Search**
+- **Band Pass**
+- **Band Stop**
+- **Low Pass**
+- **High Pass**
+- **VSWR**
+- **Resonance**
+- **Cable Loss**
 
 **Run analysis** writes a text report. Band Pass, Low Pass, and High Pass
 use the first marker. Band Stop finds the S21 peak automatically.

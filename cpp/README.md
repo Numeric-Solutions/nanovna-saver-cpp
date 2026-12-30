@@ -147,7 +147,10 @@ ctest --preset sanitize
 
 GitHub Actions runs this sanitizer suite on pushes to `main` and on every
 pull request as **Linux Qt 6.12 ASan+UBSan**, alongside the existing
-Release job.
+Release job. The same workflow also runs `python3 scripts/check_doc_names.py`
+so Markdown bold UI names and quoted messages in `docs/USER_GUIDE.md` and this
+README match strings in `cpp/src`. Run that check, and
+`python3 scripts/test_check_doc_names.py`, from the repository root.
 
 CodeQL also runs on pushes to `main`, on pull requests, and on the weekly
 schedule. Python keeps the default query suite. C/C++ uses
@@ -392,8 +395,8 @@ Phase 5 CTest suite:
 Cartesian charts draw a rotated Y-axis unit label in the left margin.
 Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
 `.png` when the chosen path has no matching suffix. Chart panes expose
-**Plot Type ▸** and Smith charts expose **Grid ▸ Impedance / Admittance /
-Both**. Interactive controls carry one-line tooltips.
+**Plot Type ▸** and Smith charts expose **Grid ▸** **Impedance**,
+**Admittance**, and **Both**. Interactive controls carry one-line tooltips.
 
 - `test_ui_polish` — file-extension helper, Smith grid modes, plot-type
   switching with `QSettings` sync, and tooltip presence

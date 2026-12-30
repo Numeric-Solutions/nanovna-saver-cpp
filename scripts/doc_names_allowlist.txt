@@ -1,0 +1,14 @@
+# Non-UI terms that appear in **bold** in docs/USER_GUIDE.md or cpp/README.md.
+# Format: name  # reason
+C++20 / Qt 6.12  # product and version phrase in the User Guide intro
+Qt 6.12 / C++20  # product and version phrase in cpp/README.md
+LibreVNA is not supported.  # emphasized exclusion, not a control label
+Points/Seg × Segments  # formula describing Total, not a widget label
+data  # emphasis in the axis-drag description
+Lower third  # JMP zone description, not a control label
+Middle third  # JMP zone description, not a control label
+Upper third  # JMP zone description, not a control label
+6.12 or newer  # Qt version requirement in cpp/README.md
+Linux Qt 6.12 ASan+UBSan  # GitHub Actions job name
+C++ CI  # GitHub Actions workflow name
+pyserial  # Python package required to regenerate golden files
