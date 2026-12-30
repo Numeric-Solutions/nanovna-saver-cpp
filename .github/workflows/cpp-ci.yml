@@ -7,6 +7,19 @@ on:
   workflow_dispatch:
 
 jobs:
+  doc-names:
+    name: Doc UI names
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check documented UI names
+        run: python3 scripts/check_doc_names.py
+
+      - name: Self-test doc name checker
+        run: python3 scripts/test_check_doc_names.py
+
   linux-qt612:
     name: Linux Qt 6.12
     runs-on: ubuntu-latest

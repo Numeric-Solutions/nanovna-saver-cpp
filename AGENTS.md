@@ -59,6 +59,32 @@ Phase 2 hardware support targets these instruments first:
 - Do not modify Python sources to make golden generation easier; import
   `src/NanoVNASaver` from `cpp/tools/generate_golden.py`.
 
+## Lessons from review
+
+These rules come from recurring review findings. Apply them on every UI, docs, and persistence change.
+
+- **Dialogs / preview / Cancel:** snapshot committed state when a dialog opens. Preview on the live copy only.
+- Cancel, reopen, Reset, close, and window teardown must restore that snapshot exactly, including after a quick menu edit, a theme/unit/overlay/plot change, or a sweep arriving.
+- A quick edit changes only its named field on the committed copy. Never write a dialog snapshot from a preview.
+- **Display:** after every change, re-read labels, swatches, counts, hover text, and lists from the same source the drawing or the device uses.
+- **Events:** handle real press/release/double-click, modifiers, lost button-up, and focus. `QTest::mouseDClick` alone is not a click sequence.
+- Rebuild data first, then refresh hover and notify open dialogs. Disconnect signals on teardown.
+- **Docs / UI text:** when behavior changes, update `docs/USER_GUIDE.md`, `cpp/README.md`, and tooltips in the same PR.
+- Mark UI names in **bold** and quote status/error messages. Those names must exist in `cpp/src`.
+- Docs must pass `python3 scripts/check_doc_names.py`. CI runs that check and `python3 scripts/test_check_doc_names.py`; run both from the repo root.
+- Put legitimate non-UI terms in `scripts/doc_names_allowlist.txt` with a `#` reason. The name check cannot catch a wrong description of behavior.
+- **Typing:** never reload a field that has focus or is being edited. Validate on commit. Keep arrow and Page keys working while connected.
+- **Reference / file spec:** match the Python reference and the format spec. Check golden vectors as described below. Do not edit `cpp/tests/golden/*.json` by hand.
+- **Memory / lifetime / threads:** disconnect before destroy. Do not keep raw pointers past the owner's lifetime (see coding conventions).
+- Open `QSerialPort` only on the worker thread that created it. Hand results to the GUI with queued signals.
+- The sanitizer job and CodeQL C/C++ scan catch many lifetime bugs. Still destroy the owner while a control has focus, a menu is open, or a signal is in flight.
+- **Review fixes:** after a fix, re-check neighboring paths (chart menu and View menu, typing and refresh, pan and clamp).
+- **Save files / settings:** write through `QSaveFile` or a temp file, check every close, and never truncate the destination before the data is validated.
+- Keep settings backward compatible; corrupt values fall back to defaults.
+- **Hidden / disabled:** hidden or disabled items must be inactive (no hover, hit test, menu, or shortcut). Call `setToolTipsVisible(true)` on menus that set action tooltips.
+- **Tests:** a new test for a bug must fail when the fix is reverted; verify by reverting. Do not depend on sleeps or wall-clock timing.
+- Prefer real key and mouse events over setters. Cover every entry path the user can take, including the View menu and the chart menu.
+
 ## Phased roadmap
 
 Straight port first: match the Python reference, then polish.
