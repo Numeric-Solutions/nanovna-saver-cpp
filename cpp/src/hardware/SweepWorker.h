@@ -67,6 +67,10 @@ public:
     [[nodiscard]] std::vector<Datapoint> rawData11() const;
     [[nodiscard]] std::vector<Datapoint> rawData21() const;
     [[nodiscard]] Snapshot snapshot() const;
+    // Last fully measured Continuous pass for the current start generation.
+    // Empty when this start has not yet finished a full pass.
+    [[nodiscard]] Snapshot completedPassSnapshot() const;
+    [[nodiscard]] bool hasCompletedPass() const;
     [[nodiscard]] double percentage() const;
     [[nodiscard]] bool isFrozen() const;
     [[nodiscard]] bool isPaused() const;
@@ -106,6 +110,9 @@ private:
     // Returns true when the requested sweep finished without cancel or error.
     [[nodiscard]] bool runLoop(VNA &vna, const SweepSettings &sweep);
     void initData(const SweepSettings &sweep);
+    void clearCompletedPass();
+    void storeCompletedPass();
+    void restoreCompletedPass();
     void waitIfPaused();
     [[nodiscard]] bool shouldStop() const;
     [[nodiscard]] bool interruptibleSleep(int ms);
@@ -135,6 +142,9 @@ private:
     std::vector<Datapoint> data21_;
     std::vector<Datapoint> raw_data11_;
     std::vector<Datapoint> raw_data21_;
+    Snapshot completed_pass_{};
+    int completed_pass_generation_ = 0;
+    bool has_completed_pass_ = false;
     double percentage_ = 0.0;
 
     std::atomic<bool> stop_{false};

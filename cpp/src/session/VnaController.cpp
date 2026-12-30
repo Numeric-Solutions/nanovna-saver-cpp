@@ -24,6 +24,8 @@
 #include "hardware/DeviceDiscovery.h"
 #include "session/HardwareWorker.hpp"
 
+#include <QCoreApplication>
+#include <QEvent>
 #include <QMetaObject>
 #include <QThread>
 
@@ -97,13 +99,13 @@ void VnaController::ensureThread()
     connect(worker_, &HardwareWorker::errorOccurred, this, &VnaController::errorOccurred);
     connect(sweep, &SweepWorker::sweepUpdated, this, [this]() { scheduleSweepFlush(false); });
     connect(sweep, &SweepWorker::sweepFinished, this, [this](int start_generation, bool completed) {
-        // A cancelled start can finish after a newer start is already pending.
-        // Ignore that stale queued signal so it cannot clear the new run.
-        if (pending_start_ && start_generation != 0
-            && start_generation != pending_start_generation_) {
+        // Ignore a finish from an older start. After Stop, pending_start_ is
+        // already false, so the generation check cannot depend on that flag.
+        if (!acceptSweepGeneration(start_generation)) {
             return;
         }
         pending_start_ = false;
+        waitForWorkerIdle();
         if (completed) {
             progress_ = 100.0;
         }
@@ -143,6 +145,32 @@ SweepWorker *VnaController::sweepWorker() const
     return worker_ != nullptr ? worker_->sweepWorker() : nullptr;
 }
 
+bool VnaController::acceptSweepGeneration(int start_generation) const
+{
+    return start_generation == 0 || start_generation == pending_start_generation_;
+}
+
+void VnaController::storeCompletedMeasurement(const std::vector<Datapoint> &s11,
+                                              const std::vector<Datapoint> &s21,
+                                              const std::vector<Datapoint> &raw11,
+                                              const std::vector<Datapoint> &raw21)
+{
+    completed_s11_ = s11;
+    completed_s21_ = s21;
+    completed_raw_s11_ = raw11;
+    completed_raw_s21_ = raw21;
+    has_completed_raw_sweep_ = !completed_raw_s11_.empty();
+}
+
+void VnaController::clearCompletedMeasurement()
+{
+    has_completed_raw_sweep_ = false;
+    completed_s11_.clear();
+    completed_s21_.clear();
+    completed_raw_s11_.clear();
+    completed_raw_s21_.clear();
+}
+
 void VnaController::copySweepData(bool completed)
 {
     SweepWorker *sweep = sweepWorker();
@@ -155,10 +183,23 @@ void VnaController::copySweepData(bool completed)
     raw_s11_ = snap.raw11;
     raw_s21_ = snap.raw21;
     if (completed && !raw_s11_.empty()) {
-        completed_raw_s11_ = raw_s11_;
-        completed_raw_s21_ = raw_s21_;
-        has_completed_raw_sweep_ = true;
+        storeCompletedMeasurement(live_s11_, live_s21_, raw_s11_, raw_s21_);
+    } else if (!completed) {
+        clearCompletedMeasurement();
     }
+}
+
+void VnaController::adoptCompletedPassIfAvailable()
+{
+    SweepWorker *sweep = sweepWorker();
+    if (sweep == nullptr || !sweep->hasCompletedPass()) {
+        return;
+    }
+    const SweepWorker::Snapshot snap = sweep->completedPassSnapshot();
+    if (snap.raw11.empty()) {
+        return;
+    }
+    storeCompletedMeasurement(snap.data11, snap.data21, snap.raw11, snap.raw21);
 }
 
 void VnaController::scheduleSweepFlush(bool completed)
@@ -177,6 +218,12 @@ void VnaController::flushSweepUpdates()
     const bool completed = pending_completed_flush_;
     pending_completed_flush_ = false;
     copySweepData(completed);
+    if (!completed) {
+        // Continuous mode can keep sweeping after a full pass. Keep the last
+        // complete pass available for save, export, reference, and capture
+        // while the live chart shows the in-progress pass.
+        adoptCompletedPassIfAvailable();
+    }
     emit sweepUpdated();
     emit liveDataChanged();
 }
@@ -215,26 +262,44 @@ void VnaController::waitForWorkerIdle()
     }
 }
 
-void VnaController::applyCalibrationToStoredSweep()
+void VnaController::stopSweepAndDrain()
 {
-    if (!has_completed_raw_sweep_ || completed_raw_s11_.empty()) {
+    if (!isSweeping()) {
         return;
     }
-    live_s11_ = completed_raw_s11_;
-    live_s21_ = completed_raw_s21_;
-    raw_s11_ = completed_raw_s11_;
-    raw_s21_ = completed_raw_s21_;
+    stopSweep();
+    waitForWorkerIdle();
+    // Deliver the queued finish before a later load can install new live data.
+    QCoreApplication::sendPostedEvents(this, QEvent::MetaCall);
+}
+
+void VnaController::applyCalibrationToStoredSweep()
+{
+    const bool use_completed = has_completed_raw_sweep_ && !completed_raw_s11_.empty();
+    const std::vector<Datapoint> &src11 = use_completed ? completed_raw_s11_ : raw_s11_;
+    const std::vector<Datapoint> &src21 = use_completed ? completed_raw_s21_ : raw_s21_;
+    if (src11.empty()) {
+        return;
+    }
+    live_s11_ = src11;
+    live_s21_ = src21;
+    raw_s11_ = src11;
+    raw_s21_ = src21;
     if (active_cal_ && active_cal_->is_calculated && active_cal_->isValid1Port()) {
         live_s11_.clear();
-        for (const Datapoint &dp : completed_raw_s11_) {
+        for (const Datapoint &dp : src11) {
             live_s11_.push_back(active_cal_->correct11(dp));
         }
-        if (active_cal_->isValid2Port() && completed_raw_s21_.size() == completed_raw_s11_.size()) {
+        if (active_cal_->isValid2Port() && src21.size() == src11.size()) {
             live_s21_.clear();
-            for (std::size_t i = 0; i < completed_raw_s21_.size(); ++i) {
-                live_s21_.push_back(active_cal_->correct21(completed_raw_s21_[i], completed_raw_s11_[i]));
+            for (std::size_t i = 0; i < src21.size(); ++i) {
+                live_s21_.push_back(active_cal_->correct21(src21[i], src11[i]));
             }
         }
+    }
+    if (use_completed) {
+        completed_s11_ = live_s11_;
+        completed_s21_ = live_s21_;
     }
     emit liveDataChanged();
 }
@@ -390,7 +455,7 @@ void VnaController::startSweep()
     setPaused(false);
     // A new sweep replaces the previous measurement. Keep charts on live
     // data, but do not treat the old completed sweep as current.
-    has_completed_raw_sweep_ = false;
+    clearCompletedMeasurement();
     const int generation = start_generation_.load() + 1;
     start_generation_.store(generation);
     pending_start_generation_ = generation;
@@ -493,20 +558,18 @@ void VnaController::setLiveSweep(std::vector<Datapoint> s11, std::vector<Datapoi
     live_s21_ = std::move(s21);
     raw_s11_ = live_s11_;
     raw_s21_ = live_s21_;
-    completed_raw_s11_ = raw_s11_;
-    completed_raw_s21_ = raw_s21_;
-    has_completed_raw_sweep_ = !completed_raw_s11_.empty();
+    storeCompletedMeasurement(live_s11_, live_s21_, raw_s11_, raw_s21_);
     emit liveDataChanged();
 }
 
 void VnaController::setCurrentAsReference()
 {
-    if (isSweeping() || !has_completed_raw_sweep_ || live_s11_.empty()) {
+    if (!has_completed_raw_sweep_ || completed_s11_.empty()) {
         emit statusMessage(QStringLiteral("Set reference requires a completed sweep"));
         return;
     }
-    reference_s11_ = live_s11_;
-    reference_s21_ = live_s21_;
+    reference_s11_ = completed_s11_;
+    reference_s21_ = completed_s21_;
     emit referenceChanged();
 }
 
@@ -525,6 +588,7 @@ bool VnaController::loadTouchstoneAsLive(const QString &path, QString *error)
         if (file.s11().empty()) {
             throw std::runtime_error("Touchstone file has no S11 data");
         }
+        stopSweepAndDrain();
         setLiveSweep(file.s11(), file.s21());
         emit statusMessage(QStringLiteral("Loaded sweep %1").arg(path));
         return true;
@@ -562,19 +626,19 @@ bool VnaController::loadTouchstoneAsReference(const QString &path, QString *erro
 bool VnaController::saveTouchstone(const QString &path, int ports, QString *error)
 {
     try {
-        if (isSweeping() || !has_completed_raw_sweep_ || live_s11_.empty()) {
+        if (!has_completed_raw_sweep_ || completed_s11_.empty()) {
             throw std::runtime_error("Save requires a completed sweep");
         }
         Touchstone file(path);
-        file.setS11(live_s11_);
+        file.setS11(completed_s11_);
         if (ports >= 2) {
-            if (live_s21_.size() != live_s11_.size()) {
+            if (completed_s21_.size() != completed_s11_.size()) {
                 throw std::runtime_error("S21 data is required to save a 2-port file");
             }
-            file.setS21(live_s21_);
+            file.setS21(completed_s21_);
             std::vector<Datapoint> zeros;
-            zeros.reserve(live_s11_.size());
-            for (const Datapoint &dp : live_s11_) {
+            zeros.reserve(completed_s11_.size());
+            for (const Datapoint &dp : completed_s11_) {
                 zeros.push_back({dp.freq_hz, 0.0, 0.0});
             }
             file.setS12(zeros);
@@ -650,16 +714,10 @@ bool VnaController::standardUsesS21(CalibrationStandard standard)
 
 bool VnaController::captureStandard(CalibrationStandard standard, QString *error)
 {
-    if (isSweeping()) {
-        const QString message = QStringLiteral("Stop the sweep before capturing a calibration standard");
-        if (error != nullptr) {
-            *error = message;
-        }
-        return false;
-    }
     if (!has_completed_raw_sweep_) {
-        const QString message =
-            QStringLiteral("Capture %1 requires a completed sweep").arg(standardName(standard));
+        const QString message = isSweeping()
+            ? QStringLiteral("Wait for the sweep to finish before capturing a calibration standard")
+            : QStringLiteral("Capture %1 requires a completed sweep").arg(standardName(standard));
         if (error != nullptr) {
             *error = message;
         }

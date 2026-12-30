@@ -1157,8 +1157,20 @@ void MainWindow::openReferenceFile()
     rememberRecent(path);
 }
 
+bool MainWindow::ensureCompletedSweep(const QString &title, const QString &action)
+{
+    if (controller_->hasCompletedRawSweep()) {
+        return true;
+    }
+    QMessageBox::warning(this, title, QStringLiteral("%1 requires a completed sweep").arg(action));
+    return false;
+}
+
 void MainWindow::saveSweepFile(int ports)
 {
+    if (!ensureCompletedSweep(QStringLiteral("Save sweep"), QStringLiteral("Save"))) {
+        return;
+    }
     const QString filter = ports >= 2 ? QStringLiteral("Touchstone (*.s2p)")
                                       : QStringLiteral("Touchstone (*.s1p)");
     const QString path = resolveSaveFilePath(
@@ -1186,6 +1198,9 @@ void MainWindow::saveScreenshot()
 
 void MainWindow::exportCsvFile()
 {
+    if (!ensureCompletedSweep(QStringLiteral("Export CSV"), QStringLiteral("Export"))) {
+        return;
+    }
     const QString path = resolveSaveFilePath(
         this,
         QFileDialog::getSaveFileName(this, QStringLiteral("Export CSV"), {}, QStringLiteral("CSV (*.csv)")),
@@ -1193,14 +1208,12 @@ void MainWindow::exportCsvFile()
     if (path.isEmpty()) {
         return;
     }
-    if (controller_->isSweeping() || !controller_->hasCompletedRawSweep()) {
-        QMessageBox::warning(this, QStringLiteral("Export CSV"),
-                             QStringLiteral("Export requires a completed sweep"));
+    if (!ensureCompletedSweep(QStringLiteral("Export CSV"), QStringLiteral("Export"))) {
         return;
     }
     SweepExportData sweep;
-    sweep.s11 = controller_->liveS11();
-    sweep.s21 = controller_->liveS21();
+    sweep.s11 = controller_->completedS11();
+    sweep.s21 = controller_->completedS21();
     QString error;
     if (!exportCsv(path, sweep, &error)) {
         QMessageBox::warning(this, QStringLiteral("Export CSV"), error);
@@ -1209,6 +1222,9 @@ void MainWindow::exportCsvFile()
 
 void MainWindow::exportIgorItxFile()
 {
+    if (!ensureCompletedSweep(QStringLiteral("Export Igor Pro Text"), QStringLiteral("Export"))) {
+        return;
+    }
     const QString path = resolveSaveFilePath(
         this,
         QFileDialog::getSaveFileName(this, QStringLiteral("Export Igor Pro Text"), {},
@@ -1217,14 +1233,12 @@ void MainWindow::exportIgorItxFile()
     if (path.isEmpty()) {
         return;
     }
-    if (controller_->isSweeping() || !controller_->hasCompletedRawSweep()) {
-        QMessageBox::warning(this, QStringLiteral("Export Igor Pro Text"),
-                             QStringLiteral("Export requires a completed sweep"));
+    if (!ensureCompletedSweep(QStringLiteral("Export Igor Pro Text"), QStringLiteral("Export"))) {
         return;
     }
     SweepExportData sweep;
-    sweep.s11 = controller_->liveS11();
-    sweep.s21 = controller_->liveS21();
+    sweep.s11 = controller_->completedS11();
+    sweep.s21 = controller_->completedS21();
     QString error;
     if (!exportIgorItx(path, sweep, &error)) {
         QMessageBox::warning(this, QStringLiteral("Export Igor Pro Text"), error);
@@ -1238,6 +1252,9 @@ void MainWindow::exportIgorH5xpFile()
                                  QStringLiteral("HDF5 .h5xp export was not compiled in."));
         return;
     }
+    if (!ensureCompletedSweep(QStringLiteral("Export Igor Pro HDF5"), QStringLiteral("Export"))) {
+        return;
+    }
     const QString path = resolveSaveFilePath(
         this,
         QFileDialog::getSaveFileName(this, QStringLiteral("Export Igor Pro HDF5"), {},
@@ -1246,14 +1263,12 @@ void MainWindow::exportIgorH5xpFile()
     if (path.isEmpty()) {
         return;
     }
-    if (controller_->isSweeping() || !controller_->hasCompletedRawSweep()) {
-        QMessageBox::warning(this, QStringLiteral("Export Igor Pro HDF5"),
-                             QStringLiteral("Export requires a completed sweep"));
+    if (!ensureCompletedSweep(QStringLiteral("Export Igor Pro HDF5"), QStringLiteral("Export"))) {
         return;
     }
     SweepExportData sweep;
-    sweep.s11 = controller_->liveS11();
-    sweep.s21 = controller_->liveS21();
+    sweep.s11 = controller_->completedS11();
+    sweep.s21 = controller_->completedS21();
     QString error;
     if (!exportIgorH5xp(path, sweep, &error)) {
         QMessageBox::warning(this, QStringLiteral("Export Igor Pro HDF5"), error);
