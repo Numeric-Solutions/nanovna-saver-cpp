@@ -209,6 +209,10 @@ private:
     [[nodiscard]] SweepWorker *sweepWorker() const;
     [[nodiscard]] static QString standardName(CalibrationStandard standard);
     [[nodiscard]] static bool standardUsesS21(CalibrationStandard standard);
+    // Shared refusal text for Reset, Apply, Load, and Capture. After Stop,
+    // pending_start_ is already false while the worker may still be winding
+    // down, so asking the user to stop again is misleading.
+    [[nodiscard]] QString stoppedSweepRefusalMessage() const;
 
     QThread *thread_ = nullptr;
     HardwareWorker *worker_ = nullptr;
