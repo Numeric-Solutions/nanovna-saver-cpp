@@ -67,11 +67,19 @@ public:
     [[nodiscard]] std::vector<Datapoint> rawData11() const;
     [[nodiscard]] std::vector<Datapoint> rawData21() const;
     [[nodiscard]] Snapshot snapshot() const;
+    // Last fully measured Continuous pass for the current start generation.
+    // Empty when this start has not yet finished a full pass.
+    [[nodiscard]] Snapshot completedPassSnapshot() const;
+    [[nodiscard]] bool hasCompletedPass() const;
     [[nodiscard]] double percentage() const;
     [[nodiscard]] bool isFrozen() const;
     [[nodiscard]] bool isPaused() const;
     [[nodiscard]] bool isRunning() const;
+    // True from the start of startSweep() until sweepFinished has been emitted.
+    // isRunning() can already be false while this is still true.
+    [[nodiscard]] bool isBusy() const;
     [[nodiscard]] State state() const;
+    [[nodiscard]] int startGeneration() const;
 
     // Thread-safe direct control. Safe to call from the GUI thread while
     // startSweep() is running.
@@ -96,12 +104,19 @@ public slots:
 signals:
     void progressChanged(double percent);
     void sweepUpdated();
-    void sweepFinished(int start_generation);
+    // completed is true only when every requested segment finished without a
+    // cancel or error. Continuous mode reports completed after at least one
+    // full pass, including a stop that lands between passes.
+    void sweepFinished(int start_generation, bool completed);
     void errorOccurred(const QString &message, int start_generation);
 
 private:
-    void runLoop(VNA &vna, const SweepSettings &sweep);
+    // Returns true when the requested sweep finished without cancel or error.
+    [[nodiscard]] bool runLoop(VNA &vna, const SweepSettings &sweep);
     void initData(const SweepSettings &sweep);
+    void clearCompletedPass();
+    void storeCompletedPass();
+    void restoreCompletedPass();
     void waitIfPaused();
     [[nodiscard]] bool shouldStop() const;
     [[nodiscard]] bool interruptibleSleep(int ms);
@@ -120,9 +135,10 @@ private:
                           std::vector<Datapoint> *out21) const;
     void emitProgress(double percent);
     void emitUpdated();
-    void emitSweepFinished();
+    void emitSweepFinished(bool completed);
     void emitError(const QString &message);
     void finishRun();
+    void clearBusyAfterEmit();
 
     VNA *vna_ = nullptr;
     std::shared_ptr<VNA> owned_vna_;
@@ -131,16 +147,21 @@ private:
     std::vector<Datapoint> data21_;
     std::vector<Datapoint> raw_data11_;
     std::vector<Datapoint> raw_data21_;
+    Snapshot completed_pass_{};
+    int completed_pass_generation_ = 0;
+    bool has_completed_pass_ = false;
     double percentage_ = 0.0;
 
     std::atomic<bool> stop_{false};
     std::atomic<bool> frozen_{false};
     std::atomic<bool> paused_{false};
     std::atomic<bool> running_{false};
+    std::atomic<bool> busy_{false};
     std::atomic<bool> pending_update_{false};
     std::atomic<State> state_{State::Idle};
     std::atomic<std::atomic<int> *> live_start_generation_{nullptr};
     std::atomic<int> expected_start_generation_{0};
+    bool completed_full_pass_ = false;
 
     mutable QMutex mutex_;
     QWaitCondition pause_cv_;

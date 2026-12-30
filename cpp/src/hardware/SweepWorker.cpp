@@ -222,6 +222,23 @@ SweepWorker::Snapshot SweepWorker::snapshot() const
     return snap;
 }
 
+SweepWorker::Snapshot SweepWorker::completedPassSnapshot() const
+{
+    QMutexLocker lock(&mutex_);
+    if (!has_completed_pass_
+        || completed_pass_generation_ != expected_start_generation_.load()) {
+        return {};
+    }
+    return completed_pass_;
+}
+
+bool SweepWorker::hasCompletedPass() const
+{
+    QMutexLocker lock(&mutex_);
+    return has_completed_pass_
+        && completed_pass_generation_ == expected_start_generation_.load();
+}
+
 double SweepWorker::percentage() const
 {
     QMutexLocker lock(&mutex_);
@@ -241,6 +258,16 @@ bool SweepWorker::isPaused() const
 bool SweepWorker::isRunning() const
 {
     return running_.load();
+}
+
+bool SweepWorker::isBusy() const
+{
+    return busy_.load();
+}
+
+int SweepWorker::startGeneration() const
+{
+    return expected_start_generation_.load();
 }
 
 SweepWorker::State SweepWorker::state() const
@@ -282,7 +309,10 @@ void SweepWorker::waitUntilIdle(int timeout_ms)
 {
     QMutexLocker lock(&mutex_);
     int waited = 0;
-    while (running_.load() && waited < timeout_ms) {
+    // Wait on busy_, not running_. finishRun() clears running_ before
+    // sweepFinished is emitted so GUI handlers no longer see a live sweep.
+    // Destroying the worker at that point would race the emit.
+    while (busy_.load() && waited < timeout_ms) {
         idle_cv_.wait(&mutex_, 50);
         waited += 50;
     }
@@ -297,11 +327,12 @@ void SweepWorker::beginStart(int generation)
 {
     stop_.store(false);
     expected_start_generation_.store(generation);
+    clearCompletedPass();
 }
 
-void SweepWorker::emitSweepFinished()
+void SweepWorker::emitSweepFinished(bool completed)
 {
-    emit sweepFinished(expected_start_generation_.load());
+    emit sweepFinished(expected_start_generation_.load(), completed);
 }
 
 void SweepWorker::emitError(const QString &message)
@@ -377,6 +408,41 @@ void SweepWorker::initData(const SweepSettings &sweep)
         raw_data11_[i].freq_hz = freqs[i];
         raw_data21_[i].freq_hz = freqs[i];
     }
+    has_completed_pass_ = false;
+    completed_pass_ = {};
+    completed_pass_generation_ = 0;
+}
+
+void SweepWorker::clearCompletedPass()
+{
+    QMutexLocker lock(&mutex_);
+    has_completed_pass_ = false;
+    completed_pass_ = {};
+    completed_pass_generation_ = 0;
+}
+
+void SweepWorker::storeCompletedPass()
+{
+    QMutexLocker lock(&mutex_);
+    completed_pass_.data11 = data11_;
+    completed_pass_.data21 = data21_;
+    completed_pass_.raw11 = raw_data11_;
+    completed_pass_.raw21 = raw_data21_;
+    completed_pass_generation_ = expected_start_generation_.load();
+    has_completed_pass_ = !completed_pass_.raw11.empty();
+}
+
+void SweepWorker::restoreCompletedPass()
+{
+    QMutexLocker lock(&mutex_);
+    if (!has_completed_pass_
+        || completed_pass_generation_ != expected_start_generation_.load()) {
+        return;
+    }
+    data11_ = completed_pass_.data11;
+    data21_ = completed_pass_.data21;
+    raw_data11_ = completed_pass_.raw11;
+    raw_data21_ = completed_pass_.raw21;
 }
 
 void SweepWorker::finishRun()
@@ -384,16 +450,30 @@ void SweepWorker::finishRun()
     running_.store(false);
     stop_.store(false);
     state_.store(State::Idle);
+}
+
+void SweepWorker::clearBusyAfterEmit()
+{
     QMutexLocker lock(&mutex_);
+    busy_.store(false);
     idle_cv_.wakeAll();
 }
 
 void SweepWorker::startSweep()
 {
+    {
+        QMutexLocker lock(&mutex_);
+        busy_.store(true);
+    }
+    struct BusyGuard {
+        SweepWorker *self;
+        ~BusyGuard() { self->clearBusyAfterEmit(); }
+    } busy_guard{this};
+
     state_.store(State::PendingStart);
     if (shouldStop()) {
-        emitSweepFinished();
         finishRun();
+        emitSweepFinished(false);
         return;
     }
 
@@ -411,42 +491,75 @@ void SweepWorker::startSweep()
         }
         if (vna == nullptr || !vna->connected()) {
             emitError(QStringLiteral("Attempted to sweep without a connected VNA"));
-            emitSweepFinished();
             finishRun();
+            emitSweepFinished(false);
             return;
         }
         if (shouldStop()) {
-            emitSweepFinished();
             finishRun();
+            emitSweepFinished(false);
             return;
         }
 
         initData(sweep);
         emitProgress(0.0);
-        runLoop(*vna, sweep);
+        completed_full_pass_ = false;
+        const bool completed = runLoop(*vna, sweep);
 
-        if (sweep.segments() > 1 && vna->connected() && !shouldStop()) {
-            vna->resetSweep(sweep.startHz(), sweep.endHz());
+        // A fully measured sweep stays complete even if the device reset
+        // after the last segment fails. Report the reset error separately.
+        if (completed && sweep.segments() > 1 && vna->connected() && !shouldStop()) {
+            try {
+                vna->resetSweep(sweep.startHz(), sweep.endHz());
+            } catch (const std::exception &ex) {
+                emitError(QStringLiteral("ERROR during sweep reset\n\n%1")
+                              .arg(QString::fromUtf8(ex.what())));
+            }
         }
-        emitProgress(100.0);
-        emitSweepFinished();
+        if (completed) {
+            emitProgress(100.0);
+        }
+        finishRun();
+        emitSweepFinished(completed);
     } catch (const std::exception &ex) {
         emitError(QStringLiteral("ERROR during sweep\n\nStopped\n\n%1")
                       .arg(QString::fromUtf8(ex.what())));
-        emitSweepFinished();
+        // A user Stop can surface as a cancel exception. Continuous mode is
+        // complete when that cancel lands after at least one full pass.
+        // A device error without Stop is never complete.
+        bool completed = false;
+        {
+            QMutexLocker lock(&mutex_);
+            completed = shouldStop()
+                && sweep_.properties().mode == SweepMode::Continuous
+                && completed_full_pass_;
+        }
+        if (completed) {
+            restoreCompletedPass();
+        }
+        finishRun();
+        emitSweepFinished(completed);
     }
-    finishRun();
 }
 
-void SweepWorker::runLoop(VNA &vna, const SweepSettings &sweep)
+bool SweepWorker::runLoop(VNA &vna, const SweepSettings &sweep)
 {
     const int averages =
         sweep.properties().mode == SweepMode::Average ? sweep.properties().averages : 1;
+    const bool continuous = sweep.properties().mode == SweepMode::Continuous;
+    completed_full_pass_ = false;
     while (true) {
         for (int i = 0; i < sweep.segments(); ++i) {
             waitIfPaused();
             if (shouldStop()) {
-                return;
+                // Continuous mode ends by Stop. After at least one full pass
+                // restore that pass so a mid-pass stop cannot mix two
+                // measurements. A stop during the first pass is still partial.
+                if (continuous && completed_full_pass_) {
+                    restoreCompletedPass();
+                    return true;
+                }
+                return false;
             }
             const auto [start, stop] = sweep.indexRange(i);
             std::vector<std::int64_t> freq;
@@ -454,15 +567,25 @@ void SweepWorker::runLoop(VNA &vna, const SweepSettings &sweep)
             std::vector<Complex> values21;
             readAveragedSegment(vna, sweep, start, stop, averages, &freq, &values11, &values21);
             if (freq.empty()) {
-                return;
+                if (continuous && completed_full_pass_ && shouldStop()) {
+                    restoreCompletedPass();
+                    return true;
+                }
+                return false;
             }
             emitProgress(static_cast<double>(i + 1) * 100.0 / static_cast<double>(sweep.segments()));
             updateData(sweep, freq, values11, values21, i);
         }
-        if (sweep.properties().mode != SweepMode::Continuous || shouldStop()) {
+        completed_full_pass_ = true;
+        storeCompletedPass();
+        if (!continuous || shouldStop()) {
             break;
         }
     }
+    if (continuous && completed_full_pass_ && shouldStop()) {
+        restoreCompletedPass();
+    }
+    return completed_full_pass_;
 }
 
 void SweepWorker::readAveragedSegment(VNA &vna, const SweepSettings &sweep, std::int64_t start_hz,

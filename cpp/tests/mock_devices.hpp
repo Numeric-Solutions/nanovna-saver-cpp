@@ -82,8 +82,10 @@ public:
     bool malformed_next = false;
     std::atomic<bool> empty_data{false};
     std::atomic<bool> in_data_read{false};
-    std::atomic<int> data_reads{0};
+    std::atomic<bool> fail_sweep_command{false};
     std::atomic<int> data_delay_ms{0};
+    std::atomic<int> s11_re_milli{100};
+    std::atomic<int> data_reads{0};
     int points = 11;
     std::int64_t start_hz = 1000000;
     std::int64_t stop_hz = 11000000;
@@ -137,25 +139,40 @@ public:
         } else if (text.startsWith(QLatin1String("bandwidth "))) {
             // ttrftech success is empty payload
         } else if (text.startsWith(QLatin1String("sweep "))
-                   || (text.startsWith(QLatin1String("scan ")) && !text.contains(QLatin1String("0b")))) {
+                   || text.startsWith(QLatin1String("scan "))) {
+            if (fail_sweep_command.load() && text.startsWith(QLatin1String("sweep "))) {
+                return;
+            }
             const QStringList parts = text.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             if (parts.size() >= 4) {
                 start_hz = parts[1].toLongLong();
                 stop_hz = parts[2].toLongLong();
                 points = parts[3].toInt();
             }
-        } else if (text == QLatin1String("frequencies")
-                   || text.endsWith(QLatin1String("0b001"))) {
+            if (text == QLatin1String("frequencies") || text.endsWith(QLatin1String("0b001"))) {
+                appendFrequencies(response);
+            } else if (text.endsWith(QLatin1String("0b110"))) {
+                in_data_read.store(true);
+                const int delay_ms = data_delay_ms.load();
+                if (delay_ms > 0) {
+                    QThread::msleep(static_cast<unsigned long>(delay_ms));
+                }
+                in_data_read.store(false);
+                data_reads.fetch_add(1);
+                if (!empty_data.load()) {
+                    appendData(response, text);
+                }
+            }
+        } else if (text == QLatin1String("frequencies")) {
             appendFrequencies(response);
-        } else if (text == QLatin1String("data 0") || text == QLatin1String("data 1")
-                   || text.endsWith(QLatin1String("0b110"))) {
-            data_reads.fetch_add(1);
+        } else if (text == QLatin1String("data 0") || text == QLatin1String("data 1")) {
             in_data_read.store(true);
             const int delay_ms = data_delay_ms.load();
             if (delay_ms > 0) {
                 QThread::msleep(static_cast<unsigned long>(delay_ms));
             }
             in_data_read.store(false);
+            data_reads.fetch_add(1);
             if (!empty_data.load()) {
                 appendData(response, text);
             }
@@ -183,13 +200,17 @@ public:
     {
         const bool mask = text.contains(QLatin1String("0b110"));
         const bool s21 = text == QLatin1String("data 1");
+        const double s11_re = static_cast<double>(s11_re_milli.load()) / 1000.0;
+        const QByteArray s11_re_text = QByteArray::number(s11_re, 'f', 2);
         for (int i = 0; i < points; ++i) {
             if (mask) {
-                response.append("0.10 -0.20 0.30 0.40\r\n");
+                response.append(s11_re_text);
+                response.append(" -0.20 0.30 0.40\r\n");
             } else if (s21) {
                 response.append("0.30 0.40\r\n");
             } else {
-                response.append("0.10 -0.20\r\n");
+                response.append(s11_re_text);
+                response.append(" -0.20\r\n");
             }
         }
     }

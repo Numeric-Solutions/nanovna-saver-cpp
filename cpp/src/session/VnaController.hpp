@@ -117,6 +117,11 @@ public:
     [[nodiscard]] const std::vector<Datapoint> &liveS21() const noexcept { return live_s21_; }
     [[nodiscard]] const std::vector<Datapoint> &rawS11() const noexcept { return raw_s11_; }
     [[nodiscard]] const std::vector<Datapoint> &rawS21() const noexcept { return raw_s21_; }
+    // Last complete measurement used for save, export, and reference.
+    // While Continuous is running this is the last full-pass snapshot.
+    // Calibration capture requires the sweep to be stopped.
+    [[nodiscard]] const std::vector<Datapoint> &completedS11() const noexcept { return completed_s11_; }
+    [[nodiscard]] const std::vector<Datapoint> &completedS21() const noexcept { return completed_s21_; }
     [[nodiscard]] const std::vector<Datapoint> &referenceS11() const noexcept { return reference_s11_; }
     [[nodiscard]] const std::vector<Datapoint> &referenceS21() const noexcept { return reference_s21_; }
 
@@ -176,16 +181,23 @@ signals:
 private:
     void ensureThread();
     void copySweepData(bool completed);
+    void adoptCompletedPassIfAvailable();
     void scheduleSweepFlush(bool completed);
     void flushSweepUpdates();
     void pushSweepSettings();
     void applyCalibrationToStoredSweep();
     void cancelPendingStart();
     void waitForWorkerIdle();
+    void stopSweepAndDrain();
+    void storeCompletedMeasurement(const std::vector<Datapoint> &s11,
+                                   const std::vector<Datapoint> &s21,
+                                   const std::vector<Datapoint> &raw11,
+                                   const std::vector<Datapoint> &raw21);
+    void clearCompletedMeasurement();
+    [[nodiscard]] bool acceptSweepGeneration(int start_generation) const;
     [[nodiscard]] SweepWorker *sweepWorker() const;
     [[nodiscard]] static QString standardName(CalibrationStandard standard);
     [[nodiscard]] static bool standardUsesS21(CalibrationStandard standard);
-    [[nodiscard]] static bool isUserStopError(const QString &message);
 
     QThread *thread_ = nullptr;
     HardwareWorker *worker_ = nullptr;
@@ -199,6 +211,8 @@ private:
     std::vector<Datapoint> live_s21_;
     std::vector<Datapoint> raw_s11_;
     std::vector<Datapoint> raw_s21_;
+    std::vector<Datapoint> completed_s11_;
+    std::vector<Datapoint> completed_s21_;
     std::vector<Datapoint> completed_raw_s11_;
     std::vector<Datapoint> completed_raw_s21_;
     std::vector<Datapoint> reference_s11_;
@@ -223,7 +237,7 @@ private:
     bool has_completed_raw_sweep_ = false;
     bool sweep_flush_scheduled_ = false;
     bool pending_completed_flush_ = false;
-    bool user_stop_requested_ = false;
+    bool accept_worker_data_ = false;
 };
 
 }  // namespace nanovna

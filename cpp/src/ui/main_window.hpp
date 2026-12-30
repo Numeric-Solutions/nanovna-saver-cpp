@@ -134,6 +134,7 @@ private:
     void exportCsvFile();
     void exportIgorItxFile();
     void exportIgorH5xpFile();
+    [[nodiscard]] bool ensureCompletedSweep(const QString &title, const QString &action);
     void exportChartGridPng();
     void rebuildRecentFilesMenu();
     void clearRecentFiles();

@@ -22,6 +22,7 @@
 #include "session/VnaController.hpp"
 #include "mock_devices.hpp"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -36,6 +37,7 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <set>
 
 class TestVnaController : public QObject
 {
@@ -58,6 +60,19 @@ private slots:
     void lateStopDoesNotCancelTheNextSweep();
     void restartRunningSweepDoesNotReportStaleCancelError();
     void currentSweepErrorIsStillReported();
+    void stoppedPartialSweepIsNotAcceptedAsCalibrationStandard();
+    void openingFileDuringSweepKeepsLoadedMeasurement();
+    void saveOnSweepFinishedIsAccepted();
+    void continuousMidPassStopKeepsLastFullPass();
+    void resetSweepFailureKeepsCompletedSweep();
+    void continuousSaveUsesLastFullPassWhileRunning();
+    void startStartStopDoesNotMarkZerosComplete();
+    void applyCalibrationCorrectsStoppedPartialTrace();
+    void averagedOpenCaptureStoresExactFrequencyCount();
+    void freezeOpenFileResumeKeepsLoadedMeasurement();
+    void freezeStopApplyResumeKeepsCorrectedTrace();
+    void lateFinishDoesNotOverwriteLoadedFile();
+    void fileOpenDuringSweepStartKeepsLoadedMeasurement();
     void boundedReplayContinuousMode();
     void disconnectAndDestroyWhileSweeping();
     void vna6000OverrideSweepsToSixGigahertz();
@@ -144,6 +159,25 @@ void insertIdealSol(nanovna::VnaController &controller)
     controller.workingCalibration().insert(QStringLiteral("short"), short_dp);
     controller.workingCalibration().insert(QStringLiteral("open"), open_dp);
     controller.workingCalibration().insert(QStringLiteral("load"), load_dp);
+}
+
+void installV1MockFactory(nanovna::VnaController &controller,
+                          const std::shared_ptr<mock::V1Device> &device)
+{
+    controller.setTransportFactory([device](const QString &port_name) {
+        auto transport = std::make_unique<nanovna::MockTransport>(port_name);
+        device->attach(*transport);
+        return transport;
+    });
+}
+
+int uniqueFrequencyCount(const std::vector<nanovna::Datapoint> &points)
+{
+    std::set<std::int64_t> freqs;
+    for (const nanovna::Datapoint &point : points) {
+        freqs.insert(point.freq_hz);
+    }
+    return static_cast<int>(freqs.size());
 }
 
 }  // namespace
@@ -291,7 +325,7 @@ void TestVnaController::midSweepCaptureRejected()
     QTRY_VERIFY_WITH_TIMEOUT(controller.isSweeping(), 2000);
     QString error;
     QVERIFY(!controller.captureStandard(nanovna::CalibrationStandard::Short, &error));
-    QVERIFY(error.contains(QStringLiteral("Stop")) || error.contains(QStringLiteral("completed")));
+    QVERIFY2(error.contains(QStringLiteral("Stop the sweep")), qPrintable(error));
     controller.stopSweep();
     QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
     controller.disconnectDevice();
@@ -571,10 +605,570 @@ void TestVnaController::currentSweepErrorIsStillReported()
     controller.startSweep();
     QVERIFY(errors.wait(8000));
     QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 2000);
-    QVERIFY(finished.count() >= 1);
-    QVERIFY(errors.count() >= 1);
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(errors.count(), 1);
     const QString message = errors.at(0).at(0).toString();
     QVERIFY2(message.contains(QStringLiteral("ERROR during sweep")), qPrintable(message));
+    QVERIFY(!controller.hasCompletedRawSweep());
+    QString capture_error;
+    QVERIFY(!controller.captureStandard(nanovna::CalibrationStandard::Short, &capture_error));
+    QVERIFY(capture_error.contains(QStringLiteral("completed")));
+
+    // Restart once with the same empty-data mock. The current generation must
+    // still report exactly one error, and the failed sweep stays incomplete.
+    errors.clear();
+    finished.clear();
+    controller.startSweep();
+    QVERIFY(errors.wait(8000));
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 2000);
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(errors.count(), 1);
+    const QString restart_message = errors.at(0).at(0).toString();
+    QVERIFY2(restart_message.contains(QStringLiteral("ERROR during sweep")),
+             qPrintable(restart_message));
+    QVERIFY(!controller.hasCompletedRawSweep());
+    controller.disconnectDevice();
+}
+
+void TestVnaController::stoppedPartialSweepIsNotAcceptedAsCalibrationStandard()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    device->data_delay_ms.store(120);
+    controller.setTransportFactory([device](const QString &port_name) {
+        auto transport = std::make_unique<nanovna::MockTransport>(port_name);
+        device->attach(*transport);
+        return transport;
+    });
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 5000000, 5, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+
+    QSignalSpy updated(&controller, &nanovna::VnaController::sweepUpdated);
+    QSignalSpy finished(&controller, &nanovna::VnaController::sweepFinished);
+    controller.startSweep();
+    QVERIFY(updated.wait(8000));
+    QVERIFY(controller.isSweeping());
+    controller.stopSweep();
+    if (finished.isEmpty()) {
+        QVERIFY(finished.wait(5000));
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
+
+    QCOMPARE(static_cast<int>(controller.rawS11().size()), 55);
+    int unmeasured = 0;
+    for (const nanovna::Datapoint &point : controller.rawS11()) {
+        if (point.re == 0.0 && point.im == 0.0) {
+            ++unmeasured;
+        }
+    }
+    QVERIFY2(unmeasured > 0, "stopped sweep filled every point");
+    QVERIFY(!controller.hasCompletedRawSweep());
+
+    QString error;
+    QVERIFY(!controller.captureStandard(nanovna::CalibrationStandard::Short, &error));
+    QVERIFY2(error.contains(QStringLiteral("completed")), qPrintable(error));
+    QCOMPARE(controller.workingCalibration().dataSize(QStringLiteral("short")), 0);
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString partial_path = dir.filePath(QStringLiteral("partial.s1p"));
+    QVERIFY(!controller.saveTouchstone(partial_path, 1, &error));
+    QVERIFY2(error.contains(QStringLiteral("completed")), qPrintable(error));
+    controller.setCurrentAsReference();
+    QVERIFY(controller.referenceS11().empty());
+
+    device->data_delay_ms.store(0);
+    QVERIFY(waitSweepFinished(controller));
+    QVERIFY(controller.hasCompletedRawSweep());
+    QCOMPARE(static_cast<int>(controller.rawS11().size()), 55);
+    error.clear();
+    QVERIFY2(controller.captureStandard(nanovna::CalibrationStandard::Short, &error),
+             qPrintable(error));
+    QCOMPARE(controller.workingCalibration().dataSize(QStringLiteral("short")), 55);
+    QCOMPARE(uniqueFrequencyCount(controller.rawS11()), 55);
+    controller.disconnectDevice();
+}
+
+void TestVnaController::openingFileDuringSweepKeepsLoadedMeasurement()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    installV1MockFactory(controller, device);
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 5000000, 5, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+    QVERIFY(waitSweepFinished(controller));
+    QCOMPARE(static_cast<int>(controller.liveS11().size()), 55);
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("loaded.s1p"));
+    QString error;
+    QVERIFY2(controller.saveTouchstone(path, 1, &error), qPrintable(error));
+    const auto loaded_s11 = controller.liveS11();
+
+    device->data_delay_ms.store(80);
+    device->s11_re_milli.store(500);
+    QSignalSpy updated(&controller, &nanovna::VnaController::sweepUpdated);
+    controller.startSweep();
+    QVERIFY(updated.wait(8000));
+    QVERIFY(controller.isSweeping());
+    QVERIFY2(controller.loadTouchstoneAsLive(path, &error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
+    QCoreApplication::processEvents();
+    QTest::qWait(150);
+    QCoreApplication::processEvents();
+    QVERIFY(controller.hasCompletedRawSweep());
+    QCOMPARE(static_cast<int>(controller.liveS11().size()), 55);
+    QCOMPARE(controller.liveS11().front().re, loaded_s11.front().re);
+    QVERIFY2(controller.saveTouchstone(dir.filePath(QStringLiteral("after-load.s1p")), 1, &error),
+             qPrintable(error));
+    controller.setCurrentAsReference();
+    QCOMPARE(static_cast<int>(controller.referenceS11().size()), 55);
+    QCOMPARE(controller.referenceS11().front().re, loaded_s11.front().re);
+    controller.disconnectDevice();
+}
+
+void TestVnaController::saveOnSweepFinishedIsAccepted()
+{
+    nanovna::VnaController controller;
+    controller.connectReplay();
+    QVERIFY(waitConnected(controller));
+    controller.setSweepRange(1000000, 2000000, 1, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    bool saved = false;
+    bool sweeping_in_handler = true;
+    QString save_error;
+    const QString path = dir.filePath(QStringLiteral("finish.s1p"));
+    const QMetaObject::Connection connection = QObject::connect(
+        &controller, &nanovna::VnaController::sweepFinished, &controller, [&]() {
+            sweeping_in_handler = controller.isSweeping();
+            saved = controller.saveTouchstone(path, 1, &save_error);
+            controller.setCurrentAsReference();
+        });
+    QVERIFY(waitSweepFinished(controller));
+    QObject::disconnect(connection);
+    QVERIFY2(!sweeping_in_handler, "sweepFinished handler still saw a running sweep");
+    QVERIFY2(saved, qPrintable(save_error));
+    QCOMPARE(static_cast<int>(controller.referenceS11().size()), 11);
+    QVERIFY(!controller.isSweeping());
+    QVERIFY(controller.hasCompletedRawSweep());
+    controller.disconnectDevice();
+}
+
+void TestVnaController::continuousMidPassStopKeepsLastFullPass()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    device->data_delay_ms.store(40);
+    installV1MockFactory(controller, device);
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 5000000, 5, 11);
+    controller.setSweepMode(nanovna::SweepMode::Continuous);
+    controller.startSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.hasCompletedRawSweep(), 15000);
+    QCOMPARE(static_cast<int>(controller.completedS11().size()), 55);
+    QVERIFY(std::abs(controller.completedS11().front().re - 0.10) < 1e-9);
+
+    device->s11_re_milli.store(500);
+    const int reads_after_first_pass = device->data_reads.load();
+    QTRY_VERIFY_WITH_TIMEOUT(device->data_reads.load() >= reads_after_first_pass + 2, 8000);
+    controller.stopSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
+    QVERIFY(controller.hasCompletedRawSweep());
+    QCOMPARE(static_cast<int>(controller.rawS11().size()), 55);
+    QCOMPARE(uniqueFrequencyCount(controller.rawS11()), 55);
+    for (const nanovna::Datapoint &point : controller.completedS11()) {
+        QVERIFY2(std::abs(point.re - 0.10) < 1e-9, "stopped Continuous sweep mixed two passes");
+    }
+    QString error;
+    QVERIFY2(controller.captureStandard(nanovna::CalibrationStandard::Open, &error),
+             qPrintable(error));
+    QCOMPARE(controller.workingCalibration().dataSize(QStringLiteral("open")), 55);
+    controller.disconnectDevice();
+}
+
+void TestVnaController::resetSweepFailureKeepsCompletedSweep()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    device->fail_sweep_command.store(true);
+    installV1MockFactory(controller, device);
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 5000000, 5, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+
+    QSignalSpy errors(&controller, &nanovna::VnaController::errorOccurred);
+    QSignalSpy finished(&controller, &nanovna::VnaController::sweepFinished);
+    controller.startSweep();
+    QVERIFY(finished.wait(20000));
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
+    QVERIFY(controller.hasCompletedRawSweep());
+    QCOMPARE(static_cast<int>(controller.rawS11().size()), 55);
+    QCOMPARE(uniqueFrequencyCount(controller.rawS11()), 55);
+    QVERIFY(errors.count() >= 1);
+    bool saw_reset_error = false;
+    for (int i = 0; i < errors.count(); ++i) {
+        if (errors.at(i).at(0).toString().contains(QStringLiteral("reset"))) {
+            saw_reset_error = true;
+        }
+    }
+    QVERIFY(saw_reset_error);
+    QString error;
+    QVERIFY2(controller.captureStandard(nanovna::CalibrationStandard::Load, &error),
+             qPrintable(error));
+    QCOMPARE(controller.workingCalibration().dataSize(QStringLiteral("load")), 55);
+    controller.disconnectDevice();
+}
+
+void TestVnaController::continuousSaveUsesLastFullPassWhileRunning()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    device->data_delay_ms.store(30);
+    installV1MockFactory(controller, device);
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 5000000, 5, 11);
+    controller.setSweepMode(nanovna::SweepMode::Continuous);
+    controller.startSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.hasCompletedRawSweep() && controller.isSweeping(), 15000);
+
+    device->s11_re_milli.store(500);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("continuous.s1p"));
+    QString error;
+    QVERIFY2(controller.saveTouchstone(path, 1, &error), qPrintable(error));
+    controller.setCurrentAsReference();
+    QCOMPARE(static_cast<int>(controller.referenceS11().size()), 55);
+    for (const nanovna::Datapoint &point : controller.referenceS11()) {
+        QVERIFY(std::abs(point.re - 0.10) < 1e-9);
+    }
+    QVERIFY(!controller.captureStandard(nanovna::CalibrationStandard::Short, &error));
+    QVERIFY2(error.contains(QStringLiteral("Stop the sweep")), qPrintable(error));
+    QCOMPARE(controller.workingCalibration().dataSize(QStringLiteral("short")), 0);
+    QVERIFY(controller.isSweeping());
+    controller.stopSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
+    QVERIFY(controller.hasCompletedRawSweep());
+    error.clear();
+    QVERIFY2(controller.captureStandard(nanovna::CalibrationStandard::Short, &error),
+             qPrintable(error));
+    QCOMPARE(controller.workingCalibration().dataSize(QStringLiteral("short")), 55);
+    controller.disconnectDevice();
+}
+
+void TestVnaController::startStartStopDoesNotMarkZerosComplete()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    installV1MockFactory(controller, device);
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 5000000, 5, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+
+    const auto latch = std::make_shared<StartLatch>();
+    installFirstCallStartLatch(controller, latch);
+    controller.startSweep();
+    if (!waitForLatch(latch)) {
+        releaseLatch(latch);
+        clearControllerTestHooks(controller);
+        QFAIL("worker did not reach the start window");
+    }
+    releaseLatch(latch);
+
+    // Let the first sweep finish on the worker without delivering the GUI
+    // finish. Restart then Stop so that finish is stale.
+    QElapsedTimer timer;
+    timer.start();
+    while (device->data_reads.load() < 5 && timer.elapsed() < 8000) {
+        QThread::msleep(5);
+    }
+    QCOMPARE(device->data_reads.load(), 5);
+    timer.restart();
+    while (device->in_data_read.load() && timer.elapsed() < 2000) {
+        QThread::msleep(5);
+    }
+    QThread::msleep(40);
+
+    device->data_delay_ms.store(80);
+    controller.startSweep();
+    controller.stopSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 8000);
+    QTest::qWait(150);
+    QCoreApplication::processEvents();
+    QVERIFY(!controller.hasCompletedRawSweep());
+    QString error;
+    QVERIFY(!controller.saveTouchstone(QStringLiteral("/tmp/unused-partial.s1p"), 1, &error));
+    QVERIFY2(error.contains(QStringLiteral("completed")), qPrintable(error));
+    clearControllerTestHooks(controller);
+}
+
+void TestVnaController::applyCalibrationCorrectsStoppedPartialTrace()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    installV1MockFactory(controller, device);
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 5000000, 5, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+    QVERIFY(waitSweepFinished(controller));
+    std::vector<nanovna::Datapoint> short_dp;
+    std::vector<nanovna::Datapoint> open_dp;
+    std::vector<nanovna::Datapoint> load_dp;
+    for (const nanovna::Datapoint &dp : controller.liveS11()) {
+        short_dp.push_back({dp.freq_hz, -0.85, 0.05});
+        open_dp.push_back({dp.freq_hz, 0.90, -0.04});
+        load_dp.push_back({dp.freq_hz, 0.04, 0.01});
+    }
+    controller.workingCalibration() = nanovna::Calibration{};
+    controller.workingCalibration().insert(QStringLiteral("short"), short_dp);
+    controller.workingCalibration().insert(QStringLiteral("open"), open_dp);
+    controller.workingCalibration().insert(QStringLiteral("load"), load_dp);
+
+    device->data_delay_ms.store(120);
+    QSignalSpy finished(&controller, &nanovna::VnaController::sweepFinished);
+    const int reads_before = device->data_reads.load();
+    controller.startSweep();
+    // Wait for this sweep's own data read. A leftover flush from the previous
+    // completed sweep can emit sweepUpdated before the new worker start runs.
+    QTRY_VERIFY_WITH_TIMEOUT(device->data_reads.load() > reads_before, 8000);
+    QVERIFY(controller.isSweeping());
+    controller.stopSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 8000);
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
+    QVERIFY(!controller.hasCompletedRawSweep());
+    const auto raw = controller.rawS11();
+    QVERIFY(!raw.empty());
+    int unmeasured = 0;
+    int first_unmeasured = -1;
+    for (int i = 0; i < static_cast<int>(raw.size()); ++i) {
+        if (raw[static_cast<std::size_t>(i)].re == 0.0
+            && raw[static_cast<std::size_t>(i)].im == 0.0) {
+            ++unmeasured;
+            if (first_unmeasured < 0) {
+                first_unmeasured = i;
+            }
+        }
+    }
+    QVERIFY2(unmeasured > 0, "stopped sweep filled every point");
+    QVERIFY(raw.front().re != 0.0 || raw.front().im != 0.0);
+    QString error;
+    QVERIFY2(controller.applyCalibration(&error), qPrintable(error));
+    QVERIFY(controller.calibrationSummary().contains(QStringLiteral("1-port")));
+    QVERIFY(std::abs(controller.liveS11().front().re - raw.front().re) > 1e-6
+            || std::abs(controller.liveS11().front().im - raw.front().im) > 1e-6);
+    QVERIFY(first_unmeasured >= 0);
+    QCOMPARE(controller.liveS11()[static_cast<std::size_t>(first_unmeasured)].re, 0.0);
+    QCOMPARE(controller.liveS11()[static_cast<std::size_t>(first_unmeasured)].im, 0.0);
+    controller.disconnectDevice();
+}
+
+void TestVnaController::averagedOpenCaptureStoresExactFrequencyCount()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    installV1MockFactory(controller, device);
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 5000000, 5, 11);
+    controller.setSweepMode(nanovna::SweepMode::Average, 3);
+    QVERIFY(waitSweepFinished(controller));
+    QVERIFY(controller.hasCompletedRawSweep());
+    QCOMPARE(static_cast<int>(controller.rawS11().size()), 55);
+    QCOMPARE(uniqueFrequencyCount(controller.rawS11()), 55);
+    QString error;
+    QVERIFY2(controller.captureStandard(nanovna::CalibrationStandard::Open, &error),
+             qPrintable(error));
+    QCOMPARE(controller.workingCalibration().dataSize(QStringLiteral("open")), 55);
+    controller.disconnectDevice();
+}
+
+void TestVnaController::freezeOpenFileResumeKeepsLoadedMeasurement()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    installV1MockFactory(controller, device);
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 5000000, 5, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+    QVERIFY(waitSweepFinished(controller));
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("loaded.s1p"));
+    QString error;
+    QVERIFY2(controller.saveTouchstone(path, 1, &error), qPrintable(error));
+    const auto loaded_s11 = controller.liveS11();
+
+    device->data_delay_ms.store(40);
+    device->s11_re_milli.store(500);
+    controller.setSweepMode(nanovna::SweepMode::Continuous);
+    QSignalSpy updated(&controller, &nanovna::VnaController::sweepUpdated);
+    controller.startSweep();
+    QVERIFY(updated.wait(8000));
+    controller.setFrozen(true);
+    const int reads_after_freeze = device->data_reads.load();
+    QTRY_VERIFY_WITH_TIMEOUT(device->data_reads.load() > reads_after_freeze, 8000);
+    QVERIFY2(controller.loadTouchstoneAsLive(path, &error), qPrintable(error));
+    controller.setFrozen(false);
+    QCoreApplication::processEvents();
+    QTest::qWait(150);
+    QCoreApplication::processEvents();
+    QCOMPARE(controller.liveS11().front().re, loaded_s11.front().re);
+    QVERIFY2(controller.saveTouchstone(dir.filePath(QStringLiteral("after-resume.s1p")), 1, &error),
+             qPrintable(error));
+    nanovna::Touchstone saved(dir.filePath(QStringLiteral("after-resume.s1p")));
+    saved.load();
+    QCOMPARE(saved.s11().front().re, loaded_s11.front().re);
+    controller.disconnectDevice();
+}
+
+void TestVnaController::freezeStopApplyResumeKeepsCorrectedTrace()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    installV1MockFactory(controller, device);
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 2000000, 1, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+    QVERIFY(waitSweepFinished(controller));
+    std::vector<nanovna::Datapoint> short_dp;
+    std::vector<nanovna::Datapoint> open_dp;
+    std::vector<nanovna::Datapoint> load_dp;
+    for (const nanovna::Datapoint &dp : controller.liveS11()) {
+        short_dp.push_back({dp.freq_hz, -0.85, 0.05});
+        open_dp.push_back({dp.freq_hz, 0.90, -0.04});
+        load_dp.push_back({dp.freq_hz, 0.04, 0.01});
+    }
+    controller.workingCalibration() = nanovna::Calibration{};
+    controller.workingCalibration().insert(QStringLiteral("short"), short_dp);
+    controller.workingCalibration().insert(QStringLiteral("open"), open_dp);
+    controller.workingCalibration().insert(QStringLiteral("load"), load_dp);
+
+    controller.setSweepMode(nanovna::SweepMode::Continuous);
+    device->data_delay_ms.store(30);
+    QSignalSpy updated(&controller, &nanovna::VnaController::sweepUpdated);
+    controller.startSweep();
+    QVERIFY(updated.wait(8000));
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.rawS11().empty()
+                                 && (controller.rawS11().front().re != 0.0
+                                     || controller.rawS11().front().im != 0.0),
+                             8000);
+    controller.setFrozen(true);
+    const int reads_after_freeze = device->data_reads.load();
+    QTRY_VERIFY_WITH_TIMEOUT(device->data_reads.load() > reads_after_freeze, 8000);
+    controller.stopSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
+    QCoreApplication::processEvents();
+    const auto raw = controller.rawS11();
+    QVERIFY(!raw.empty());
+    QVERIFY(raw.front().re != 0.0 || raw.front().im != 0.0);
+    QString error;
+    QVERIFY2(controller.applyCalibration(&error), qPrintable(error));
+    const auto corrected = controller.liveS11();
+    QVERIFY(std::abs(corrected.front().re - raw.front().re) > 1e-6
+            || std::abs(corrected.front().im - raw.front().im) > 1e-6);
+    controller.setFrozen(false);
+    QCoreApplication::processEvents();
+    QTest::qWait(150);
+    QCoreApplication::processEvents();
+    QVERIFY(controller.calibrationSummary().contains(QStringLiteral("1-port")));
+    QCOMPARE(controller.liveS11().front().re, corrected.front().re);
+    QCOMPARE(controller.liveS11().front().im, corrected.front().im);
+    controller.disconnectDevice();
+}
+
+void TestVnaController::lateFinishDoesNotOverwriteLoadedFile()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    installV1MockFactory(controller, device);
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 2000000, 1, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+    QVERIFY(waitSweepFinished(controller));
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("loaded.s1p"));
+    QString error;
+    QVERIFY2(controller.saveTouchstone(path, 1, &error), qPrintable(error));
+    const auto loaded_s11 = controller.liveS11();
+
+    device->s11_re_milli.store(500);
+    controller.startSweep();
+    QElapsedTimer timer;
+    timer.start();
+    while (device->data_reads.load() < 1 && timer.elapsed() < 8000) {
+        QThread::msleep(5);
+    }
+    QVERIFY(device->data_reads.load() >= 1);
+    // Let the worker finish without delivering the queued GUI finish.
+    timer.restart();
+    while (controller.isSweeping() && timer.elapsed() < 8000) {
+        QThread::msleep(5);
+        if (!controller.isSweeping()) {
+            break;
+        }
+        // isSweeping() stays true until the finish is handled, so also stop
+        // waiting once the mock has gone idle after the data read.
+        if (!device->in_data_read.load() && device->data_reads.load() >= 1
+            && timer.elapsed() > 50) {
+            break;
+        }
+    }
+    QVERIFY2(controller.loadTouchstoneAsLive(path, &error), qPrintable(error));
+    QCoreApplication::processEvents();
+    QTest::qWait(150);
+    QCoreApplication::processEvents();
+    QCOMPARE(controller.liveS11().front().re, loaded_s11.front().re);
+    QVERIFY(controller.hasCompletedRawSweep());
+    controller.disconnectDevice();
+}
+
+void TestVnaController::fileOpenDuringSweepStartKeepsLoadedMeasurement()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    installV1MockFactory(controller, device);
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 2000000, 1, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+    QVERIFY(waitSweepFinished(controller));
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("loaded.s1p"));
+    QString error;
+    QVERIFY2(controller.saveTouchstone(path, 1, &error), qPrintable(error));
+    const auto loaded_s11 = controller.liveS11();
+
+    device->s11_re_milli.store(500);
+    device->data_delay_ms.store(80);
+    controller.startSweep();
+    QVERIFY2(controller.loadTouchstoneAsLive(path, &error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
+    QCoreApplication::processEvents();
+    QTest::qWait(150);
+    QCoreApplication::processEvents();
+    QCOMPARE(controller.liveS11().front().re, loaded_s11.front().re);
+    QVERIFY(controller.hasCompletedRawSweep());
     controller.disconnectDevice();
 }
 

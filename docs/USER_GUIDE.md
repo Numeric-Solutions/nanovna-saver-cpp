@@ -49,7 +49,8 @@ to the device's highest valid point count, up to 25601 on LiteVNA.
 ### Open a Touchstone file or ReplayVNA
 
 - **File → Open sweep…** (`Ctrl+O`) loads a `.s1p` or `.s2p` file as the
-  live sweep.
+  live sweep. If a sweep is running, it is stopped first so the loaded
+  file is not overwritten by the cancelled measurement.
 - **File → Open reference…** loads a Touchstone file as the reference trace.
 - **File → Recent Files** lists up to eight recent Touchstone paths.
   **Clear Recent** empties the list.
@@ -103,7 +104,19 @@ Open **Calibration → Calibration…** or the toolbar **Calibration** button.
 Capture or load each standard:
 
 - **Capture Short** / **Open** / **Load** / **Isolation** / **Through** /
-  **Thru reflect** — store the current sweep
+  **Thru reflect** — store a completed sweep. Stop the sweep, or wait
+  for a **Single** sweep to finish, before capturing a standard. Capture
+  during **Continuous** is refused so a mid-pass standard swap cannot
+  store the previous pass. Stopping a **Single** or **Averaged** sweep
+  before it finishes leaves a partial measurement; capture then reports
+  that a completed sweep is required and does not store the standard.
+  After a stopped or failed sweep, the previous complete sweep is no
+  longer available for capture, save, export, or reference. A
+  **Continuous** sweep is complete after at least one full pass: save,
+  export, and reference then use that last full-pass snapshot, even
+  while the next pass is still running. Stopping **Continuous** mid-pass
+  keeps the last full pass. A **Continuous** run that ends in a device
+  error is not complete.
 - **Load file** — load a Touchstone file as that standard
 
 1-port SOL uses Short, Open, and Load. 2-port SOLT also uses Isolation,
@@ -484,11 +497,11 @@ overwrite an existing file, the application asks first.
 
 | Menu | Format |
 | --- | --- |
-| **File → Save Touchstone…** (`Ctrl+S`) | `.s1p` if the live sweep has no S21, otherwise `.s2p` |
-| **File → Save .s1p…** / **Save .s2p…** | Touchstone 1-port or 2-port. Saved `.s2p` files write measured S11 and S21 and zeroed S12 / S22. |
-| **File → Export → CSV (.csv)…** (`Ctrl+E`) | CSV |
-| **File → Export → Igor Pro Text (.itx)…** | Igor Pro text waves |
-| **File → Export → Igor Pro HDF5 (.h5xp)…** | Igor Pro 9+ packed HDF5; disabled when HDF5 was not compiled in |
+| **File → Save Touchstone…** (`Ctrl+S`) | `.s1p` if the completed sweep has no S21, otherwise `.s2p`. Requires a completed sweep. During **Continuous**, this saves the last full pass. |
+| **File → Save .s1p…** / **Save .s2p…** | Touchstone 1-port or 2-port. Saved `.s2p` files write measured S11 and S21 and zeroed S12 / S22. Requires a completed sweep. During **Continuous**, this saves the last full pass. |
+| **File → Export → CSV (.csv)…** (`Ctrl+E`) | CSV. Requires a completed sweep. During **Continuous**, this exports the last full pass. |
+| **File → Export → Igor Pro Text (.itx)…** | Igor Pro text waves. Requires a completed sweep. During **Continuous**, this exports the last full pass. |
+| **File → Export → Igor Pro HDF5 (.h5xp)…** | Igor Pro 9+ packed HDF5; disabled when HDF5 was not compiled in. Requires a completed sweep. During **Continuous**, this exports the last full pass. |
 | **File → Export → Chart Grid PNG (.png)…** | PNG of the current chart grid. Popped-out panes appear as their grid placeholders. |
 | **File → Save screenshot…** | Same chart-grid PNG export |
 
@@ -499,7 +512,9 @@ CSV columns for a 1-port sweep:
 S21 columns are added when 2-port data is present.
 
 **File → Set current sweep as reference** and **Clear reference** control
-the reference traces drawn with the Reference Trace style. **Reference**
+the reference traces drawn with the Reference Trace style. Setting the
+reference requires a completed sweep. During **Continuous**, the
+reference is the last full pass. **Reference**
 appears in **Trace Style…** and hidden-trace menus only while a reference
 sweep is loaded.
 
