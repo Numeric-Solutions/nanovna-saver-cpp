@@ -904,15 +904,27 @@ void TestVnaController::applyCalibrationCorrectsStoppedPartialTrace()
     QString error;
     QVERIFY2(controller.applyCalibration(&error), qPrintable(error));
 
-    device->data_delay_ms.store(80);
+    device->data_delay_ms.store(120);
     QSignalSpy updated(&controller, &nanovna::VnaController::sweepUpdated);
+    QSignalSpy finished(&controller, &nanovna::VnaController::sweepFinished);
     controller.startSweep();
     QVERIFY(updated.wait(8000));
+    QVERIFY(controller.isSweeping());
     controller.stopSweep();
+    if (finished.isEmpty()) {
+        QVERIFY(finished.wait(5000));
+    }
     QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
     QVERIFY(!controller.hasCompletedRawSweep());
     const auto raw = controller.rawS11();
     QVERIFY(!raw.empty());
+    int unmeasured = 0;
+    for (const nanovna::Datapoint &point : raw) {
+        if (point.re == 0.0 && point.im == 0.0) {
+            ++unmeasured;
+        }
+    }
+    QVERIFY2(unmeasured > 0, "stopped sweep filled every point");
     QVERIFY2(controller.applyCalibration(&error), qPrintable(error));
     QVERIFY(controller.calibrationSummary().contains(QStringLiteral("1-port")));
     QVERIFY(std::abs(controller.liveS11().front().re - raw.front().re) > 1e-6
