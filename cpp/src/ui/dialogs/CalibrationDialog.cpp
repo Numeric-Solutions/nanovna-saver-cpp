@@ -186,7 +186,7 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
     auto *actions = new QHBoxLayout();
     auto *apply = new QPushButton(QStringLiteral("Apply"), this);
     apply->setObjectName(QStringLiteral("calApply"));
-    apply->setToolTip(QStringLiteral("Compute and apply the current calibration"));
+    apply->setToolTip(QStringLiteral("Compute and apply the current calibration. Stop the sweep first."));
     auto *reset = new QPushButton(QStringLiteral("Reset"), this);
     reset->setObjectName(QStringLiteral("calReset"));
     reset->setToolTip(QStringLiteral("Clear captured standards and reset calibration. Stop the sweep first."));
@@ -195,7 +195,7 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
     save->setToolTip(QStringLiteral("Save the current calibration to a .cal file"));
     auto *load = new QPushButton(QStringLiteral("Load .cal"), this);
     load->setObjectName(QStringLiteral("calLoad"));
-    load->setToolTip(QStringLiteral("Load a calibration from a .cal file"));
+    load->setToolTip(QStringLiteral("Load a calibration from a .cal file. Stop the sweep first."));
     actions->addWidget(apply);
     actions->addWidget(reset);
     actions->addWidget(save);

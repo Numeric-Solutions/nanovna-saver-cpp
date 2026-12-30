@@ -519,6 +519,7 @@ void TestVnaController::resetAfterStopFinishHandlerSeesConsistentStatusAndData()
 
     nanovna::VnaController controller;
     auto device = std::make_shared<mock::V1Device>();
+    ReleaseHoldOnExit release_hold{device};
     installV1MockFactory(controller, device);
     controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
     QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
@@ -540,13 +541,19 @@ void TestVnaController::resetAfterStopFinishHandlerSeesConsistentStatusAndData()
         QVERIFY2(controller.applyCalibration(&error), qPrintable(error));
     }
 
-    device->data_delay_ms.store(80);
-    const int reads_before = device->data_reads.load();
+    device->setHoldDataRead(true);
     controller.startSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(device->in_data_read.load(), 8000);
+    const int reads_before = device->data_reads.load();
+    device->releaseOneDataRead();
     QTRY_VERIFY_WITH_TIMEOUT(device->data_reads.load() > reads_before, 8000);
     QTRY_VERIFY_WITH_TIMEOUT(device->in_data_read.load(), 8000);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.rawS11().front().re != 0.0
+                                 && tracesDiffer(controller.liveS11(), controller.rawS11()),
+                             8000);
     QVERIFY(controller.isSweeping());
     controller.stopSweep();
+    device->setHoldDataRead(false);
     QVERIFY2(waitUntilIdleWithoutGuiEvents(controller, 8000),
              "worker did not go idle after Stop");
 
@@ -704,6 +711,9 @@ void TestVnaController::calibrationActionsRefuseWhileSweepStopping()
     QVERIFY(controller.isSweeping());
     QVERIFY2(refused_with(QStringLiteral("Stop the sweep first")),
              "Apply, Load, Reset, and Capture must ask to stop a running sweep");
+    QString capture_error;
+    QVERIFY(!controller.captureStandard(nanovna::CalibrationStandard::Short, &capture_error));
+    QVERIFY2(capture_error.contains(QStringLiteral("Single or Averaged")), qPrintable(capture_error));
 
     controller.stopSweep();
     QVERIFY2(controller.isSweeping(), "held mock read must keep the worker stopping");

@@ -771,9 +771,17 @@ QString VnaController::stoppedSweepRefusalMessage() const
 bool VnaController::captureStandard(CalibrationStandard standard, QString *error)
 {
     if (isSweeping() || !has_completed_raw_sweep_) {
-        const QString message = isSweeping()
-            ? stoppedSweepRefusalMessage()
-            : QStringLiteral("Capture %1 requires a completed sweep").arg(standardName(standard));
+        QString message;
+        if (isSweeping()) {
+            // Stop leaves a Single or Averaged sweep partial, so Capture
+            // cannot reuse the generic "Stop the sweep first" text.
+            message = pending_start_
+                ? QStringLiteral(
+                      "Stop the sweep first, or wait for a Single or Averaged sweep to finish")
+                : stoppedSweepRefusalMessage();
+        } else {
+            message = QStringLiteral("Capture %1 requires a completed sweep").arg(standardName(standard));
+        }
         if (error != nullptr) {
             *error = message;
         }

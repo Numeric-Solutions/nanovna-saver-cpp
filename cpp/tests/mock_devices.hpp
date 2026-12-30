@@ -73,6 +73,11 @@ inline QByteArray fifoPacket(std::int32_t fwd_re, std::int32_t fwd_im, std::int3
     return packet;
 }
 
+// Tests that call setHoldDataRead(true) must also install ReleaseHoldOnExit.
+// VnaController is declared first, so its destructor runs after the local
+// shared_ptr and waits for a worker that is still blocked in the hold.
+// ~V1Device() cannot free that worker: the transport factory still owns the
+// device until the controller is gone.
 class V1Device
 {
 public:

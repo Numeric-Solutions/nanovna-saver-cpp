@@ -497,13 +497,19 @@ void TestUiPolish::calibrationDialogClearsErrorOnSweepFinished()
     controller.setSweepRange(1000000, 2000000, 1, 11);
     controller.setSweepMode(nanovna::SweepMode::Continuous);
     controller.startSweep();
-    QTRY_VERIFY_WITH_TIMEOUT(controller.isSweeping(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.hasCompletedRawSweep() && controller.isSweeping(), 5000);
 
     nanovna::CalibrationDialog dialog(&controller);
     QPushButton *reset = dialog.findChild<QPushButton *>(QStringLiteral("calReset"));
+    QPushButton *apply = dialog.findChild<QPushButton *>(QStringLiteral("calApply"));
+    QPushButton *load = dialog.findChild<QPushButton *>(QStringLiteral("calLoad"));
     QLabel *error = dialog.findChild<QLabel *>(QStringLiteral("calError"));
     QVERIFY(reset != nullptr);
+    QVERIFY(apply != nullptr);
+    QVERIFY(load != nullptr);
     QVERIFY(error != nullptr);
+    QVERIFY(apply->toolTip().contains(QStringLiteral("Stop the sweep first.")));
+    QVERIFY(load->toolTip().contains(QStringLiteral("Stop the sweep first.")));
     reset->click();
     QVERIFY2(error->text().contains(QStringLiteral("Stop the sweep")), qPrintable(error->text()));
 
