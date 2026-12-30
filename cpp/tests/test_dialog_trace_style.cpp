@@ -154,25 +154,29 @@ QString runCancelSequence(const std::function<QString(MainWindow &)> &open_dialo
         closeAndDestroy(window);
         return QStringLiteral("trace style edit did not preview on the live charts");
     }
+    QString extra;
     if (after_edit) {
-        error = after_edit(*window, dialog);
-        if (!error.isEmpty()) {
-            closeAndDestroy(window);
-            return error;
-        }
+        extra = after_edit(*window, dialog);
         dialog = window->findChild<TraceStyleDialog *>();
     }
     error = closeTraceStyleDialog(dialog, close_path);
     if (!error.isEmpty()) {
         closeAndDestroy(window);
-        return error;
+        return extra.isEmpty() ? error : extra + QLatin1Char('\n') + error;
     }
     const SnapshotPair actual = captureThenCloseRestore(window);
     if (!actual.error.isEmpty()) {
-        return actual.error;
+        return extra.isEmpty() ? actual.error : extra + QLatin1Char('\n') + actual.error;
     }
-    return diffUiSnapshotsPair(control.live, actual.live, control.restored, actual.restored,
-                               QStringLiteral("Cancel"));
+    const QString diff = diffUiSnapshotsPair(control.live, actual.live, control.restored,
+                                             actual.restored, QStringLiteral("Cancel"));
+    if (extra.isEmpty()) {
+        return diff;
+    }
+    if (diff.isEmpty()) {
+        return extra;
+    }
+    return extra + QLatin1Char('\n') + diff;
 }
 
 }  // namespace
@@ -196,8 +200,28 @@ void TestDialogTraceStyle::snapshotSelfCheckDetectsOneField()
         const auto first = captureUiSnapshot(*window);
         const auto second = captureUiSnapshot(*window);
         error = diffUiSnapshots(first, second, QStringLiteral("identical capture"));
+        if (error.isEmpty() && !first.fields.contains(QStringLiteral("settings.trace.primary.lineWidth"))) {
+            error = QStringLiteral("snapshot is missing settings.trace.primary.lineWidth");
+        }
     }
-    closeAndDestroy(window);
+    if (error.isEmpty()) {
+        const SnapshotPair restored = captureThenCloseRestore(window);
+        error = restored.error;
+        if (error.isEmpty()
+            && !restored.restored.fields.contains(QStringLiteral("settings.trace.primary.lineWidth"))) {
+            error = QStringLiteral("restored snapshot is missing settings.trace.primary.lineWidth");
+        }
+        if (error.isEmpty()) {
+            const auto restored_width =
+                restored.restored.fields.constFind(QStringLiteral("settings.trace.primary.lineWidth"));
+            if (restored_width == restored.restored.fields.cend()
+                || restored_width->text != QStringLiteral("1.5")) {
+                error = QStringLiteral("restored settings width was not the seeded 1.5");
+            }
+        }
+    } else {
+        closeAndDestroy(window);
+    }
     if (error.isEmpty()) {
         clearProcessSettings();
         window = makeSeededWindow(&error);

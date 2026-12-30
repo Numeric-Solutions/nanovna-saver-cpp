@@ -422,7 +422,7 @@ inline SnapshotPair captureThenCloseRestore(std::unique_ptr<MainWindow> &window)
     pair.live = captureUiSnapshot(*window);
     closeAndDestroy(window);
     SnapshotPair restored = captureLiveThenRestore();
-    pair.restored = restored.live;
+    pair.restored = restored.restored;
     return pair;
 }
 
