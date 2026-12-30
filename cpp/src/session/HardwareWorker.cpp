@@ -39,7 +39,7 @@ void HardwareWorker::setTransportFactory(TransportFactory factory)
 
 HardwareWorker::~HardwareWorker()
 {
-    if (sweep_.isRunning()) {
+    if (sweep_.isBusy()) {
         sweep_.requestStop();
         sweep_.waitUntilIdle(5000);
     }
@@ -81,7 +81,7 @@ DeviceInfo HardwareWorker::currentInfo() const
 void HardwareWorker::connectReplay(const QString &touchstone_path)
 {
     try {
-        if (sweep_.isRunning()) {
+        if (sweep_.isBusy()) {
             sweep_.requestStop();
             sweep_.waitUntilIdle(5000);
         }
@@ -109,7 +109,7 @@ void HardwareWorker::connectReplay(const QString &touchstone_path)
 void HardwareWorker::connectSerial(const QString &port_name, VnaDriverOverride driver_override)
 {
     try {
-        if (sweep_.isRunning()) {
+        if (sweep_.isBusy()) {
             sweep_.requestStop();
             sweep_.waitUntilIdle(5000);
         }
@@ -144,7 +144,7 @@ void HardwareWorker::connectSerial(const QString &port_name, VnaDriverOverride d
 
 void HardwareWorker::disconnectDevice()
 {
-    if (sweep_.isRunning()) {
+    if (sweep_.isBusy()) {
         sweep_.requestStop();
         sweep_.waitUntilIdle(5000);
     }
@@ -203,7 +203,7 @@ void HardwareWorker::loadReplayTouchstone(const QString &path)
         return;
     }
     try {
-        if (sweep_.isRunning()) {
+        if (sweep_.isBusy()) {
             sweep_.requestStop();
             sweep_.waitUntilIdle(5000);
         }

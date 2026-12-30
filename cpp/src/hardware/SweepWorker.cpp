@@ -260,6 +260,16 @@ bool SweepWorker::isRunning() const
     return running_.load();
 }
 
+bool SweepWorker::isBusy() const
+{
+    return busy_.load();
+}
+
+int SweepWorker::startGeneration() const
+{
+    return expected_start_generation_.load();
+}
+
 SweepWorker::State SweepWorker::state() const
 {
     return state_.load();
@@ -299,7 +309,10 @@ void SweepWorker::waitUntilIdle(int timeout_ms)
 {
     QMutexLocker lock(&mutex_);
     int waited = 0;
-    while (running_.load() && waited < timeout_ms) {
+    // Wait on busy_, not running_. finishRun() clears running_ before
+    // sweepFinished is emitted so GUI handlers no longer see a live sweep.
+    // Destroying the worker at that point would race the emit.
+    while (busy_.load() && waited < timeout_ms) {
         idle_cv_.wait(&mutex_, 50);
         waited += 50;
     }
@@ -437,12 +450,26 @@ void SweepWorker::finishRun()
     running_.store(false);
     stop_.store(false);
     state_.store(State::Idle);
+}
+
+void SweepWorker::clearBusyAfterEmit()
+{
     QMutexLocker lock(&mutex_);
+    busy_.store(false);
     idle_cv_.wakeAll();
 }
 
 void SweepWorker::startSweep()
 {
+    {
+        QMutexLocker lock(&mutex_);
+        busy_.store(true);
+    }
+    struct BusyGuard {
+        SweepWorker *self;
+        ~BusyGuard() { self->clearBusyAfterEmit(); }
+    } busy_guard{this};
+
     state_.store(State::PendingStart);
     if (shouldStop()) {
         finishRun();

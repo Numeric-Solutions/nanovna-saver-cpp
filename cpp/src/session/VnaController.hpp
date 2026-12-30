@@ -117,8 +117,9 @@ public:
     [[nodiscard]] const std::vector<Datapoint> &liveS21() const noexcept { return live_s21_; }
     [[nodiscard]] const std::vector<Datapoint> &rawS11() const noexcept { return raw_s11_; }
     [[nodiscard]] const std::vector<Datapoint> &rawS21() const noexcept { return raw_s21_; }
-    // Last complete measurement used for save, export, reference, and capture.
+    // Last complete measurement used for save, export, and reference.
     // While Continuous is running this is the last full-pass snapshot.
+    // Calibration capture requires the sweep to be stopped.
     [[nodiscard]] const std::vector<Datapoint> &completedS11() const noexcept { return completed_s11_; }
     [[nodiscard]] const std::vector<Datapoint> &completedS21() const noexcept { return completed_s21_; }
     [[nodiscard]] const std::vector<Datapoint> &referenceS11() const noexcept { return reference_s11_; }
@@ -236,6 +237,7 @@ private:
     bool has_completed_raw_sweep_ = false;
     bool sweep_flush_scheduled_ = false;
     bool pending_completed_flush_ = false;
+    bool accept_worker_data_ = false;
 };
 
 }  // namespace nanovna

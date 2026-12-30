@@ -22,11 +22,13 @@
 #include "hardware/SweepSettings.h"
 #include "hardware/SweepWorker.h"
 
+#include <QElapsedTimer>
 #include <QSignalSpy>
 #include <QThread>
 #include <QtTest>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 
@@ -77,6 +79,8 @@ private slots:
     void cancelDuringFailingReads();
     void shortAveragingPassRejected();
     void unfreezeEmitsBufferedUpdate();
+    void waitUntilIdleWaitsForFinishEmit();
+    void sweepFinishedSeesWorkerIdle();
 };
 
 void TestSweepWorker::sweepSettingsFrequencies()
@@ -308,7 +312,9 @@ void TestSweepWorker::multiSegmentStitching()
     thread.start();
     QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
     QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
-    QVERIFY(finished.wait(5000));
+    if (finished.isEmpty()) {
+        QVERIFY(finished.wait(5000));
+    }
     const auto data = worker.data11();
     QCOMPARE(static_cast<int>(data.size()), 22);
     QVERIFY(data.front().freq_hz < data.back().freq_hz);
@@ -591,6 +597,72 @@ void TestSweepWorker::shortAveragingPassRejected()
     QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
     QVERIFY(finished.wait(5000));
     QVERIFY(error.count() >= 1);
+    thread.quit();
+    QVERIFY(thread.wait(2000));
+}
+
+void TestSweepWorker::waitUntilIdleWaitsForFinishEmit()
+{
+    nanovna::ReplayVNA vna;
+    nanovna::SweepSettings settings(1000000, 2000000, 11, 1);
+    settings.setMode(nanovna::SweepMode::Single);
+
+    QThread thread;
+    nanovna::SweepWorker worker;
+    worker.setVna(&vna);
+    worker.setSweepSettings(settings);
+    worker.moveToThread(&thread);
+    thread.start();
+
+    std::atomic<bool> emit_finished{false};
+    QObject::connect(
+        &worker, &nanovna::SweepWorker::sweepFinished, &worker,
+        [&](int, bool) {
+            QThread::msleep(40);
+            // Touch worker state while a waiter may try to destroy it.
+            (void)worker.data11().size();
+            emit_finished.store(true);
+        },
+        Qt::DirectConnection);
+
+    QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
+    QElapsedTimer timer;
+    timer.start();
+    while (!worker.isBusy() && !emit_finished.load() && timer.elapsed() < 3000) {
+        QThread::msleep(1);
+    }
+    QVERIFY(worker.isBusy() || emit_finished.load());
+    worker.waitUntilIdle(3000);
+    QVERIFY2(emit_finished.load(), "waitUntilIdle returned while sweepFinished was still emitting");
+    QVERIFY(!worker.isBusy());
+    thread.quit();
+    QVERIFY(thread.wait(2000));
+}
+
+void TestSweepWorker::sweepFinishedSeesWorkerIdle()
+{
+    nanovna::ReplayVNA vna;
+    nanovna::SweepSettings settings(1000000, 2000000, 11, 1);
+    settings.setMode(nanovna::SweepMode::Single);
+
+    QThread thread;
+    nanovna::SweepWorker worker;
+    worker.setVna(&vna);
+    worker.setSweepSettings(settings);
+    worker.moveToThread(&thread);
+    thread.start();
+
+    std::atomic<bool> running_during_finish{true};
+    QObject::connect(
+        &worker, &nanovna::SweepWorker::sweepFinished, &worker,
+        [&](int, bool) { running_during_finish.store(worker.isRunning()); },
+        Qt::DirectConnection);
+
+    QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
+    QTRY_VERIFY_WITH_TIMEOUT(worker.isBusy() || !running_during_finish.load(), 3000);
+    worker.waitUntilIdle(3000);
+    QVERIFY2(!running_during_finish.load(),
+             "sweepFinished was emitted before the worker cleared running_");
     thread.quit();
     QVERIFY(thread.wait(2000));
 }

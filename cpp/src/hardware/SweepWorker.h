@@ -75,7 +75,11 @@ public:
     [[nodiscard]] bool isFrozen() const;
     [[nodiscard]] bool isPaused() const;
     [[nodiscard]] bool isRunning() const;
+    // True from the start of startSweep() until sweepFinished has been emitted.
+    // isRunning() can already be false while this is still true.
+    [[nodiscard]] bool isBusy() const;
     [[nodiscard]] State state() const;
+    [[nodiscard]] int startGeneration() const;
 
     // Thread-safe direct control. Safe to call from the GUI thread while
     // startSweep() is running.
@@ -134,6 +138,7 @@ private:
     void emitSweepFinished(bool completed);
     void emitError(const QString &message);
     void finishRun();
+    void clearBusyAfterEmit();
 
     VNA *vna_ = nullptr;
     std::shared_ptr<VNA> owned_vna_;
@@ -151,6 +156,7 @@ private:
     std::atomic<bool> frozen_{false};
     std::atomic<bool> paused_{false};
     std::atomic<bool> running_{false};
+    std::atomic<bool> busy_{false};
     std::atomic<bool> pending_update_{false};
     std::atomic<State> state_{State::Idle};
     std::atomic<std::atomic<int> *> live_start_generation_{nullptr};

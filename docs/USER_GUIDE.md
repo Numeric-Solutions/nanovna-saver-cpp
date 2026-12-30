@@ -104,14 +104,16 @@ Open **Calibration → Calibration…** or the toolbar **Calibration** button.
 Capture or load each standard:
 
 - **Capture Short** / **Open** / **Load** / **Isolation** / **Through** /
-  **Thru reflect** — store the last completed sweep. Capture needs a
-  completed sweep. Stopping a **Single** or **Averaged** sweep before it
-  finishes leaves a partial measurement; capture then reports that a
-  completed sweep is required and does not store the standard. After a
-  stopped or failed sweep, the previous complete sweep is no longer
-  available for capture, save, export, or reference. A **Continuous**
-  sweep is complete after at least one full pass: save, export,
-  reference, and capture then use that last full-pass snapshot, even
+  **Thru reflect** — store a completed sweep. Stop the sweep, or wait
+  for a **Single** sweep to finish, before capturing a standard. Capture
+  during **Continuous** is refused so a mid-pass standard swap cannot
+  store the previous pass. Stopping a **Single** or **Averaged** sweep
+  before it finishes leaves a partial measurement; capture then reports
+  that a completed sweep is required and does not store the standard.
+  After a stopped or failed sweep, the previous complete sweep is no
+  longer available for capture, save, export, or reference. A
+  **Continuous** sweep is complete after at least one full pass: save,
+  export, and reference then use that last full-pass snapshot, even
   while the next pass is still running. Stopping **Continuous** mid-pass
   keeps the last full pass. A **Continuous** run that ends in a device
   error is not complete.
