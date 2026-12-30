@@ -149,6 +149,16 @@ GitHub Actions runs this sanitizer suite on pushes to `main` and on every
 pull request as **Linux Qt 6.12 ASan+UBSan**, alongside the existing
 Release job.
 
+CodeQL also runs on pushes to `main`, on pull requests, and on the weekly
+schedule. Python keeps the default query suite. C/C++ uses
+`security-extended` and a manual Qt 6.12.1 Release build that matches the
+Linux CI job, because autobuild cannot find that Qt install. CMake is
+configured before CodeQL starts tracing, because `FindHDF5` can stall
+under the tracer. The traced compile rebuilds from a clean tree with
+ccache disabled and two parallel jobs, so CodeQL sees every translation
+unit. Vendored PocketFFT (`cpp/third_party/`) and generated CMake/Qt
+files under the build tree are excluded from reported results.
+
 Build without HDF5:
 
 ```bash

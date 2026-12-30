@@ -1,0 +1,26 @@
+# NanoVNA-Saver CodeQL configuration
+# Copyright (C) 2019, 2020 Rune B. Broberg
+# Copyright (C) 2020ff NanoVNA-Saver Authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# paths-ignore is applied for Python. C/C++ analysis uses a manual Qt
+# Release build, and CodeQL ignores path filters for compiled languages
+# in that mode. The workflow therefore also drops matching SARIF results
+# after the C++ scan so vendored and generated files do not create alerts.
+
+name: "NanoVNA-Saver CodeQL"
+
+paths-ignore:
+  - cpp/third_party
+  - cpp/third_party/**
+  - cpp/build
+  - cpp/build/**
+  - cpp/build-debug
+  - cpp/build-debug/**
+  - cpp/build-sanitize
+  - cpp/build-sanitize/**
+  - "**/*_autogen/**"
+  - "**/moc_*.cpp"
+  - "**/qrc_*.cpp"
+  - "**/mocs_compilation*.cpp"
+  - "**/ui_*.h"

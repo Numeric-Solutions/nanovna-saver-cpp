@@ -127,6 +127,7 @@ compare numerical results within documented tolerances.
 
 See [`cpp/README.md`](cpp/README.md). Linux CI builds Release and, in a
 separate job, Debug with ASan + UBSan (`-DNANOVNA_ENABLE_SANITIZERS=ON`).
+CodeQL scans Python and, with a manual Qt 6.12 Release build, C/C++.
 Reproduce the sanitizer suite locally with `./scripts/build.sh --sanitize`
 or, from `cpp/`:
 
