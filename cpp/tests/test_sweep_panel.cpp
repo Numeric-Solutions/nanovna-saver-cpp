@@ -17,6 +17,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include "scenario_settings.hpp"
 #include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/main_window.hpp"
@@ -67,11 +68,7 @@ QLabel *formLabelFor(QWidget *root, QWidget *field)
 
 void TestSweepPanel::initTestCase()
 {
-    QStandardPaths::setTestModeEnabled(true);
-    QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
-    QApplication::setApplicationName(QStringLiteral("test_sweep_panel"));
-    QSettings settings;
-    settings.clear();
+    nanovna::scenario::isolateProcessSettings(QStringLiteral("test_sweep_panel"));
 }
 
 void TestSweepPanel::pointsPerSegAndTotalUpdateAcrossEdits()

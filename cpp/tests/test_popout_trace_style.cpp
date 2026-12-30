@@ -17,6 +17,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include "scenario_settings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/charts/ChartPopoutWindow.hpp"
 #include "ui/charts/ChartWidget.hpp"
@@ -152,11 +153,7 @@ bool selectTraceNamed(nanovna::TraceStyleDialog *dialog, const QString &name)
 
 void TestPopoutTraceStyle::initTestCase()
 {
-    QStandardPaths::setTestModeEnabled(true);
-    QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
-    QApplication::setApplicationName(QStringLiteral("test_popout_trace_style"));
-    QSettings settings;
-    settings.clear();
+    nanovna::scenario::isolateProcessSettings(QStringLiteral("test_popout_trace_style"));
 }
 
 void TestPopoutTraceStyle::contextMenuHasPopOutAndTraceStyle()

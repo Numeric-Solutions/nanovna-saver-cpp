@@ -17,6 +17,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include "scenario_settings.hpp"
 #include "session/DisplayLayout.hpp"
 #include "session/VnaController.hpp"
 #include "ui/FileExtension.hpp"
@@ -125,11 +126,7 @@ void requireTooltip(QWidget *widget, const char *name)
 
 void TestUiPolish::initTestCase()
 {
-    QStandardPaths::setTestModeEnabled(true);
-    QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
-    QApplication::setApplicationName(QStringLiteral("test_ui_polish"));
-    QSettings settings;
-    settings.clear();
+    nanovna::scenario::isolateProcessSettings(QStringLiteral("test_ui_polish"));
 }
 
 void TestUiPolish::ensureFileExtensionCases()

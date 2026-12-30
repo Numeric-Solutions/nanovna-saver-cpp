@@ -17,6 +17,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include "scenario_settings.hpp"
 #include "core/Formatting.hpp"
 #include "session/VnaController.hpp"
 #include "ui/charts/ChartWidget.hpp"
@@ -120,11 +121,7 @@ bool toggleMarker(QWidget *root, const QString &name)
 
 void TestMarkerPanel::initTestCase()
 {
-    QStandardPaths::setTestModeEnabled(true);
-    QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
-    QApplication::setApplicationName(QStringLiteral("test_marker_panel"));
-    QSettings settings;
-    settings.clear();
+    nanovna::scenario::isolateProcessSettings(QStringLiteral("test_marker_panel"));
 }
 
 void TestMarkerPanel::readoutRefreshesAfterAddAndPeakSearch()

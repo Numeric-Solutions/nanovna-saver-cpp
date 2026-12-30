@@ -17,6 +17,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include "scenario_settings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/charts/FrequencyChart.hpp"
 #include "ui/charts/GroupDelayChart.hpp"
@@ -224,11 +225,7 @@ bool hoverAnyTrace(nanovna::ChartWidget *chart)
 
 void TestDualYUnits::initTestCase()
 {
-    QStandardPaths::setTestModeEnabled(true);
-    QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
-    QApplication::setApplicationName(QStringLiteral("test_dual_y_units"));
-    QSettings settings;
-    settings.clear();
+    nanovna::scenario::isolateProcessSettings(QStringLiteral("test_dual_y_units"));
 }
 
 void TestDualYUnits::dualYWheelZoomMovesBothAxesAroundCursor()
