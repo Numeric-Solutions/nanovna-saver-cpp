@@ -408,6 +408,9 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   persistence, and popped-out chart access
 - `test_help_about` — Help → About rich text and links, Help → User Guide
   action wiring, and URL open without spawning a browser
+- `test_menu_tooltips` — menu action tooltips on the menu bar and chart
+  context menus, including a real right-click, plus calibration save
+  failure and retry reporting
 - `test_marker_style` — marker color/shape/size sanitizing, visible hit
   testing, SessionSettings round-trip, Match line color persistence, and
   Dark↔Light theme sync

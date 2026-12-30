@@ -24,6 +24,7 @@
 #include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/FileExtension.hpp"
+#include "ui/MenuToolTips.hpp"
 #include "ui/charts/AxisStyle.hpp"
 #include "ui/charts/ChartPopoutWindow.hpp"
 #include "ui/charts/ChartTheme.hpp"
@@ -597,7 +598,7 @@ void MainWindow::buildMenus()
     crosshairs_action_->setCheckable(true);
     crosshairs_action_->setChecked(hover_mode_.persistentCrosshairsEnabled());
     crosshairs_action_->setToolTip(
-        QStringLiteral("Show thin crosshair hairlines. Hold X for momentary crosshairs."));
+        QStringLiteral("Show thin crosshair hairlines. Hold X for momentary hover with crosshairs."));
     connect(crosshairs_action_, &QAction::toggled, this, &MainWindow::setPersistentCrosshairsEnabled);
     view_menu->addSeparator();
     auto *reset_zoom = view_menu->addAction(QStringLiteral("Reset All Zooms"), this, &MainWindow::resetAllZooms);
@@ -646,6 +647,12 @@ void MainWindow::buildMenus()
     QAction *tb_display = toolbar->addAction(QStringLiteral("Display"), this, &MainWindow::showDisplaySettings);
     tb_display->setObjectName(QStringLiteral("toolbarDisplay"));
     tb_display->setToolTip(QStringLiteral("Choose chart layout, theme, and plot types"));
+
+    if (QMenuBar *bar = menuBar()) {
+        for (QAction *action : bar->actions()) {
+            enableMenuToolTips(action->menu());
+        }
+    }
 }
 
 ChartWidget *MainWindow::chartPane(int index) const

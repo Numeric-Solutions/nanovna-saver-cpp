@@ -244,6 +244,8 @@ nanovna_set_warnings(nanovna_session)
 add_library(nanovna_ui STATIC
     src/ui/FileExtension.cpp
     src/ui/FileExtension.hpp
+    src/ui/MenuToolTips.cpp
+    src/ui/MenuToolTips.hpp
     src/ui/main_window.cpp
     src/ui/main_window.hpp
     src/ui/panels/SerialControlWidget.cpp

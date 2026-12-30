@@ -22,6 +22,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QFileDevice>
+#include <QSaveFile>
 #include <QTextStream>
 
 #include <algorithm>
@@ -535,12 +537,35 @@ void Calibration::save(const QString &filename) const
     if (!isValid1Port()) {
         throw std::invalid_argument("Not a valid calibration");
     }
-    QFile file(filename);
+    QSaveFile file(filename);
+    file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        throw std::runtime_error("failed to write calibration");
+        throw std::runtime_error(
+            QStringLiteral("failed to write calibration: %1").arg(file.errorString()).toStdString());
     }
     QTextStream out(&file);
     out << copy.toString();
+    out.flush();
+    if (out.status() != QTextStream::Ok || file.error() != QFileDevice::NoError) {
+        const QFileDevice::FileError write_error = file.error();
+        QString detail = file.errorString();
+        file.cancelWriting();
+        if (write_error == QFileDevice::NoError || detail.isEmpty()
+            || detail.compare(QStringLiteral("Unknown error"), Qt::CaseInsensitive) == 0) {
+            detail = QStringLiteral("not enough disk space or the write was incomplete");
+        }
+        throw std::runtime_error(
+            QStringLiteral("failed to write calibration: %1").arg(detail).toStdString());
+    }
+    if (!file.commit()) {
+        QString detail = file.errorString();
+        if (file.error() == QFileDevice::NoError || detail.isEmpty()
+            || detail.compare(QStringLiteral("Unknown error"), Qt::CaseInsensitive) == 0) {
+            detail = QStringLiteral("not enough disk space or the write was incomplete");
+        }
+        throw std::runtime_error(
+            QStringLiteral("failed to write calibration: %1").arg(detail).toStdString());
+    }
 }
 
 void Calibration::load(const QString &filename)

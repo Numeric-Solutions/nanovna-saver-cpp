@@ -22,9 +22,16 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileDevice>
+#include <QTemporaryDir>
 
 #include <cmath>
 #include <stdexcept>
+
+#if defined(__linux__)
+#include <csignal>
+#include <sys/resource.h>
+#endif
 
 namespace {
 
@@ -59,6 +66,10 @@ private slots:
     void emptyCalibrationRejected();
     void nonIdealGammaModels();
     void saveReloadPrecision();
+    void saveWritesStableBytes();
+    void saveFailureLeavesExistingFileUnchanged();
+    void saveToReadOnlyDirectoryLeavesExistingFileUnchanged();
+    void saveShortWriteReportsClearError();
     void rejectsBadCalibration();
 };
 
@@ -187,6 +198,177 @@ void TestCalibration::saveReloadPrecision()
     compareNumber(got.short_m.real(), -0.9123456789012345, 1e-15, 1e-15);
     compareNumber(got.short_m.imag(), 0.1234567890123456, 1e-15, 1e-15);
     QFile::remove(path);
+}
+
+namespace {
+
+nanovna::Calibration sampleSavedCal()
+{
+    nanovna::Calibration cal = idealCal();
+    cal.insert(QStringLiteral("short"), {{100000000, -0.9123456789012345, 0.1234567890123456}});
+    cal.insert(QStringLiteral("open"), {{100000000, 0.9123456789012345, -0.1234567890123456}});
+    cal.insert(QStringLiteral("load"), {{100000000, 0.0123456789012345, -0.0012345678901234}});
+    cal.notes = QStringList{QStringLiteral("note one"), QStringLiteral("note two")};
+    return cal;
+}
+
+QByteArray readAllBytes(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    return file.readAll();
+}
+
+QByteArray normalizedNewlines(QByteArray bytes)
+{
+    bytes.replace("\r\n", "\n");
+    return bytes;
+}
+
+bool directoryStillWritable(const QString &dir_path)
+{
+    const QString probe_path = QDir(dir_path).filePath(QStringLiteral("write-probe"));
+    QFile probe(probe_path);
+    if (!probe.open(QIODevice::WriteOnly)) {
+        return false;
+    }
+    probe.close();
+    QFile::remove(probe_path);
+    return true;
+}
+
+}  // namespace
+
+void TestCalibration::saveWritesStableBytes()
+{
+    nanovna::Calibration cal = sampleSavedCal();
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("stable.cal"));
+    cal.save(path);
+    const QByteArray expected =
+        QByteArrayLiteral("# Calibration data for NanoVNA-Saver\n"
+                          "! note one\n"
+                          "! note two\n"
+                          "# Hz ShortR ShortI OpenR OpenI LoadR LoadI\n"
+                          "100000000 -0.91234567890123452 0.12345678901234559 "
+                          "0.91234567890123452 -0.12345678901234559 "
+                          "0.012345678901234501 -0.0012345678901233999\n");
+    QCOMPARE(normalizedNewlines(readAllBytes(path)), expected);
+}
+
+void TestCalibration::saveFailureLeavesExistingFileUnchanged()
+{
+    nanovna::Calibration cal = sampleSavedCal();
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("keep.cal"));
+    cal.save(path);
+    const QByteArray original = readAllBytes(path);
+    QVERIFY(!original.isEmpty());
+
+    cal.notes = QStringList{QStringLiteral("changed notes")};
+
+    const QString blocker = dir.filePath(QStringLiteral("not-a-dir"));
+    QFile blocker_file(blocker);
+    QVERIFY(blocker_file.open(QIODevice::WriteOnly));
+    blocker_file.write("x");
+    blocker_file.close();
+    bool threw = false;
+    try {
+        cal.save(QDir(blocker).filePath(QStringLiteral("keep.cal")));
+    } catch (const std::exception &ex) {
+        threw = true;
+        QVERIFY2(QString::fromUtf8(ex.what()).contains(QStringLiteral("failed to write calibration")),
+                 ex.what());
+    }
+    QVERIFY(threw);
+    QCOMPARE(normalizedNewlines(readAllBytes(path)), normalizedNewlines(original));
+}
+
+void TestCalibration::saveToReadOnlyDirectoryLeavesExistingFileUnchanged()
+{
+    nanovna::Calibration cal = sampleSavedCal();
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("keep.cal"));
+    cal.save(path);
+    const QByteArray original = readAllBytes(path);
+    QVERIFY(!original.isEmpty());
+    cal.notes = QStringList{QStringLiteral("changed notes")};
+
+    const QFileDevice::Permissions writable_dir = QFile::permissions(dir.path());
+    QVERIFY(QFile::setPermissions(dir.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner
+                                                   | QFileDevice::ReadGroup | QFileDevice::ExeGroup
+                                                   | QFileDevice::ReadOther | QFileDevice::ExeOther));
+    if (directoryStillWritable(dir.path())) {
+        QVERIFY(QFile::setPermissions(dir.path(), writable_dir));
+        QSKIP("directory stayed writable after removing write permission");
+    }
+    bool threw = false;
+    try {
+        cal.save(path);
+    } catch (const std::exception &ex) {
+        threw = true;
+        QVERIFY2(QString::fromUtf8(ex.what()).contains(QStringLiteral("failed to write calibration")),
+                 ex.what());
+    }
+    const bool restored = QFile::setPermissions(dir.path(), writable_dir);
+    QVERIFY(restored);
+    QVERIFY(threw);
+    QCOMPARE(normalizedNewlines(readAllBytes(path)), normalizedNewlines(original));
+}
+
+void TestCalibration::saveShortWriteReportsClearError()
+{
+#if !defined(__linux__)
+    QSKIP("RLIMIT_FSIZE short-write coverage is Linux-only");
+#else
+    nanovna::Calibration cal = sampleSavedCal();
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("keep.cal"));
+    cal.save(path);
+    const QByteArray original = readAllBytes(path);
+    QVERIFY(!original.isEmpty());
+    cal.notes = QStringList{QStringLiteral("changed notes")};
+
+    struct FileSizeLimitGuard {
+        struct rlimit previous {};
+        void (*handler)(int) = SIG_DFL;
+        bool armed = false;
+        ~FileSizeLimitGuard()
+        {
+            if (armed) {
+                setrlimit(RLIMIT_FSIZE, &previous);
+                std::signal(SIGXFSZ, handler);
+            }
+        }
+    } limit;
+    QVERIFY(getrlimit(RLIMIT_FSIZE, &limit.previous) == 0);
+    struct rlimit limited = limit.previous;
+    limited.rlim_cur = 32;
+    limit.handler = std::signal(SIGXFSZ, SIG_IGN);
+    QVERIFY(setrlimit(RLIMIT_FSIZE, &limited) == 0);
+    limit.armed = true;
+
+    bool threw = false;
+    QString message;
+    try {
+        cal.save(path);
+    } catch (const std::exception &ex) {
+        threw = true;
+        message = QString::fromUtf8(ex.what());
+    }
+
+    QVERIFY(threw);
+    QVERIFY2(message.contains(QStringLiteral("failed to write calibration")), qPrintable(message));
+    QVERIFY2(!message.contains(QStringLiteral("Writing canceled")), qPrintable(message));
+    QVERIFY2(!message.contains(QStringLiteral("Unknown error")), qPrintable(message));
+    QCOMPARE(normalizedNewlines(readAllBytes(path)), normalizedNewlines(original));
+#endif
 }
 
 void TestCalibration::rejectsBadCalibration()

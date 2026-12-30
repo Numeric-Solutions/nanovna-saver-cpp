@@ -921,6 +921,7 @@ bool VnaController::saveCalibration(const QString &path, QString *error)
         if (error != nullptr) {
             *error = QString::fromUtf8(ex.what());
         }
+        emit errorOccurred(QString::fromUtf8(ex.what()));
         return false;
     }
 }
