@@ -375,7 +375,9 @@ void CalibrationDialog::saveCal()
     QString error;
     if (!controller_->saveCalibration(path, &error)) {
         showError(error);
+        return;
     }
+    error_label_->clear();
 }
 
 void CalibrationDialog::loadCal()

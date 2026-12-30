@@ -32,6 +32,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QDir>
 #include <QFile>
 #include <QFileDevice>
@@ -40,6 +41,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPushButton>
+#include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtTest>
@@ -52,8 +54,10 @@ private slots:
     void initTestCase();
     void mainWindowMenusShowToolTips();
     void chartContextMenusShowToolTips();
+    void chartRightClickShowsToolTips();
     void menuTooltipTextsMatchBehavior();
     void failedCalibrationSaveShowsDialogError();
+    void successfulCalibrationSaveClearsDialogError();
 };
 
 namespace {
@@ -80,6 +84,56 @@ QAction *actionNamed(QMenu *menu, const QString &title)
         }
     }
     return nullptr;
+}
+
+QMenu *popupMenu(QWidget *owner)
+{
+    if (owner == nullptr) {
+        return nullptr;
+    }
+    for (QMenu *candidate : owner->findChildren<QMenu *>()) {
+        if (candidate != nullptr && !candidate->actions().isEmpty()) {
+            return candidate;
+        }
+    }
+    return nullptr;
+}
+
+void sendContextMenu(nanovna::ChartWidget &chart, const QPoint &local)
+{
+    QContextMenuEvent event(QContextMenuEvent::Mouse, local, chart.mapToGlobal(local));
+    QApplication::sendEvent(&chart, &event);
+    QApplication::processEvents();
+}
+
+void acceptSaveDialog(const QString &directory, const QString &file_name)
+{
+    QTimer::singleShot(0, [directory, file_name]() {
+        auto *file_dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+        if (file_dialog == nullptr) {
+            return;
+        }
+        file_dialog->setDirectory(directory);
+        file_dialog->selectFile(file_name);
+        QMetaObject::invokeMethod(file_dialog, "accept", Qt::QueuedConnection);
+    });
+    QTimer::singleShot(4000, []() {
+        if (auto *modal = QApplication::activeModalWidget()) {
+            modal->close();
+        }
+    });
+}
+
+bool directoryStillWritable(const QString &dir_path)
+{
+    const QString probe_path = QDir(dir_path).filePath(QStringLiteral("write-probe"));
+    QFile probe(probe_path);
+    if (!probe.open(QIODevice::WriteOnly)) {
+        return false;
+    }
+    probe.close();
+    QFile::remove(probe_path);
+    return true;
 }
 
 void insertIdealSol(nanovna::VnaController &controller)
@@ -167,6 +221,51 @@ void TestMenuToolTips::chartContextMenusShowToolTips()
     check_chart(realimag, QStringLiteral("S11 Real / Imag"));
 }
 
+void TestMenuToolTips::chartRightClickShowsToolTips()
+{
+    const auto check_right_click = [](nanovna::ChartWidget &chart, const QString &name) {
+        chart.resize(480, 320);
+        chart.show();
+        QApplication::processEvents();
+        const QPoint local = chart.rect().topLeft() + QPoint(2, 2);
+        sendContextMenu(chart, local);
+        QMenu *menu = popupMenu(&chart);
+        requireMenuToolTips(menu, name + QStringLiteral(" right-click"));
+        if (menu != nullptr) {
+            menu->close();
+            QApplication::processEvents();
+        }
+    };
+
+    nanovna::SmithChart smith;
+    smith.setChartKind(nanovna::ChartKind::Smith);
+    check_right_click(smith, QStringLiteral("Smith"));
+
+    nanovna::LogMagChart logmag;
+    logmag.setChartKind(nanovna::ChartKind::LogMagS11);
+    check_right_click(logmag, QStringLiteral("S11 LogMag"));
+
+    nanovna::SWRChart swr;
+    swr.setChartKind(nanovna::ChartKind::Swr);
+    check_right_click(swr, QStringLiteral("SWR"));
+
+    nanovna::PhaseChart phase;
+    phase.setChartKind(nanovna::ChartKind::PhaseS11);
+    check_right_click(phase, QStringLiteral("S11 Phase"));
+
+    nanovna::GroupDelayChart delay;
+    delay.setChartKind(nanovna::ChartKind::GroupDelayS11);
+    check_right_click(delay, QStringLiteral("S11 Group Delay"));
+
+    nanovna::TDRChart tdr;
+    tdr.setChartKind(nanovna::ChartKind::Tdr);
+    check_right_click(tdr, QStringLiteral("TDR"));
+
+    nanovna::RealImagChart realimag;
+    realimag.setChartKind(nanovna::ChartKind::RealImagS11);
+    check_right_click(realimag, QStringLiteral("S11 Real / Imag"));
+}
+
 void TestMenuToolTips::menuTooltipTextsMatchBehavior()
 {
     nanovna::MainWindow window;
@@ -228,6 +327,11 @@ void TestMenuToolTips::failedCalibrationSaveShowsDialogError()
     QVERIFY(QFile::setPermissions(dir.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner
                                                    | QFileDevice::ReadGroup | QFileDevice::ExeGroup
                                                    | QFileDevice::ReadOther | QFileDevice::ExeOther));
+    if (directoryStillWritable(dir.path())) {
+        QVERIFY(QFile::setPermissions(dir.path(), writable_dir));
+        controller.disconnectDevice();
+        QSKIP("directory stayed writable after removing write permission");
+    }
 
     nanovna::CalibrationDialog dialog(&controller);
     dialog.show();
@@ -236,20 +340,7 @@ void TestMenuToolTips::failedCalibrationSaveShowsDialogError()
     QVERIFY(error_label != nullptr);
     QVERIFY(save != nullptr);
 
-    QTimer::singleShot(0, [&]() {
-        auto *file_dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
-        if (file_dialog == nullptr) {
-            return;
-        }
-        file_dialog->setDirectory(dir.path());
-        file_dialog->selectFile(QStringLiteral("fresh.cal"));
-        QMetaObject::invokeMethod(file_dialog, "accept", Qt::QueuedConnection);
-    });
-    QTimer::singleShot(4000, []() {
-        if (auto *modal = QApplication::activeModalWidget()) {
-            modal->close();
-        }
-    });
+    acceptSaveDialog(dir.path(), QStringLiteral("fresh.cal"));
     save->click();
     QVERIFY(QFile::setPermissions(dir.path(), writable_dir));
     QVERIFY2(error_label->text().contains(QStringLiteral("failed to write calibration")),
@@ -259,6 +350,61 @@ void TestMenuToolTips::failedCalibrationSaveShowsDialogError()
     QVERIFY(check.open(QIODevice::ReadOnly));
     QCOMPARE(check.readAll(), original);
     controller.disconnectDevice();
+}
+
+void TestMenuToolTips::successfulCalibrationSaveClearsDialogError()
+{
+    nanovna::MainWindow window;
+    window.show();
+    QApplication::processEvents();
+
+    auto *connect = window.findChild<QPushButton *>(QStringLiteral("serialConnect"));
+    QVERIFY(connect != nullptr);
+    connect->click();
+    QTRY_VERIFY_WITH_TIMEOUT(connect->text() == QStringLiteral("Disconnect"), 5000);
+
+    auto *controller = window.findChild<nanovna::VnaController *>();
+    QVERIFY(controller != nullptr);
+    controller->setSweepRange(1000000, 2000000, 1, 11);
+    controller->setSweepMode(nanovna::SweepMode::Single);
+    controller->startSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(controller->hasCompletedRawSweep() && !controller->isSweeping(), 5000);
+    insertIdealSol(*controller);
+    QString error;
+    QVERIFY2(controller->applyCalibration(&error), qPrintable(error));
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QFileDevice::Permissions writable_dir = QFile::permissions(dir.path());
+    QVERIFY(QFile::setPermissions(dir.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner
+                                                   | QFileDevice::ReadGroup | QFileDevice::ExeGroup
+                                                   | QFileDevice::ReadOther | QFileDevice::ExeOther));
+    if (directoryStillWritable(dir.path())) {
+        QVERIFY(QFile::setPermissions(dir.path(), writable_dir));
+        QSKIP("directory stayed writable after removing write permission");
+    }
+
+    nanovna::CalibrationDialog *dialog = window.calibrationDialog();
+    QVERIFY(dialog != nullptr);
+    dialog->show();
+    QLabel *error_label = dialog->findChild<QLabel *>(QStringLiteral("calError"));
+    QPushButton *save = dialog->findChild<QPushButton *>(QStringLiteral("calSave"));
+    QVERIFY(error_label != nullptr);
+    QVERIFY(save != nullptr);
+
+    acceptSaveDialog(dir.path(), QStringLiteral("fresh.cal"));
+    save->click();
+    const bool restored = QFile::setPermissions(dir.path(), writable_dir);
+    QVERIFY(restored);
+    QVERIFY2(error_label->text().contains(QStringLiteral("failed to write calibration")),
+             qPrintable(error_label->text()));
+
+    acceptSaveDialog(dir.path(), QStringLiteral("retry.cal"));
+    save->click();
+    QVERIFY2(error_label->text().isEmpty(), qPrintable(error_label->text()));
+    QVERIFY2(window.statusBar()->currentMessage().contains(QStringLiteral("Saved")),
+             qPrintable(window.statusBar()->currentMessage()));
+    QVERIFY(QFile::exists(dir.filePath(QStringLiteral("retry.cal"))));
 }
 
 QTEST_MAIN(TestMenuToolTips)

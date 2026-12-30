@@ -547,13 +547,24 @@ void Calibration::save(const QString &filename) const
     out << copy.toString();
     out.flush();
     if (out.status() != QTextStream::Ok || file.error() != QFileDevice::NoError) {
+        const QFileDevice::FileError write_error = file.error();
+        QString detail = file.errorString();
         file.cancelWriting();
+        if (write_error == QFileDevice::NoError || detail.isEmpty()
+            || detail.compare(QStringLiteral("Unknown error"), Qt::CaseInsensitive) == 0) {
+            detail = QStringLiteral("not enough disk space or the write was incomplete");
+        }
         throw std::runtime_error(
-            QStringLiteral("failed to write calibration: %1").arg(file.errorString()).toStdString());
+            QStringLiteral("failed to write calibration: %1").arg(detail).toStdString());
     }
     if (!file.commit()) {
+        QString detail = file.errorString();
+        if (file.error() == QFileDevice::NoError || detail.isEmpty()
+            || detail.compare(QStringLiteral("Unknown error"), Qt::CaseInsensitive) == 0) {
+            detail = QStringLiteral("not enough disk space or the write was incomplete");
+        }
         throw std::runtime_error(
-            QStringLiteral("failed to write calibration: %1").arg(file.errorString()).toStdString());
+            QStringLiteral("failed to write calibration: %1").arg(detail).toStdString());
     }
 }
 

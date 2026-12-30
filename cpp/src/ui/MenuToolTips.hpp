@@ -24,7 +24,8 @@ class QMenu;
 namespace nanovna {
 
 // Qt hides QAction tooltips on menus unless toolTipsVisible is true.
-// Recurses into submenus so a single call covers a whole menu tree.
+// Recurses into submenus that already exist. Submenus added after this
+// call are not covered; call again after the menu is fully built.
 void enableMenuToolTips(QMenu *menu);
 
 }  // namespace nanovna

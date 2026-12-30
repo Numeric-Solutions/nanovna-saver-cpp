@@ -23,6 +23,7 @@
 #include "mock_devices.hpp"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -49,6 +50,7 @@ private slots:
     void continuousFreezePauseResume();
     void calibrationCaptureApplyClear();
     void calibrationSaveReloadFidelity();
+    void calibrationSaveFailureEmitsError();
     void applyResetRefreshesExistingSweep();
     void resetDuringContinuousKeepsCalibrationConsistent();
     void resetRightAfterStopKeepsUncorrectedData();
@@ -356,6 +358,35 @@ void TestVnaController::calibrationSaveReloadFidelity()
     QCOMPARE(static_cast<int>(controller.liveS11().size()), static_cast<int>(corrected.size()));
     QVERIFY(std::abs(controller.liveS11().front().re - corrected.front().re) < 1e-9);
     QVERIFY(std::abs(controller.liveS11().front().im - corrected.front().im) < 1e-9);
+    controller.disconnectDevice();
+}
+
+void TestVnaController::calibrationSaveFailureEmitsError()
+{
+    nanovna::VnaController controller;
+    controller.connectReplay();
+    QVERIFY(waitConnected(controller));
+    controller.setSweepRange(1000000, 2000000, 1, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+    QVERIFY(waitSweepFinished(controller));
+    insertIdealSol(controller);
+    QString error;
+    QVERIFY2(controller.applyCalibration(&error), qPrintable(error));
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString blocker = dir.filePath(QStringLiteral("not-a-dir"));
+    QFile blocker_file(blocker);
+    QVERIFY(blocker_file.open(QIODevice::WriteOnly));
+    blocker_file.write("x");
+    blocker_file.close();
+
+    QSignalSpy errors(&controller, &nanovna::VnaController::errorOccurred);
+    QVERIFY(errors.isValid());
+    QVERIFY(!controller.saveCalibration(QDir(blocker).filePath(QStringLiteral("out.cal")), &error));
+    QCOMPARE(errors.count(), 1);
+    QVERIFY2(errors.front().front().toString().contains(QStringLiteral("failed to write calibration")),
+             qPrintable(errors.front().front().toString()));
     controller.disconnectDevice();
 }
 
