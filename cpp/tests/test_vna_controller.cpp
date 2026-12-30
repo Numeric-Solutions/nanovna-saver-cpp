@@ -56,6 +56,8 @@ private slots:
     void restartDuringStartWindowDoesNotReviveCancelledSweep();
     void stopThenStartDuringStartWindowRunsOnlyTheNewSweep();
     void lateStopDoesNotCancelTheNextSweep();
+    void restartRunningSweepDoesNotReportStaleCancelError();
+    void currentSweepErrorIsStillReported();
     void boundedReplayContinuousMode();
     void disconnectAndDestroyWhileSweeping();
     void vna6000OverrideSweepsToSixGigahertz();
@@ -424,6 +426,7 @@ void TestVnaController::restartDuringStartWindowDoesNotReviveCancelledSweep()
 
     const auto latch = std::make_shared<StartLatch>();
     installFirstCallStartLatch(controller, latch);
+    QSignalSpy finished(&controller, &nanovna::VnaController::sweepFinished);
 
     controller.startSweep();
     if (!waitForLatch(latch)) {
@@ -442,6 +445,7 @@ void TestVnaController::restartDuringStartWindowDoesNotReviveCancelledSweep()
     QVERIFY(controller.hasCompletedRawSweep());
     QTest::qWait(200);
     QVERIFY(!controller.isSweeping());
+    QCOMPARE(finished.count(), 1);
     clearControllerTestHooks(controller);
 }
 
@@ -505,6 +509,73 @@ void TestVnaController::lateStopDoesNotCancelTheNextSweep()
     QTest::qWait(150);
     QVERIFY(controller.isSweeping());
     clearControllerTestHooks(controller);
+}
+
+void TestVnaController::restartRunningSweepDoesNotReportStaleCancelError()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    device->data_delay_ms.store(150);
+    controller.setTransportFactory([device](const QString &port_name) {
+        auto transport = std::make_unique<nanovna::MockTransport>(port_name);
+        device->attach(*transport);
+        return transport;
+    });
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 2000000, 1, 11);
+    controller.setSweepMode(nanovna::SweepMode::Continuous);
+
+    QSignalSpy errors(&controller, &nanovna::VnaController::errorOccurred);
+    controller.startSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(device->in_data_read.load(), 3000);
+    QVERIFY(controller.isSweeping());
+
+    // Restart while the worker is blocked in a data read. After that read
+    // returns, the next read sees the cancel and queues "sweep cancelled"
+    // from the old start generation.
+    controller.startSweep();
+    device->data_delay_ms.store(0);
+
+    QSignalSpy restarted(&controller, &nanovna::VnaController::sweepUpdated);
+    QVERIFY(restarted.wait(5000));
+    QVERIFY(controller.isSweeping());
+    QTest::qWait(200);
+    for (int i = 0; i < errors.count(); ++i) {
+        const QString message = errors.at(i).at(0).toString();
+        QVERIFY2(!message.contains(QStringLiteral("ERROR during sweep")), qPrintable(message));
+        QVERIFY2(!message.contains(QStringLiteral("sweep cancelled")), qPrintable(message));
+    }
+    controller.stopSweep();
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
+    controller.disconnectDevice();
+}
+
+void TestVnaController::currentSweepErrorIsStillReported()
+{
+    nanovna::VnaController controller;
+    auto device = std::make_shared<mock::V1Device>();
+    device->empty_data.store(true);
+    controller.setTransportFactory([device](const QString &port_name) {
+        auto transport = std::make_unique<nanovna::MockTransport>(port_name);
+        device->attach(*transport);
+        return transport;
+    });
+    controller.connectToPort(QStringLiteral("mock-h4"), nanovna::VnaDriverOverride::Auto);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.isConnected(), 5000);
+    controller.setSweepRange(1000000, 2000000, 1, 11);
+    controller.setSweepMode(nanovna::SweepMode::Single);
+
+    QSignalSpy errors(&controller, &nanovna::VnaController::errorOccurred);
+    QSignalSpy finished(&controller, &nanovna::VnaController::sweepFinished);
+    controller.startSweep();
+    QVERIFY(errors.wait(8000));
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 2000);
+    QVERIFY(finished.count() >= 1);
+    QVERIFY(errors.count() >= 1);
+    const QString message = errors.at(0).at(0).toString();
+    QVERIFY2(message.contains(QStringLiteral("ERROR during sweep")), qPrintable(message));
+    controller.disconnectDevice();
 }
 
 void TestVnaController::boundedReplayContinuousMode()

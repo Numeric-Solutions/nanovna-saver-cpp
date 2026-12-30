@@ -29,6 +29,7 @@
 #include <QThread>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -79,6 +80,10 @@ public:
     bool scan_mask = true;
     bool timeout_next = false;
     bool malformed_next = false;
+    std::atomic<bool> empty_data{false};
+    std::atomic<bool> in_data_read{false};
+    std::atomic<int> data_reads{0};
+    std::atomic<int> data_delay_ms{0};
     int points = 11;
     std::int64_t start_hz = 1000000;
     std::int64_t stop_hz = 11000000;
@@ -144,7 +149,16 @@ public:
             appendFrequencies(response);
         } else if (text == QLatin1String("data 0") || text == QLatin1String("data 1")
                    || text.endsWith(QLatin1String("0b110"))) {
-            appendData(response, text);
+            data_reads.fetch_add(1);
+            in_data_read.store(true);
+            const int delay_ms = data_delay_ms.load();
+            if (delay_ms > 0) {
+                QThread::msleep(static_cast<unsigned long>(delay_ms));
+            }
+            in_data_read.store(false);
+            if (!empty_data.load()) {
+                appendData(response, text);
+            }
         } else if (text == QLatin1String("pause") || text == QLatin1String("resume")) {
             // prompt only
         }

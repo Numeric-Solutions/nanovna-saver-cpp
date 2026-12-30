@@ -113,12 +113,22 @@ void VnaController::ensureThread()
         progress_ = percent;
         emit progressChanged(percent);
     });
-    connect(sweep, &SweepWorker::errorOccurred, this, [this](const QString &message) {
-        if (user_stop_requested_ && isUserStopError(message)) {
-            return;
-        }
-        emit errorOccurred(message);
-    });
+    connect(sweep, &SweepWorker::errorOccurred, this,
+            [this](const QString &message, int start_generation) {
+                // A cancelled sweep can report "sweep cancelled" after a newer
+                // start has already cleared user_stop_requested_. Ignore errors
+                // from stale generations so a restart does not flash a false
+                // status-bar error. Real errors from the current generation
+                // still surface.
+                if (start_generation != 0
+                    && start_generation != start_generation_.load()) {
+                    return;
+                }
+                if (user_stop_requested_ && isUserStopError(message)) {
+                    return;
+                }
+                emit errorOccurred(message);
+            });
     thread_->start();
     if (transport_factory_) {
         TransportFactory copy = transport_factory_;
@@ -190,8 +200,8 @@ void VnaController::cancelPendingStart()
     }
     if (sweep != nullptr) {
         // Always requestStop when the worker looked busy, even if it went idle
-        // after the generation bump. finishRun() clears stop_, so a late
-        // requestStop() can otherwise leave stop_ set for the next start.
+        // after the generation bump. This may leave stop_ set if the worker
+        // has just gone idle; beginStart() clears it.
         if (worker_busy) {
             sweep->requestStop();
         }
