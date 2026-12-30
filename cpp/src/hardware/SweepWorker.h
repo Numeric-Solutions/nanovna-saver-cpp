@@ -96,11 +96,15 @@ public slots:
 signals:
     void progressChanged(double percent);
     void sweepUpdated();
-    void sweepFinished(int start_generation);
+    // completed is true only when every requested segment finished without a
+    // cancel or error. Continuous mode reports completed after at least one
+    // full pass, including a stop that lands between passes.
+    void sweepFinished(int start_generation, bool completed);
     void errorOccurred(const QString &message, int start_generation);
 
 private:
-    void runLoop(VNA &vna, const SweepSettings &sweep);
+    // Returns true when the requested sweep finished without cancel or error.
+    [[nodiscard]] bool runLoop(VNA &vna, const SweepSettings &sweep);
     void initData(const SweepSettings &sweep);
     void waitIfPaused();
     [[nodiscard]] bool shouldStop() const;
@@ -120,7 +124,7 @@ private:
                           std::vector<Datapoint> *out21) const;
     void emitProgress(double percent);
     void emitUpdated();
-    void emitSweepFinished();
+    void emitSweepFinished(bool completed);
     void emitError(const QString &message);
     void finishRun();
 
@@ -141,6 +145,7 @@ private:
     std::atomic<State> state_{State::Idle};
     std::atomic<std::atomic<int> *> live_start_generation_{nullptr};
     std::atomic<int> expected_start_generation_{0};
+    bool completed_full_pass_ = false;
 
     mutable QMutex mutex_;
     QWaitCondition pause_cv_;

@@ -103,7 +103,11 @@ Open **Calibration → Calibration…** or the toolbar **Calibration** button.
 Capture or load each standard:
 
 - **Capture Short** / **Open** / **Load** / **Isolation** / **Through** /
-  **Thru reflect** — store the current sweep
+  **Thru reflect** — store the current sweep. Capture needs a completed
+  sweep. Stopping a **Single** or **Averaged** sweep before it finishes
+  leaves a partial measurement; capture then reports that a completed
+  sweep is required and does not store the standard. A **Continuous**
+  sweep is complete after at least one full pass.
 - **Load file** — load a Touchstone file as that standard
 
 1-port SOL uses Short, Open, and Load. 2-port SOLT also uses Isolation,
@@ -484,11 +488,11 @@ overwrite an existing file, the application asks first.
 
 | Menu | Format |
 | --- | --- |
-| **File → Save Touchstone…** (`Ctrl+S`) | `.s1p` if the live sweep has no S21, otherwise `.s2p` |
-| **File → Save .s1p…** / **Save .s2p…** | Touchstone 1-port or 2-port. Saved `.s2p` files write measured S11 and S21 and zeroed S12 / S22. |
-| **File → Export → CSV (.csv)…** (`Ctrl+E`) | CSV |
-| **File → Export → Igor Pro Text (.itx)…** | Igor Pro text waves |
-| **File → Export → Igor Pro HDF5 (.h5xp)…** | Igor Pro 9+ packed HDF5; disabled when HDF5 was not compiled in |
+| **File → Save Touchstone…** (`Ctrl+S`) | `.s1p` if the live sweep has no S21, otherwise `.s2p`. Requires a completed sweep. |
+| **File → Save .s1p…** / **Save .s2p…** | Touchstone 1-port or 2-port. Saved `.s2p` files write measured S11 and S21 and zeroed S12 / S22. Requires a completed sweep. |
+| **File → Export → CSV (.csv)…** (`Ctrl+E`) | CSV. Requires a completed sweep. |
+| **File → Export → Igor Pro Text (.itx)…** | Igor Pro text waves. Requires a completed sweep. |
+| **File → Export → Igor Pro HDF5 (.h5xp)…** | Igor Pro 9+ packed HDF5; disabled when HDF5 was not compiled in. Requires a completed sweep. |
 | **File → Export → Chart Grid PNG (.png)…** | PNG of the current chart grid. Popped-out panes appear as their grid placeholders. |
 | **File → Save screenshot…** | Same chart-grid PNG export |
 
@@ -499,7 +503,8 @@ CSV columns for a 1-port sweep:
 S21 columns are added when 2-port data is present.
 
 **File → Set current sweep as reference** and **Clear reference** control
-the reference traces drawn with the Reference Trace style. **Reference**
+the reference traces drawn with the Reference Trace style. Setting the
+reference requires a completed sweep. **Reference**
 appears in **Trace Style…** and hidden-trace menus only while a reference
 sweep is loaded.
 

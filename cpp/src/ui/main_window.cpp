@@ -1193,6 +1193,11 @@ void MainWindow::exportCsvFile()
     if (path.isEmpty()) {
         return;
     }
+    if (controller_->isSweeping() || !controller_->hasCompletedRawSweep()) {
+        QMessageBox::warning(this, QStringLiteral("Export CSV"),
+                             QStringLiteral("Export requires a completed sweep"));
+        return;
+    }
     SweepExportData sweep;
     sweep.s11 = controller_->liveS11();
     sweep.s21 = controller_->liveS21();
@@ -1210,6 +1215,11 @@ void MainWindow::exportIgorItxFile()
                                      QStringLiteral("Igor Pro Text (*.itx)")),
         QStringLiteral(".itx"), QStringLiteral("Export Igor Pro Text"));
     if (path.isEmpty()) {
+        return;
+    }
+    if (controller_->isSweeping() || !controller_->hasCompletedRawSweep()) {
+        QMessageBox::warning(this, QStringLiteral("Export Igor Pro Text"),
+                             QStringLiteral("Export requires a completed sweep"));
         return;
     }
     SweepExportData sweep;
@@ -1234,6 +1244,11 @@ void MainWindow::exportIgorH5xpFile()
                                      QStringLiteral("Igor Pro HDF5 (*.h5xp)")),
         QStringLiteral(".h5xp"), QStringLiteral("Export Igor Pro HDF5"));
     if (path.isEmpty()) {
+        return;
+    }
+    if (controller_->isSweeping() || !controller_->hasCompletedRawSweep()) {
+        QMessageBox::warning(this, QStringLiteral("Export Igor Pro HDF5"),
+                             QStringLiteral("Export requires a completed sweep"));
         return;
     }
     SweepExportData sweep;

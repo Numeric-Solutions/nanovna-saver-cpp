@@ -185,7 +185,6 @@ private:
     [[nodiscard]] SweepWorker *sweepWorker() const;
     [[nodiscard]] static QString standardName(CalibrationStandard standard);
     [[nodiscard]] static bool standardUsesS21(CalibrationStandard standard);
-    [[nodiscard]] static bool isUserStopError(const QString &message);
 
     QThread *thread_ = nullptr;
     HardwareWorker *worker_ = nullptr;
@@ -223,7 +222,6 @@ private:
     bool has_completed_raw_sweep_ = false;
     bool sweep_flush_scheduled_ = false;
     bool pending_completed_flush_ = false;
-    bool user_stop_requested_ = false;
 };
 
 }  // namespace nanovna

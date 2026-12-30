@@ -299,9 +299,9 @@ void SweepWorker::beginStart(int generation)
     expected_start_generation_.store(generation);
 }
 
-void SweepWorker::emitSweepFinished()
+void SweepWorker::emitSweepFinished(bool completed)
 {
-    emit sweepFinished(expected_start_generation_.load());
+    emit sweepFinished(expected_start_generation_.load(), completed);
 }
 
 void SweepWorker::emitError(const QString &message)
@@ -392,7 +392,7 @@ void SweepWorker::startSweep()
 {
     state_.store(State::PendingStart);
     if (shouldStop()) {
-        emitSweepFinished();
+        emitSweepFinished(false);
         finishRun();
         return;
     }
@@ -411,42 +411,59 @@ void SweepWorker::startSweep()
         }
         if (vna == nullptr || !vna->connected()) {
             emitError(QStringLiteral("Attempted to sweep without a connected VNA"));
-            emitSweepFinished();
+            emitSweepFinished(false);
             finishRun();
             return;
         }
         if (shouldStop()) {
-            emitSweepFinished();
+            emitSweepFinished(false);
             finishRun();
             return;
         }
 
         initData(sweep);
         emitProgress(0.0);
-        runLoop(*vna, sweep);
+        completed_full_pass_ = false;
+        const bool completed = runLoop(*vna, sweep);
 
-        if (sweep.segments() > 1 && vna->connected() && !shouldStop()) {
+        if (completed && sweep.segments() > 1 && vna->connected() && !shouldStop()) {
             vna->resetSweep(sweep.startHz(), sweep.endHz());
         }
-        emitProgress(100.0);
-        emitSweepFinished();
+        if (completed) {
+            emitProgress(100.0);
+        }
+        emitSweepFinished(completed);
     } catch (const std::exception &ex) {
         emitError(QStringLiteral("ERROR during sweep\n\nStopped\n\n%1")
                       .arg(QString::fromUtf8(ex.what())));
-        emitSweepFinished();
+        // A user Stop can surface as a cancel exception. Continuous mode is
+        // complete when that cancel lands after at least one full pass.
+        bool completed = false;
+        {
+            QMutexLocker lock(&mutex_);
+            completed = shouldStop()
+                && sweep_.properties().mode == SweepMode::Continuous
+                && completed_full_pass_;
+        }
+        emitSweepFinished(completed);
     }
     finishRun();
 }
 
-void SweepWorker::runLoop(VNA &vna, const SweepSettings &sweep)
+bool SweepWorker::runLoop(VNA &vna, const SweepSettings &sweep)
 {
     const int averages =
         sweep.properties().mode == SweepMode::Average ? sweep.properties().averages : 1;
+    const bool continuous = sweep.properties().mode == SweepMode::Continuous;
+    completed_full_pass_ = false;
     while (true) {
         for (int i = 0; i < sweep.segments(); ++i) {
             waitIfPaused();
             if (shouldStop()) {
-                return;
+                // Continuous mode ends by Stop. After at least one full pass
+                // the stored points are a finished measurement; a stop during
+                // the first pass is still partial.
+                return continuous && completed_full_pass_;
             }
             const auto [start, stop] = sweep.indexRange(i);
             std::vector<std::int64_t> freq;
@@ -454,15 +471,17 @@ void SweepWorker::runLoop(VNA &vna, const SweepSettings &sweep)
             std::vector<Complex> values21;
             readAveragedSegment(vna, sweep, start, stop, averages, &freq, &values11, &values21);
             if (freq.empty()) {
-                return;
+                return continuous && completed_full_pass_ && shouldStop();
             }
             emitProgress(static_cast<double>(i + 1) * 100.0 / static_cast<double>(sweep.segments()));
             updateData(sweep, freq, values11, values21, i);
         }
-        if (sweep.properties().mode != SweepMode::Continuous || shouldStop()) {
+        completed_full_pass_ = true;
+        if (!continuous || shouldStop()) {
             break;
         }
     }
+    return completed_full_pass_;
 }
 
 void SweepWorker::readAveragedSegment(VNA &vna, const SweepSettings &sweep, std::int64_t start_hz,

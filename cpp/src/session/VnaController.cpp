@@ -96,7 +96,7 @@ void VnaController::ensureThread()
     });
     connect(worker_, &HardwareWorker::errorOccurred, this, &VnaController::errorOccurred);
     connect(sweep, &SweepWorker::sweepUpdated, this, [this]() { scheduleSweepFlush(false); });
-    connect(sweep, &SweepWorker::sweepFinished, this, [this](int start_generation) {
+    connect(sweep, &SweepWorker::sweepFinished, this, [this](int start_generation, bool completed) {
         // A cancelled start can finish after a newer start is already pending.
         // Ignore that stale queued signal so it cannot clear the new run.
         if (pending_start_ && start_generation != 0
@@ -104,8 +104,12 @@ void VnaController::ensureThread()
             return;
         }
         pending_start_ = false;
-        progress_ = 100.0;
-        copySweepData(true);
+        if (completed) {
+            progress_ = 100.0;
+        }
+        // Live charts still receive the latest snapshot. Only a sweep that
+        // finished without cancel or error is stored as a completed raw sweep.
+        copySweepData(completed);
         emit liveDataChanged();
         emit sweepFinished();
     });
@@ -116,15 +120,11 @@ void VnaController::ensureThread()
     connect(sweep, &SweepWorker::errorOccurred, this,
             [this](const QString &message, int start_generation) {
                 // A cancelled sweep can report "sweep cancelled" after a newer
-                // start has already cleared user_stop_requested_. Ignore errors
-                // from stale generations so a restart does not flash a false
-                // status-bar error. Real errors from the current generation
-                // still surface.
+                // start is already running. Ignore errors from stale
+                // generations so a restart does not flash a false status-bar
+                // error. Real errors from the current generation still surface.
                 if (start_generation != 0
                     && start_generation != start_generation_.load()) {
-                    return;
-                }
-                if (user_stop_requested_ && isUserStopError(message)) {
                     return;
                 }
                 emit errorOccurred(message);
@@ -185,7 +185,6 @@ void VnaController::cancelPendingStart()
 {
     start_generation_.fetch_add(1);
     pending_start_ = false;
-    user_stop_requested_ = true;
     std::function<void()> after_bump_hook;
     {
         std::lock_guard<std::mutex> lock(test_hook_mutex_);
@@ -214,12 +213,6 @@ void VnaController::waitForWorkerIdle()
     if (SweepWorker *sweep = sweepWorker()) {
         sweep->waitUntilIdle(5000);
     }
-}
-
-bool VnaController::isUserStopError(const QString &message)
-{
-    return message.contains(QLatin1String("sweep cancelled"), Qt::CaseInsensitive)
-        || message.contains(QLatin1String("Stopped"), Qt::CaseInsensitive);
 }
 
 void VnaController::applyCalibrationToStoredSweep()
@@ -395,7 +388,9 @@ void VnaController::startSweep()
     applyPendingDeviceSettings();
     setFrozen(false);
     setPaused(false);
-    user_stop_requested_ = false;
+    // A new sweep replaces the previous measurement. Keep charts on live
+    // data, but do not treat the old completed sweep as current.
+    has_completed_raw_sweep_ = false;
     const int generation = start_generation_.load() + 1;
     start_generation_.store(generation);
     pending_start_generation_ = generation;
@@ -506,6 +501,10 @@ void VnaController::setLiveSweep(std::vector<Datapoint> s11, std::vector<Datapoi
 
 void VnaController::setCurrentAsReference()
 {
+    if (isSweeping() || !has_completed_raw_sweep_ || live_s11_.empty()) {
+        emit statusMessage(QStringLiteral("Set reference requires a completed sweep"));
+        return;
+    }
     reference_s11_ = live_s11_;
     reference_s21_ = live_s21_;
     emit referenceChanged();
@@ -563,8 +562,8 @@ bool VnaController::loadTouchstoneAsReference(const QString &path, QString *erro
 bool VnaController::saveTouchstone(const QString &path, int ports, QString *error)
 {
     try {
-        if (live_s11_.empty()) {
-            throw std::runtime_error("No sweep data to save");
+        if (isSweeping() || !has_completed_raw_sweep_ || live_s11_.empty()) {
+            throw std::runtime_error("Save requires a completed sweep");
         }
         Touchstone file(path);
         file.setS11(live_s11_);
@@ -664,6 +663,7 @@ bool VnaController::captureStandard(CalibrationStandard standard, QString *error
         if (error != nullptr) {
             *error = message;
         }
+        emit statusMessage(message);
         return false;
     }
     const std::vector<Datapoint> &src =
