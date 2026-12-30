@@ -905,13 +905,13 @@ void TestVnaController::applyCalibrationCorrectsStoppedPartialTrace()
     QVERIFY2(controller.applyCalibration(&error), qPrintable(error));
 
     device->data_delay_ms.store(120);
-    QSignalSpy updated(&controller, &nanovna::VnaController::sweepUpdated);
     QSignalSpy finished(&controller, &nanovna::VnaController::sweepFinished);
+    const int reads_before = device->data_reads.load();
     controller.startSweep();
-    QVERIFY(updated.wait(8000));
+    // Wait for this sweep's own data read. A leftover flush from the previous
+    // completed sweep can emit sweepUpdated before the new worker start runs.
+    QTRY_VERIFY_WITH_TIMEOUT(device->data_reads.load() > reads_before, 8000);
     QVERIFY(controller.isSweeping());
-    // Pause so the delayed sweep cannot finish between the update and Stop.
-    controller.setPaused(true);
     controller.stopSweep();
     QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 8000);
     QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
