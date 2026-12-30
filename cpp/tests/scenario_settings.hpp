@@ -25,14 +25,31 @@
 // MainWindow. Each process gets its own application name (test name + PID) so
 // two copies of the same test binary can run at once without sharing a
 // settings file. Destroy every MainWindow before clearProcessSettings():
-// ~MainWindow persists settings.
+// ~MainWindow persists settings. The isolated file is removed at process exit.
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QString>
 
 namespace nanovna::scenario {
+
+inline QString &isolatedSettingsPath()
+{
+    static QString path;
+    return path;
+}
+
+inline void removeIsolatedSettingsFiles()
+{
+    const QString path = isolatedSettingsPath();
+    if (path.isEmpty()) {
+        return;
+    }
+    QFile::remove(path);
+    isolatedSettingsPath().clear();
+}
 
 inline void isolateProcessSettings(const QString &test_name)
 {
@@ -43,6 +60,12 @@ inline void isolateProcessSettings(const QString &test_name)
     QSettings settings;
     settings.clear();
     settings.sync();
+    isolatedSettingsPath() = settings.fileName();
+    static bool registered = false;
+    if (!registered) {
+        registered = true;
+        qAddPostRoutine(removeIsolatedSettingsFiles);
+    }
 }
 
 inline void clearProcessSettings()

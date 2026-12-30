@@ -23,9 +23,10 @@
 //
 // captureUiSnapshot() records:
 //   - committed QSettings through the same loaders MainWindow uses
+//   - every raw QSettings key, including keys the loaders do not know
 //   - live MainWindow getters
 //   - drawn chart state (styles, ranges, units, overlays, markers, pop-out)
-//   - open Trace Style dialog list, swatches, and originalStyles()
+//   - open Trace Style dialog list, line/marker swatches, and originalStyles()
 //
 // diffUiSnapshots() returns a multi-line report and never asserts. Tests
 // should end with one QVERIFY2 so QEXPECT_FAIL can wrap that single check.
@@ -51,14 +52,15 @@
 #include <QColor>
 #include <QListWidget>
 #include <QMap>
+#include <QMetaType>
+#include <QPushButton>
 #include <QSettings>
 #include <QString>
 #include <QStringList>
+#include <QVariant>
 #include <cmath>
 
 namespace nanovna::scenario {
-
-inline constexpr double kSnapshotRealTolerance = 1e-9;
 
 enum class SnapKind {
     Text,
@@ -270,21 +272,31 @@ inline void putChartUnits(UiSnapshot &snapshot, const QString &prefix, ChartWidg
     }
 }
 
-inline MarkerModel loadSettingsMarkerModel(const QSettings &settings, ChartThemeMode theme,
-                                           const MarkerModel &live)
+inline QString settingsValueText(const QVariant &value)
 {
-    MarkerModel loaded;
-    for (const ChartMarker &marker : live.markers()) {
-        loaded.addMarker(marker.freq_hz, marker.color, marker.name);
+    if (value.metaType().id() == QMetaType::QByteArray) {
+        return QString::fromLatin1(value.toByteArray().toHex());
     }
-    loadMarkerStyles(settings, loaded, theme);
-    return loaded;
+    if (value.metaType().id() == QMetaType::QStringList) {
+        return value.toStringList().join(QLatin1Char('|'));
+    }
+    return value.toString();
 }
 
-inline void captureSettingsLayer(UiSnapshot &snapshot, ChartThemeMode theme, const MarkerModel &live_markers)
+inline void captureRawSettingsKeys(UiSnapshot &snapshot, const QSettings &settings)
+{
+    const QStringList keys = settings.allKeys();
+    putInt(snapshot, QStringLiteral("settings.rawKeyCount"), keys.size());
+    for (const QString &key : keys) {
+        putText(snapshot, QStringLiteral("settings.raw.") + key, settingsValueText(settings.value(key)));
+    }
+}
+
+inline void captureSettingsLayer(UiSnapshot &snapshot, ChartThemeMode theme)
 {
     QSettings settings;
     settings.sync();
+    captureRawSettingsKeys(snapshot, settings);
     const DisplayLayout layout = loadDisplayLayout(settings);
     putDisplayLayout(snapshot, QStringLiteral("settings.layout"), layout);
     putTraceStyleSet(snapshot, QStringLiteral("settings.trace"), loadTraceStyles(settings, layout.theme));
@@ -307,12 +319,16 @@ inline void captureSettingsLayer(UiSnapshot &snapshot, ChartThemeMode theme, con
     putText(snapshot, QStringLiteral("settings.windowGeometry"),
             QString::fromLatin1(settings.value(QStringLiteral("window/geometry")).toByteArray().toHex()));
 
-    const MarkerModel loaded = loadSettingsMarkerModel(settings, theme, live_markers);
-    putInt(snapshot, QStringLiteral("settings.markerCount"),
-           static_cast<int>(loaded.markers().size()));
-    for (std::size_t i = 0; i < loaded.markers().size(); ++i) {
-        putMarkerVisual(snapshot, QStringLiteral("settings.marker[%1]").arg(static_cast<int>(i)),
-                        loaded.markers()[i]);
+    const int marker_count = settings.value(QStringLiteral("marker/count"), 0).toInt();
+    putInt(snapshot, QStringLiteral("settings.markerCount"), marker_count);
+    MarkerModel loaded;
+    for (int i = 0; i < marker_count; ++i) {
+        loaded.addMarker(0, QColor(), QStringLiteral("M%1").arg(i + 1));
+    }
+    loadMarkerStyles(settings, loaded, theme);
+    for (int i = 0; i < marker_count && i < static_cast<int>(loaded.markers().size()); ++i) {
+        putMarkerVisual(snapshot, QStringLiteral("settings.marker[%1]").arg(i),
+                        loaded.markers()[static_cast<std::size_t>(i)]);
     }
 }
 
@@ -406,16 +422,22 @@ inline void captureTraceStyleDialogLayer(UiSnapshot &snapshot, MainWindow &windo
                     item != nullptr ? item->text() : QString());
         }
     }
+    auto *line = dialog->findChild<QPushButton *>(QStringLiteral("traceLineColor"));
+    auto *marker = dialog->findChild<QPushButton *>(QStringLiteral("traceMarkerColor"));
+    putText(snapshot, QStringLiteral("dialog.trace.lineSwatch"),
+            line != nullptr ? line->text() : QStringLiteral("missing"));
+    putBool(snapshot, QStringLiteral("dialog.trace.lineSwatchEnabled"),
+            line != nullptr && line->isEnabled());
+    putText(snapshot, QStringLiteral("dialog.trace.markerSwatch"),
+            marker != nullptr ? marker->text() : QStringLiteral("missing"));
+    putBool(snapshot, QStringLiteral("dialog.trace.markerSwatchEnabled"),
+            marker != nullptr && marker->isEnabled());
 }
 
 inline UiSnapshot captureUiSnapshot(MainWindow &window)
 {
     UiSnapshot snapshot;
-    auto *controller = window.findChild<VnaController *>();
-    const MarkerModel empty_markers;
-    const MarkerModel &live_markers =
-        controller != nullptr ? controller->markers() : empty_markers;
-    captureSettingsLayer(snapshot, window.currentDisplayLayout().theme, live_markers);
+    captureSettingsLayer(snapshot, window.currentDisplayLayout().theme);
     captureLiveLayer(snapshot, window);
     captureDrawnLayer(snapshot, window);
     captureTraceStyleDialogLayer(snapshot, window);
@@ -434,7 +456,7 @@ inline bool snapFieldsEqual(const SnapField &expected, const SnapField &actual)
         if (std::isinf(expected.real) || std::isinf(actual.real)) {
             return expected.real == actual.real;
         }
-        return std::abs(expected.real - actual.real) <= kSnapshotRealTolerance;
+        return expected.real == actual.real;
     }
     return expected.text == actual.text;
 }
@@ -473,6 +495,24 @@ inline QString diffUiSnapshots(const UiSnapshot &expected, const UiSnapshot &act
                          ? QStringLiteral("%1 fields differed:").arg(lines.size())
                          : QStringLiteral("%1: %2 fields differed:").arg(context).arg(lines.size());
     return header + QLatin1Char('\n') + lines.join(QLatin1Char('\n'));
+}
+
+inline UiSnapshot snapshotFieldsWithPrefix(const UiSnapshot &snapshot, const QString &prefix)
+{
+    UiSnapshot filtered;
+    for (auto it = snapshot.fields.cbegin(); it != snapshot.fields.cend(); ++it) {
+        if (it.key().startsWith(prefix)) {
+            filtered.fields.insert(it.key(), it.value());
+        }
+    }
+    return filtered;
+}
+
+inline QString diffUiSnapshotsPrefix(const UiSnapshot &expected, const UiSnapshot &actual,
+                                     const QString &prefix, const QString &context)
+{
+    return diffUiSnapshots(snapshotFieldsWithPrefix(expected, prefix),
+                           snapshotFieldsWithPrefix(actual, prefix), context);
 }
 
 inline QString diffUiSnapshotsPair(const UiSnapshot &expected_live, const UiSnapshot &actual_live,

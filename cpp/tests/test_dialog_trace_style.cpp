@@ -19,23 +19,29 @@
 
 #include "dialog_scenario.hpp"
 #include "scenario_settings.hpp"
+#include "trace_style_scenario.hpp"
 #include "ui/charts/TraceStyle.hpp"
 #include "ui/dialogs/TraceStyleDialog.hpp"
 #include "ui/main_window.hpp"
 #include "ui_snapshot.hpp"
 
 #include <QApplication>
+#include <QDialog>
+#include <QDoubleSpinBox>
+#include <QFile>
+#include <QSettings>
+#include <QTimer>
 #include <QtTest>
 
 #include <functional>
 
-using nanovna::ChartThemeMode;
 using nanovna::LineStyle;
 using nanovna::MainWindow;
 using nanovna::PointMarkerShape;
 using nanovna::TraceStyleDialog;
 using nanovna::TraceStyleSet;
 using nanovna::TraceStyleSlot;
+using nanovna::scenario::ModalScenarioWatch;
 using nanovna::scenario::SnapshotPair;
 using nanovna::scenario::TraceStyleClosePath;
 using nanovna::scenario::TraceStyleEdit;
@@ -49,13 +55,21 @@ using nanovna::scenario::closeAndDestroy;
 using nanovna::scenario::closeTraceStyleDialog;
 using nanovna::scenario::diffUiSnapshots;
 using nanovna::scenario::diffUiSnapshotsPair;
+using nanovna::scenario::diffUiSnapshotsPrefix;
+using nanovna::scenario::isolatedSettingsPath;
 using nanovna::scenario::isolateProcessSettings;
-using nanovna::scenario::makeSeededWindow;
+using nanovna::scenario::makeScenarioWindow;
 using nanovna::scenario::openTraceStyleFromChartMenu;
 using nanovna::scenario::openTraceStyleFromTraceMenu;
 using nanovna::scenario::openTraceStyleFromView;
-using nanovna::scenario::runControlWithoutDialog;
+using nanovna::scenario::putReal;
+using nanovna::scenario::runCancelScenario;
+using nanovna::scenario::saveLayoutTwoByTwo;
+using nanovna::scenario::seedDistinctScenarioState;
 using nanovna::scenario::seededTraceStyles;
+using nanovna::scenario::typeSpinValue;
+using nanovna::scenario::visibleTraceStyleDialog;
+using nanovna::scenario::UiSnapshot;
 
 class TestDialogTraceStyle : public QObject
 {
@@ -64,7 +78,18 @@ class TestDialogTraceStyle : public QObject
 private slots:
     void initTestCase();
     void init();
+    void cleanupTestCase();
     void snapshotSelfCheckDetectsOneField();
+    void snapshotDetectsTinyRealChanges();
+    void snapshotCapturesRawUnknownSettingsKey();
+    void snapshotCapturesOpenDialogSwatches();
+    void typedSpinRejectsValueThatDoesNotTake();
+    void colorEditThenTypedEditKeepsFocus();
+    void modalWatchReportsCallbackNeverRan();
+    void modalWatchReportsDialogDidNotOpen();
+    void modalWatchReportsStillOpen();
+    void modalWatchReportsWatchdog();
+    void closeMainWindowWhilePreviewOpenRestoresCommitted();
     void s1CancelFromViewRestoresControlState();
     void s1CancelFromChartMenuRestoresControlState();
     void s1EscapeRestoresControlState();
@@ -87,8 +112,15 @@ TraceStyleEdit primaryPreviewEdit()
     edit.line_style = static_cast<int>(LineStyle::Dotted);
     edit.marker_shape = static_cast<int>(PointMarkerShape::FilledCircle);
     edit.marker_size = QStringLiteral("7.5");
-    edit.hidden = 0;
+    edit.hidden = 1;
     edit.connected = 0;
+    edit.change_line_color = true;
+    edit.color_column = 3;
+    edit.color_row = 3;
+    edit.change_marker_color = true;
+    edit.marker_color_column = 1;
+    edit.marker_color_row = 2;
+    edit.match_line = 1;
     return edit;
 }
 
@@ -100,7 +132,15 @@ TraceStyleEdit overlayPreviewEdit()
     edit.line_style = static_cast<int>(LineStyle::Dashed);
     edit.marker_shape = static_cast<int>(PointMarkerShape::Cross);
     edit.marker_size = QStringLiteral("3.5");
+    edit.hidden = 1;
     edit.connected = 1;
+    edit.change_line_color = true;
+    edit.color_column = 2;
+    edit.color_row = 4;
+    edit.match_line = 0;
+    edit.change_marker_color = true;
+    edit.marker_color_column = 4;
+    edit.marker_color_row = 1;
     return edit;
 }
 
@@ -115,75 +155,34 @@ QString originalsMatchSeed(TraceStyleDialog *dialog)
     return {};
 }
 
-QString runCancelSequence(const std::function<QString(MainWindow &)> &open_dialog,
-                          TraceStyleClosePath close_path, const TraceStyleEdit &edit,
-                          const std::function<QString(MainWindow &, TraceStyleDialog *)> &after_edit,
-                          const TraceStyleEdit *second_edit = nullptr)
+QString runTraceCancel(const std::function<QString(MainWindow &)> &open_dialog,
+                       TraceStyleClosePath close_path, const TraceStyleEdit &edit,
+                       const std::function<QString(MainWindow &)> &after_edit = {},
+                       const TraceStyleEdit *second_edit = nullptr)
 {
-    const SnapshotPair control = runControlWithoutDialog();
-    if (!control.error.isEmpty()) {
-        return control.error;
-    }
-    clearProcessSettings();
-
-    QString error;
-    auto window = makeSeededWindow(&error);
-    if (!error.isEmpty()) {
-        closeAndDestroy(window);
-        return error;
-    }
-    error = open_dialog(*window);
-    if (!error.isEmpty()) {
-        closeAndDestroy(window);
-        return error;
-    }
-    auto *dialog = window->findChild<TraceStyleDialog *>();
-    error = applyTraceStyleEdit(dialog, edit);
-    if (!error.isEmpty()) {
-        closeAndDestroy(window);
-        return error;
-    }
-    if (second_edit != nullptr) {
-        error = applyTraceStyleEdit(dialog, *second_edit);
-        if (!error.isEmpty()) {
-            closeAndDestroy(window);
-            return error;
-        }
-    }
-    if (window->currentTraceStyles() == seededTraceStyles()) {
-        closeAndDestroy(window);
-        return QStringLiteral("trace style edit did not preview on the live charts");
-    }
-    QString extra;
-    if (after_edit) {
-        extra = after_edit(*window, dialog);
-        dialog = window->findChild<TraceStyleDialog *>();
-    }
-    error = closeTraceStyleDialog(dialog, close_path);
-    if (!error.isEmpty()) {
-        closeAndDestroy(window);
-        return extra.isEmpty() ? error : extra + QLatin1Char('\n') + error;
-    }
-    const SnapshotPair actual = captureThenCloseRestore(window);
-    if (!actual.error.isEmpty()) {
-        return extra.isEmpty() ? actual.error : extra + QLatin1Char('\n') + actual.error;
-    }
-    const QString diff = diffUiSnapshotsPair(control.live, actual.live, control.restored,
-                                             actual.restored, QStringLiteral("Cancel"));
-    if (extra.isEmpty()) {
-        return diff;
-    }
-    if (diff.isEmpty()) {
-        return extra;
-    }
-    return extra + QLatin1Char('\n') + diff;
+    TraceStyleSet expected = seededTraceStyles();
+    return runCancelScenario(
+        [](MainWindow &window) { return seedDistinctScenarioState(window); },
+        [](MainWindow &window) { return saveLayoutTwoByTwo(window); }, open_dialog,
+        [&edit, second_edit, &expected](MainWindow &window) {
+            auto *dialog = visibleTraceStyleDialog(window);
+            QString error = applyTraceStyleEdit(window, dialog, edit, &expected);
+            if (!error.isEmpty() || second_edit == nullptr) {
+                return error;
+            }
+            return applyTraceStyleEdit(window, dialog, *second_edit, &expected);
+        },
+        after_edit,
+        [close_path](MainWindow &window) {
+            return closeTraceStyleDialog(visibleTraceStyleDialog(window), close_path);
+        });
 }
 
 }  // namespace
 
 void TestDialogTraceStyle::initTestCase()
 {
-    nanovna::scenario::isolateProcessSettings(QStringLiteral("test_dialog_trace_style"));
+    isolateProcessSettings(QStringLiteral("test_dialog_trace_style"));
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 }
 
@@ -192,16 +191,30 @@ void TestDialogTraceStyle::init()
     clearProcessSettings();
 }
 
+void TestDialogTraceStyle::cleanupTestCase()
+{
+    const QString path = isolatedSettingsPath();
+    QVERIFY2(!path.isEmpty(), "isolated settings path was not recorded");
+    nanovna::scenario::removeIsolatedSettingsFiles();
+    QVERIFY2(!QFile::exists(path), qPrintable(path));
+}
+
 void TestDialogTraceStyle::snapshotSelfCheckDetectsOneField()
 {
     QString error;
-    auto window = makeSeededWindow(&error);
+    auto window = makeScenarioWindow(&error);
+    if (error.isEmpty()) {
+        error = seedDistinctScenarioState(*window);
+    }
     if (error.isEmpty()) {
         const auto first = captureUiSnapshot(*window);
         const auto second = captureUiSnapshot(*window);
         error = diffUiSnapshots(first, second, QStringLiteral("identical capture"));
         if (error.isEmpty() && !first.fields.contains(QStringLiteral("settings.trace.primary.lineWidth"))) {
             error = QStringLiteral("snapshot is missing settings.trace.primary.lineWidth");
+        }
+        if (error.isEmpty() && !first.fields.contains(QStringLiteral("settings.raw.trace/primary/lineWidth"))) {
+            error = QStringLiteral("snapshot is missing raw trace width");
         }
     }
     if (error.isEmpty()) {
@@ -224,7 +237,10 @@ void TestDialogTraceStyle::snapshotSelfCheckDetectsOneField()
     }
     if (error.isEmpty()) {
         clearProcessSettings();
-        window = makeSeededWindow(&error);
+        window = makeScenarioWindow(&error);
+        if (error.isEmpty()) {
+            error = seedDistinctScenarioState(*window);
+        }
         if (error.isEmpty()) {
             const auto before = captureUiSnapshot(*window);
             TraceStyleSet styles = window->currentTraceStyles();
@@ -242,110 +258,364 @@ void TestDialogTraceStyle::snapshotSelfCheckDetectsOneField()
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
+void TestDialogTraceStyle::snapshotDetectsTinyRealChanges()
+{
+    UiSnapshot expected;
+    UiSnapshot actual;
+    putReal(expected, QStringLiteral("live.calibration.shortL0"), 5.7e-12);
+    putReal(actual, QStringLiteral("live.calibration.shortL0"), 0.0);
+    const QString cal = diffUiSnapshots(expected, actual, QStringLiteral("tiny cal"));
+    QVERIFY2(cal.contains(QStringLiteral("live.calibration.shortL0")), qPrintable(cal));
+
+    putReal(expected, QStringLiteral("drawn.pane[0].range.yMin"), 9e-10);
+    putReal(actual, QStringLiteral("drawn.pane[0].range.yMin"), 1e-10);
+    const QString delay = diffUiSnapshots(expected, actual, QStringLiteral("tiny delay"));
+    QVERIFY2(delay.contains(QStringLiteral("drawn.pane[0].range.yMin")), qPrintable(delay));
+}
+
+void TestDialogTraceStyle::snapshotCapturesRawUnknownSettingsKey()
+{
+    QSettings settings;
+    settings.setValue(QStringLiteral("scenario/unknownLeak"), QStringLiteral("preview"));
+    settings.sync();
+
+    QString error;
+    auto window = makeScenarioWindow(&error);
+    if (error.isEmpty()) {
+        error = seedDistinctScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        const UiSnapshot snapshot = captureUiSnapshot(*window);
+        const auto found = snapshot.fields.constFind(QStringLiteral("settings.raw.scenario/unknownLeak"));
+        if (found == snapshot.fields.cend() || found->text != QStringLiteral("preview")) {
+            error = QStringLiteral("raw unknown settings key was not captured");
+        }
+        const auto count = snapshot.fields.constFind(QStringLiteral("settings.markerCount"));
+        const int stored = settings.value(QStringLiteral("marker/count"), 0).toInt();
+        if (error.isEmpty() && (count == snapshot.fields.cend() || count->text != QString::number(stored))) {
+            error = QStringLiteral("settings.markerCount did not come from QSettings");
+        }
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogTraceStyle::snapshotCapturesOpenDialogSwatches()
+{
+    QString error;
+    auto window = makeScenarioWindow(&error);
+    if (error.isEmpty()) {
+        error = seedDistinctScenarioState(*window);
+    }
+    UiSnapshot closed;
+    UiSnapshot opened;
+    if (error.isEmpty()) {
+        closed = captureUiSnapshot(*window);
+        error = openTraceStyleFromView(*window);
+    }
+    if (error.isEmpty()) {
+        opened = captureUiSnapshot(*window);
+        const QString diff = diffUiSnapshots(closed, opened, QStringLiteral("dialog open"));
+        if (!diff.contains(QStringLiteral("dialog.trace.lineSwatch"))
+            || !opened.fields.contains(QStringLiteral("dialog.trace.markerSwatch"))) {
+            error = diff.isEmpty() ? QStringLiteral("open dialog snapshot missed the swatches") : diff;
+        }
+        const auto swatch = opened.fields.constFind(QStringLiteral("dialog.trace.lineSwatch"));
+        if (error.isEmpty()
+            && (swatch == opened.fields.cend()
+                || swatch->text != seededTraceStyles().primary.lineColor.name(QColor::HexRgb))) {
+            error = QStringLiteral("open dialog line swatch did not match the seeded color");
+        }
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogTraceStyle::typedSpinRejectsValueThatDoesNotTake()
+{
+    QString error;
+    auto window = makeScenarioWindow(&error);
+    if (error.isEmpty()) {
+        error = seedDistinctScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = openTraceStyleFromView(*window);
+    }
+    if (error.isEmpty()) {
+        auto *dialog = visibleTraceStyleDialog(*window);
+        auto *width = dialog != nullptr
+                          ? dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"))
+                          : nullptr;
+        const QString typed = typeSpinValue(width, QStringLiteral("99"), QStringLiteral("traceLineWidth"));
+        if (!typed.contains(QStringLiteral("did not take"))) {
+            error = typed.isEmpty() ? QStringLiteral("width 99 was accepted") : typed;
+        } else {
+            error.clear();
+        }
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogTraceStyle::colorEditThenTypedEditKeepsFocus()
+{
+    TraceStyleEdit edit;
+    edit.change_line_color = true;
+    edit.color_column = 3;
+    edit.color_row = 3;
+    edit.line_width = QStringLiteral("4.5");
+
+    QString error;
+    auto window = makeScenarioWindow(&error);
+    if (error.isEmpty()) {
+        error = seedDistinctScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = openTraceStyleFromView(*window);
+    }
+    TraceStyleSet expected = seededTraceStyles();
+    if (error.isEmpty()) {
+        // Color first, then a typed width, which is the focus handoff under test.
+        TraceStyleEdit color_only;
+        color_only.change_line_color = true;
+        color_only.color_column = edit.color_column;
+        color_only.color_row = edit.color_row;
+        error = applyTraceStyleEdit(*window, visibleTraceStyleDialog(*window), color_only, &expected);
+    }
+    if (error.isEmpty()) {
+        TraceStyleEdit width_only;
+        width_only.line_width = edit.line_width;
+        error = applyTraceStyleEdit(*window, visibleTraceStyleDialog(*window), width_only, &expected);
+    }
+    if (error.isEmpty() && window->currentTraceStyles() != applyEditToSet(seededTraceStyles(), edit)) {
+        error = QStringLiteral("color then typed width did not preview");
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogTraceStyle::modalWatchReportsCallbackNeverRan()
+{
+    ModalScenarioWatch watch(200);
+    watch.start([]() { return QString(); });
+    watch.stop();
+    QCOMPARE(watch.finishError(), QStringLiteral("modal callback never ran"));
+}
+
+void TestDialogTraceStyle::modalWatchReportsDialogDidNotOpen()
+{
+    ModalScenarioWatch watch(200);
+    watch.start([]() { return QString(); });
+    QTRY_VERIFY_WITH_TIMEOUT(watch.ran, 1000);
+    watch.stop();
+    QCOMPARE(watch.finishError(), QStringLiteral("modal dialog did not open"));
+}
+
+void TestDialogTraceStyle::modalWatchReportsStillOpen()
+{
+    ModalScenarioWatch watch(200);
+    watch.start([]() { return QString(); });
+    QDialog modal;
+    modal.setModal(true);
+    modal.show();
+    QApplication::processEvents();
+    QTRY_VERIFY_WITH_TIMEOUT(!modal.isVisible() || !watch.error.isEmpty(), 1000);
+    watch.stop();
+    QVERIFY2(watch.finishError().contains(QStringLiteral("modal still open after callback")),
+             qPrintable(watch.finishError()));
+}
+
+void TestDialogTraceStyle::modalWatchReportsWatchdog()
+{
+    ModalScenarioWatch watch(40);
+    watch.start([&watch]() {
+        while (watch.error.isEmpty()) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+        }
+        return watch.error;
+    });
+    QDialog modal;
+    modal.setModal(true);
+    modal.exec();
+    watch.stop();
+    QCOMPARE(watch.finishError(), QStringLiteral("modal watchdog fired"));
+}
+
+void TestDialogTraceStyle::closeMainWindowWhilePreviewOpenRestoresCommitted()
+{
+    QString error;
+    SnapshotPair control;
+    {
+        auto window = makeScenarioWindow(&error);
+        if (error.isEmpty()) {
+            error = seedDistinctScenarioState(*window);
+        }
+        if (error.isEmpty()) {
+            error = saveLayoutTwoByTwo(*window);
+        }
+        if (error.isEmpty()) {
+            control = captureThenCloseRestore(window);
+            error = control.error;
+        } else {
+            closeAndDestroy(window);
+        }
+    }
+    clearProcessSettings();
+
+    SnapshotPair actual;
+    if (error.isEmpty()) {
+        auto window = makeScenarioWindow(&error);
+        if (error.isEmpty()) {
+            error = seedDistinctScenarioState(*window);
+        }
+        if (error.isEmpty()) {
+            error = openTraceStyleFromView(*window);
+        }
+        TraceStyleSet expected = seededTraceStyles();
+        if (error.isEmpty()) {
+            TraceStyleEdit edit;
+            edit.line_width = QStringLiteral("4.5");
+            edit.hidden = 1;
+            error = applyTraceStyleEdit(*window, visibleTraceStyleDialog(*window), edit, &expected);
+        }
+        if (error.isEmpty()) {
+            const UiSnapshot edited = captureUiSnapshot(*window);
+            error = diffUiSnapshotsPrefix(control.live, edited, QStringLiteral("settings.trace."),
+                                          QStringLiteral("settings.trace after preview edit"));
+        }
+        if (error.isEmpty()) {
+            error = saveLayoutTwoByTwo(*window);
+        }
+        if (error.isEmpty()) {
+            const UiSnapshot preview = captureUiSnapshot(*window);
+            error = diffUiSnapshotsPrefix(control.live, preview, QStringLiteral("settings.trace."),
+                                          QStringLiteral("settings.trace while preview open"));
+        }
+        if (error.isEmpty()) {
+            window->close();
+            QApplication::processEvents();
+            if (window->currentTraceStyles() != seededTraceStyles()) {
+                error = QStringLiteral("closing the main window left the trace preview applied");
+            }
+        }
+        if (error.isEmpty()) {
+            actual = captureThenCloseRestore(window);
+            error = actual.error;
+        } else {
+            closeAndDestroy(window);
+        }
+    }
+    if (error.isEmpty()) {
+        error = diffUiSnapshots(control.restored, actual.restored,
+                                QStringLiteral("close during preview restored"));
+    }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
 void TestDialogTraceStyle::s1CancelFromViewRestoresControlState()
 {
     const TraceStyleEdit overlay = overlayPreviewEdit();
-    const QString error = runCancelSequence(
-        [](MainWindow &window) { return openTraceStyleFromView(window); },
-        TraceStyleClosePath::CancelButton, primaryPreviewEdit(), {}, &overlay);
+    const QString error =
+        runTraceCancel([](MainWindow &window) { return openTraceStyleFromView(window); },
+                       TraceStyleClosePath::CancelButton, primaryPreviewEdit(), {}, &overlay);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogTraceStyle::s1CancelFromChartMenuRestoresControlState()
 {
-    const QString error = runCancelSequence(
-        [](MainWindow &window) { return openTraceStyleFromChartMenu(window, 1); },
-        TraceStyleClosePath::CancelButton, primaryPreviewEdit(), {});
+    const QString error =
+        runTraceCancel([](MainWindow &window) { return openTraceStyleFromChartMenu(window, 1); },
+                       TraceStyleClosePath::CancelButton, primaryPreviewEdit());
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogTraceStyle::s1EscapeRestoresControlState()
 {
-    const QString error = runCancelSequence(
-        [](MainWindow &window) { return openTraceStyleFromView(window); },
-        TraceStyleClosePath::Escape, primaryPreviewEdit(), {});
+    const QString error = runTraceCancel([](MainWindow &window) { return openTraceStyleFromView(window); },
+                                         TraceStyleClosePath::Escape, primaryPreviewEdit());
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogTraceStyle::s1WindowCloseRestoresControlState()
 {
-    const QString error = runCancelSequence(
-        [](MainWindow &window) { return openTraceStyleFromTraceMenu(window, 1, TraceStyleSlot::Primary); },
-        TraceStyleClosePath::WindowClose, primaryPreviewEdit(), {});
+    const QString error = runTraceCancel(
+        [](MainWindow &window) {
+            return openTraceStyleFromTraceMenu(window, 1, TraceStyleSlot::Primary);
+        },
+        TraceStyleClosePath::WindowClose, primaryPreviewEdit());
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogTraceStyle::s2ReopenSameViewKeepsOriginalAndCancelRestores()
 {
-    const QString error = runCancelSequence(
-        [](MainWindow &window) { return openTraceStyleFromView(window); },
-        TraceStyleClosePath::Escape, primaryPreviewEdit(),
-        [](MainWindow &window, TraceStyleDialog *dialog) {
-            QString reopen = openTraceStyleFromView(window);
+    const QString error = runTraceCancel(
+        [](MainWindow &window) { return openTraceStyleFromView(window); }, TraceStyleClosePath::Escape,
+        primaryPreviewEdit(), [](MainWindow &window) {
+            const QString reopen = openTraceStyleFromView(window);
             if (!reopen.isEmpty()) {
                 return reopen;
             }
-            return originalsMatchSeed(dialog);
+            return originalsMatchSeed(visibleTraceStyleDialog(window));
         });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogTraceStyle::s2ReopenFromChartMenuKeepsOriginalAndCancelRestores()
 {
-    const QString error = runCancelSequence(
+    const QString error = runTraceCancel(
         [](MainWindow &window) { return openTraceStyleFromView(window); },
-        TraceStyleClosePath::CancelButton, primaryPreviewEdit(),
-        [](MainWindow &window, TraceStyleDialog *dialog) {
-            QString reopen = openTraceStyleFromChartMenu(window, 1);
+        TraceStyleClosePath::CancelButton, primaryPreviewEdit(), [](MainWindow &window) {
+            const QString reopen = openTraceStyleFromChartMenu(window, 1);
             if (!reopen.isEmpty()) {
                 return reopen;
             }
-            return originalsMatchSeed(dialog);
+            return originalsMatchSeed(visibleTraceStyleDialog(window));
         });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogTraceStyle::s2ReopenFromTraceModifyKeepsOriginalAndCancelRestores()
 {
-    const QString error = runCancelSequence(
+    const QString error = runTraceCancel(
         [](MainWindow &window) { return openTraceStyleFromChartMenu(window, 1); },
-        TraceStyleClosePath::CancelButton, primaryPreviewEdit(),
-        [](MainWindow &window, TraceStyleDialog *dialog) {
-            QString reopen = openTraceStyleFromTraceMenu(window, 1, TraceStyleSlot::Overlay);
+        TraceStyleClosePath::CancelButton, primaryPreviewEdit(), [](MainWindow &window) {
+            const QString reopen = openTraceStyleFromTraceMenu(window, 1, TraceStyleSlot::Overlay);
             if (!reopen.isEmpty()) {
                 return reopen;
             }
-            return originalsMatchSeed(dialog);
+            return originalsMatchSeed(visibleTraceStyleDialog(window));
         });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogTraceStyle::s3ResetThenCancelRestoresControlState()
 {
-    const QString error = runCancelSequence(
+    const QString error = runTraceCancel(
         [](MainWindow &window) { return openTraceStyleFromView(window); },
-        TraceStyleClosePath::WindowClose, primaryPreviewEdit(),
-        [](MainWindow &, TraceStyleDialog *dialog) {
-            return clickDialogButton(dialog, QStringLiteral("traceStyleReset"));
+        TraceStyleClosePath::WindowClose, primaryPreviewEdit(), [](MainWindow &window) {
+            return clickDialogButton(visibleTraceStyleDialog(window), QStringLiteral("traceStyleReset"));
         });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogTraceStyle::s8OkCommitsEditedValues()
 {
-    TraceStyleEdit edit = primaryPreviewEdit();
-    edit.change_line_color = true;
-    edit.color_column = 3;
-    edit.color_row = 3;
+    const TraceStyleEdit edit = primaryPreviewEdit();
     const TraceStyleSet expected_styles = applyEditToSet(seededTraceStyles(), edit);
 
     QString error;
     SnapshotPair expected;
     {
-        auto expected_window = makeSeededWindow(&error);
+        auto expected_window = makeScenarioWindow(&error);
+        if (error.isEmpty()) {
+            error = seedDistinctScenarioState(*expected_window);
+        }
         if (error.isEmpty()) {
             expected_window->setTraceStyles(expected_styles);
             QApplication::processEvents();
+            error = saveLayoutTwoByTwo(*expected_window);
+        }
+        if (error.isEmpty()) {
             expected = captureThenCloseRestore(expected_window);
             error = expected.error;
         } else {
@@ -355,17 +625,23 @@ void TestDialogTraceStyle::s8OkCommitsEditedValues()
     clearProcessSettings();
 
     SnapshotPair actual;
+    TraceStyleSet preview = seededTraceStyles();
     if (error.isEmpty()) {
-        auto window = makeSeededWindow(&error);
+        auto window = makeScenarioWindow(&error);
+        if (error.isEmpty()) {
+            error = seedDistinctScenarioState(*window);
+        }
         if (error.isEmpty()) {
             error = openTraceStyleFromView(*window);
         }
         if (error.isEmpty()) {
-            auto *dialog = window->findChild<TraceStyleDialog *>();
-            error = applyTraceStyleEdit(dialog, edit);
-            if (error.isEmpty()) {
-                error = clickDialogButton(dialog, QStringLiteral("traceStyleOk"));
-            }
+            error = applyTraceStyleEdit(*window, visibleTraceStyleDialog(*window), edit, &preview);
+        }
+        if (error.isEmpty()) {
+            error = saveLayoutTwoByTwo(*window);
+        }
+        if (error.isEmpty()) {
+            error = clickDialogButton(visibleTraceStyleDialog(*window), QStringLiteral("traceStyleOk"));
         }
         if (error.isEmpty() && window->currentTraceStyles() != expected_styles) {
             error = QStringLiteral("OK did not commit the edited trace styles");
@@ -392,37 +668,52 @@ void TestDialogTraceStyle::s9ApplyThenEditThenCancelKeepsAppliedState()
     second.line_width = QStringLiteral("0.5");
     second.line_style = static_cast<int>(LineStyle::Solid);
     second.marker_size = QStringLiteral("11.0");
+    second.hidden = 0;
+    second.connected = 1;
 
     QString error;
     SnapshotPair expected;
     {
-        auto window = makeSeededWindow(&error);
+        auto window = makeScenarioWindow(&error);
+        if (error.isEmpty()) {
+            error = seedDistinctScenarioState(*window);
+        }
         if (error.isEmpty()) {
             window->setTraceStyles(applyEditToSet(seededTraceStyles(), applied));
             QApplication::processEvents();
+            error = saveLayoutTwoByTwo(*window);
+        }
+        if (error.isEmpty()) {
             expected = captureThenCloseRestore(window);
+            error = expected.error;
         } else {
             closeAndDestroy(window);
         }
     }
     clearProcessSettings();
 
-    auto window = makeSeededWindow(&error);
+    auto window = makeScenarioWindow(&error);
+    if (error.isEmpty()) {
+        error = seedDistinctScenarioState(*window);
+    }
     if (error.isEmpty()) {
         error = openTraceStyleFromChartMenu(*window, 1);
     }
-    auto *dialog = window ? window->findChild<TraceStyleDialog *>() : nullptr;
+    TraceStyleSet preview = seededTraceStyles();
     if (error.isEmpty()) {
-        error = applyTraceStyleEdit(dialog, applied);
+        error = applyTraceStyleEdit(*window, visibleTraceStyleDialog(*window), applied, &preview);
     }
     if (error.isEmpty()) {
-        error = clickDialogButton(dialog, QStringLiteral("traceStyleApply"));
+        error = clickDialogButton(visibleTraceStyleDialog(*window), QStringLiteral("traceStyleApply"));
     }
     if (error.isEmpty()) {
-        error = applyTraceStyleEdit(dialog, second);
+        error = applyTraceStyleEdit(*window, visibleTraceStyleDialog(*window), second, &preview);
     }
     if (error.isEmpty()) {
-        error = closeTraceStyleDialog(dialog, TraceStyleClosePath::CancelButton);
+        error = saveLayoutTwoByTwo(*window);
+    }
+    if (error.isEmpty()) {
+        error = closeTraceStyleDialog(visibleTraceStyleDialog(*window), TraceStyleClosePath::CancelButton);
     }
     SnapshotPair actual;
     if (error.isEmpty()) {
