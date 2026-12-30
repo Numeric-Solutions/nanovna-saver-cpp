@@ -385,6 +385,25 @@ set_tests_properties(test_sweep_panel PROPERTIES
     TIMEOUT 60
 )
 
+qt_add_executable(test_menu_tooltips test_menu_tooltips.cpp)
+target_link_libraries(test_menu_tooltips
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_menu_tooltips
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_menu_tooltips)
+add_test(NAME test_menu_tooltips COMMAND test_menu_tooltips)
+set_tests_properties(test_menu_tooltips PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 60
+)
+
 qt_add_executable(test_help_about test_help_about.cpp)
 target_link_libraries(test_help_about
     PRIVATE

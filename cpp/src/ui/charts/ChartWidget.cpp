@@ -24,6 +24,7 @@
 #include "ui/charts/MarkerStep.hpp"
 #include "ui/charts/MarkerStyle.hpp"
 #include "ui/charts/TraceDash.hpp"
+#include "ui/MenuToolTips.hpp"
 #include "ui/dialogs/ColorPaletteGrid.hpp"
 #include "ui/dialogs/GnomeColorPicker.hpp"
 
@@ -192,6 +193,7 @@ void ChartWidget::setChartKind(ChartKind kind)
 void ChartWidget::fillContextMenu(QMenu *menu)
 {
     populateContextMenu(menu);
+    enableMenuToolTips(menu);
 }
 
 void ChartWidget::setHoverDisplay(bool show_hover, bool show_crosshairs)
@@ -320,7 +322,7 @@ void ChartWidget::populateContextMenu(QMenu *menu)
     QAction *crosshairs = menu->addAction(QStringLiteral("Show Crosshairs"));
     crosshairs->setCheckable(true);
     crosshairs->setChecked(menu_crosshairs_);
-    crosshairs->setToolTip(QStringLiteral("Show thin crosshair hairlines (hold X)"));
+    crosshairs->setToolTip(QStringLiteral("Show thin crosshair hairlines with hover (hold X)"));
     connect(crosshairs, &QAction::toggled, this,
             [this](bool enabled) { emit crosshairsToggled(enabled); });
 
@@ -1602,6 +1604,7 @@ void ChartWidget::fillTraceContextMenu(QMenu *menu, TraceStyleSlot slot)
         restore_original();
         delete picker.data();
     });
+    enableMenuToolTips(menu);
 }
 
 void ChartWidget::contextMenuEvent(QContextMenuEvent *event)
@@ -1617,7 +1620,7 @@ void ChartWidget::contextMenuEvent(QContextMenuEvent *event)
     if (hit.valid) {
         fillTraceContextMenu(menu, hit.slot);
     } else {
-        populateContextMenu(menu);
+        fillContextMenu(menu);
     }
     connect(menu, &QMenu::aboutToHide, this, &ChartWidget::refreshHoverFromCursor);
     menu->popup(event->globalPos());
