@@ -116,6 +116,9 @@ void VnaController::ensureThread()
         // finished without cancel or error is stored as a completed raw sweep.
         copySweepData(completed);
         accept_worker_data_ = false;
+        // A fast sweep can finish before the queued flush runs. Emit
+        // sweepUpdated here so every accepted finish still reports the copy.
+        emit sweepUpdated();
         emit liveDataChanged();
         emit sweepFinished();
     });
@@ -475,6 +478,8 @@ void VnaController::startSweep()
     if (isSweeping() || pending_start_) {
         cancelPendingStart();
         waitForWorkerIdle();
+        // Deliver the cancelled sweep's finish before the new start. That
+        // emits sweepFinished() for the old sweep from inside startSweep().
         QCoreApplication::sendPostedEvents(this, QEvent::MetaCall);
     }
     applyPendingDeviceSettings();
@@ -834,15 +839,32 @@ bool VnaController::applyCalibration(QString *error)
     }
 }
 
-void VnaController::resetCalibration()
+bool VnaController::resetCalibration(QString *error)
 {
+    // Match Apply: a running sweep still holds the old calibration on the
+    // worker. Resetting now would mark the session Uncalibrated while later
+    // Continuous passes, or a finish still queued after Stop, stay corrected.
+    if (isSweeping()) {
+        const QString message = QStringLiteral("Stop the sweep before resetting calibration");
+        if (error != nullptr) {
+            *error = message;
+        }
+        emit errorOccurred(message);
+        return false;
+    }
     working_cal_ = Calibration{};
     active_cal_.reset();
     sweep_.setCalibration(nullptr);
     pushSweepSettings();
+    // Stop may already have returned while the finish is still posted.
+    // Drain that finish first, then ignore further worker copies so the
+    // uncorrected snapshot cannot be replaced by the calibrated one.
+    stopSweepAndDrain();
+    accept_worker_data_ = false;
     applyCalibrationToStoredSweep();
     emit calibrationChanged();
     emit statusMessage(QStringLiteral("Calibration reset"));
+    return true;
 }
 
 bool VnaController::saveCalibration(const QString &path, QString *error)

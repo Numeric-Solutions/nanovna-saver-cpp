@@ -138,7 +138,7 @@ public:
     Calibration &workingCalibration() noexcept { return working_cal_; }
     [[nodiscard]] const Calibration &workingCalibration() const noexcept { return working_cal_; }
     bool applyCalibration(QString *error);
-    void resetCalibration();
+    bool resetCalibration(QString *error = nullptr);
     bool saveCalibration(const QString &path, QString *error);
     bool loadCalibration(const QString &path, QString *error);
     [[nodiscard]] std::shared_ptr<Calibration> activeCalibration() const { return active_cal_; }
@@ -166,7 +166,15 @@ signals:
     void connectionChanged(bool connected);
     void deviceInfoChanged();
     void sweepStarted();
+    // Emitted whenever live sweep data is copied from the worker, including
+    // the final snapshot delivered with sweepFinished. A very fast sweep may
+    // produce only that final update. liveDataChanged is emitted with it.
     void sweepUpdated();
+    // Emitted when a sweep ends, including a cancel or error. Restarting a
+    // running sweep drains the previous start first, so this signal can fire
+    // from inside startSweep() for the sweep that was just cancelled. Handlers
+    // that act on a completed measurement should check hasCompletedRawSweep()
+    // and isSweeping() rather than assuming the just-started sweep finished.
     void sweepFinished();
     void progressChanged(double percent);
     void freezeChanged(bool frozen);
