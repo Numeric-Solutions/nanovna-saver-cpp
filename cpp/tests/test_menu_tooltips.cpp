@@ -41,6 +41,8 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPushButton>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -106,23 +108,50 @@ void sendContextMenu(nanovna::ChartWidget &chart, const QPoint &local)
     QApplication::processEvents();
 }
 
-void acceptSaveDialog(const QString &directory, const QString &file_name)
+class SaveDialogWatch
 {
-    QTimer::singleShot(0, [directory, file_name]() {
-        auto *file_dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
-        if (file_dialog == nullptr) {
-            return;
-        }
-        file_dialog->setDirectory(directory);
-        file_dialog->selectFile(file_name);
-        QMetaObject::invokeMethod(file_dialog, "accept", Qt::QueuedConnection);
-    });
-    QTimer::singleShot(4000, []() {
-        if (auto *modal = QApplication::activeModalWidget()) {
-            modal->close();
-        }
-    });
-}
+public:
+    SaveDialogWatch()
+    {
+        watchdog_.setSingleShot(true);
+        QObject::connect(&watchdog_, &QTimer::timeout, &watchdog_, []() {
+            if (QWidget *modal = QApplication::activeModalWidget()) {
+                modal->close();
+            }
+        });
+        watchdog_.start(4000);
+    }
+
+    ~SaveDialogWatch() { stop(); }
+
+    SaveDialogWatch(const SaveDialogWatch &) = delete;
+    SaveDialogWatch &operator=(const SaveDialogWatch &) = delete;
+
+    void acceptWhenShown(const QString &directory, const QString &file_name)
+    {
+        action_.setSingleShot(true);
+        QObject::connect(&action_, &QTimer::timeout, &action_, [directory, file_name]() {
+            auto *file_dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            if (file_dialog == nullptr) {
+                return;
+            }
+            file_dialog->setDirectory(directory);
+            file_dialog->selectFile(file_name);
+            QMetaObject::invokeMethod(file_dialog, "accept", Qt::QueuedConnection);
+        });
+        action_.start(0);
+    }
+
+    void stop()
+    {
+        action_.stop();
+        watchdog_.stop();
+    }
+
+private:
+    QTimer action_;
+    QTimer watchdog_;
+};
 
 bool directoryStillWritable(const QString &dir_path)
 {
@@ -156,6 +185,11 @@ void insertIdealSol(nanovna::VnaController &controller)
 
 void TestMenuToolTips::initTestCase()
 {
+    QStandardPaths::setTestModeEnabled(true);
+    QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
+    QApplication::setApplicationName(QStringLiteral("test_menu_tooltips"));
+    QSettings settings;
+    settings.clear();
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 }
 
@@ -340,8 +374,10 @@ void TestMenuToolTips::failedCalibrationSaveShowsDialogError()
     QVERIFY(error_label != nullptr);
     QVERIFY(save != nullptr);
 
-    acceptSaveDialog(dir.path(), QStringLiteral("fresh.cal"));
+    SaveDialogWatch watch;
+    watch.acceptWhenShown(dir.path(), QStringLiteral("fresh.cal"));
     save->click();
+    watch.stop();
     QVERIFY(QFile::setPermissions(dir.path(), writable_dir));
     QVERIFY2(error_label->text().contains(QStringLiteral("failed to write calibration")),
              qPrintable(error_label->text()));
@@ -392,15 +428,19 @@ void TestMenuToolTips::successfulCalibrationSaveClearsDialogError()
     QVERIFY(error_label != nullptr);
     QVERIFY(save != nullptr);
 
-    acceptSaveDialog(dir.path(), QStringLiteral("fresh.cal"));
+    SaveDialogWatch failed_watch;
+    failed_watch.acceptWhenShown(dir.path(), QStringLiteral("fresh.cal"));
     save->click();
+    failed_watch.stop();
     const bool restored = QFile::setPermissions(dir.path(), writable_dir);
     QVERIFY(restored);
     QVERIFY2(error_label->text().contains(QStringLiteral("failed to write calibration")),
              qPrintable(error_label->text()));
 
-    acceptSaveDialog(dir.path(), QStringLiteral("retry.cal"));
+    SaveDialogWatch retry_watch;
+    retry_watch.acceptWhenShown(dir.path(), QStringLiteral("retry.cal"));
     save->click();
+    retry_watch.stop();
     QVERIFY2(error_label->text().isEmpty(), qPrintable(error_label->text()));
     QVERIFY2(window.statusBar()->currentMessage().contains(QStringLiteral("Saved")),
              qPrintable(window.statusBar()->currentMessage()));

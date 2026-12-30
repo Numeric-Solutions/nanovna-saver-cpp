@@ -169,23 +169,31 @@ void TestUiPolish::resolveSaveFilePathOverwritePrompt()
                                           QStringLiteral("Export CSV")),
              existing);
 
-    QTimer::singleShot(0, []() {
+    QTimer reject_timer;
+    reject_timer.setSingleShot(true);
+    QObject::connect(&reject_timer, &QTimer::timeout, &reject_timer, []() {
         if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
             box->button(QMessageBox::No)->click();
         }
     });
+    reject_timer.start(0);
     QCOMPARE(nanovna::resolveSaveFilePath(nullptr, dir.filePath(QStringLiteral("keep")),
                                           QStringLiteral(".csv"), QStringLiteral("Export CSV")),
              QString());
+    reject_timer.stop();
 
-    QTimer::singleShot(0, []() {
+    QTimer accept_timer;
+    accept_timer.setSingleShot(true);
+    QObject::connect(&accept_timer, &QTimer::timeout, &accept_timer, []() {
         if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
             box->button(QMessageBox::Yes)->click();
         }
     });
+    accept_timer.start(0);
     QCOMPARE(nanovna::resolveSaveFilePath(nullptr, dir.filePath(QStringLiteral("keep")),
                                           QStringLiteral(".csv"), QStringLiteral("Export CSV")),
              existing);
+    accept_timer.stop();
 }
 
 void TestUiPolish::smithGridModeStateAndMenu()
