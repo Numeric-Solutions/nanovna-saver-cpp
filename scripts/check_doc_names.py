@@ -31,15 +31,16 @@ Each extracted name must match a UI string under ``cpp/src`` after
 normalizing Qt accelerators on the code side (``&File`` → ``File``,
 ``&&`` → ``&``), trailing ellipsis, form-label colons, and whitespace.
 ``Menu → Item`` / ``Menu ▸ Item`` paths are checked one part at a time.
-Parent/child nesting is also verified when that parent menu's children are
-string literals in ``addMenu`` / ``addAction``. Dynamically added children
-are not linked, so a path whose parent has no literal children is not
-rejected for nesting.
+Parent/child nesting is verified only when that parent is a menu whose
+children are all string literals in ``addMenu`` / ``addAction``. Separate
+bold names such as ``**Grid ▸** **Quit**`` are not nesting-checked. A path
+whose parent is not a menu, or whose menu also receives a non-literal or
+``%1`` child, is not rejected for nesting.
 
 Qt ``%1`` placeholders are capture groups. A match is accepted only when
 each captured part is itself a UI string literal in ``cpp/src``, a number,
-or a guide placeholder such as ``<Trace>``. Quoted messages follow the
-same rule.
+or a guide placeholder such as ``<Trace>``. Marker labels from ``M%1``
+accept only a numeric capture. Quoted messages follow the same rule.
 
 ``setObjectName`` arguments and QSettings keys/values are not UI strings.
 Legitimate non-UI terms belong in ``scripts/doc_names_allowlist.txt``.
@@ -82,11 +83,13 @@ MENU_ASSIGN_RE = re.compile(
     r"(?:menuBar\(\)\s*->\s*)?"
     r"addMenu\(\s*(?:QStringLiteral\()?\s*\"(?P<title>(?:\\.|[^\"\\])*)\""
 )
-MENU_ADD_RE = re.compile(
+MENU_CALL_RE = re.compile(
     r"(?P<var>[A-Za-z_][A-Za-z0-9_]*)\s*->\s*"
-    r"(?P<kind>addAction|addMenu)\(\s*(?:QStringLiteral\()?\s*"
-    r"\"(?P<title>(?:\\.|[^\"\\])*)\""
+    r"(?P<kind>addAction|addMenu)\(\s*"
+    r"(?:QStringLiteral\s*\(\s*)?"
+    r"(?:\"(?P<title>(?:\\.|[^\"\\])*)\")?"
 )
+MARKER_LABEL_RE = re.compile(r"^M%\d+$")
 
 
 @dataclass(frozen=True)
@@ -101,9 +104,10 @@ class DocName:
 class CodeIndex:
     ui_exact: set[str] = field(default_factory=set)
     message_exact: set[str] = field(default_factory=set)
-    ui_patterns: list[re.Pattern[str]] = field(default_factory=list)
-    message_patterns: list[re.Pattern[str]] = field(default_factory=list)
+    ui_patterns: list[tuple[re.Pattern[str], bool]] = field(default_factory=list)
+    message_patterns: list[tuple[re.Pattern[str], bool]] = field(default_factory=list)
     menu_children: dict[str, set[str]] = field(default_factory=dict)
+    incomplete_menus: set[str] = field(default_factory=set)
 
 
 def repo_root_from(start: Path) -> Path:
@@ -421,8 +425,9 @@ def _decode_menu_title(raw: str) -> str:
     return _decode_cpp_string('"' + raw + '"', 1)[1]
 
 
-def collect_menu_children(sources: list[str]) -> dict[str, set[str]]:
+def collect_menu_children(sources: list[str]) -> tuple[dict[str, set[str]], set[str]]:
     children: dict[str, set[str]] = {}
+    incomplete: set[str] = set()
     for src in sources:
         if "addMenu(" not in src and "addAction(" not in src:
             continue
@@ -434,16 +439,21 @@ def collect_menu_children(sources: list[str]) -> dict[str, set[str]]:
             parent_var = match.group("parent")
             if parent_var and parent_var in var_title:
                 children.setdefault(var_title[parent_var], set()).add(title)
-        for match in MENU_ADD_RE.finditer(text):
+        for match in MENU_CALL_RE.finditer(text):
             var = match.group("var")
             if var not in var_title:
                 continue
-            title = normalize_ui_name(_decode_menu_title(match.group("title")), code=True)
-            children.setdefault(var_title[var], set()).add(title)
-            if match.group("kind") == "addMenu":
-                # Title is recorded; the returned menu may be assigned separately.
-                pass
-    return children
+            menu_title = var_title[var]
+            raw_title = match.group("title")
+            if raw_title is None:
+                incomplete.add(menu_title)
+                continue
+            decoded = _decode_menu_title(raw_title)
+            if QT_PLACEHOLDER_RE.search(decoded):
+                incomplete.add(menu_title)
+                continue
+            children.setdefault(menu_title, set()).add(normalize_ui_name(decoded, code=True))
+    return children, incomplete
 
 
 def collect_code_strings(src_root: Path) -> CodeIndex:
@@ -458,26 +468,22 @@ def collect_code_strings(src_root: Path) -> CodeIndex:
             kept.update(extract_ui_xml_strings(text))
             continue
         seen_ui: set[str] = set()
-        seen_excluded: set[str] = set()
         for start, _end, literal in extract_cpp_strings_with_spans(text):
-            if _is_excluded_occurrence(text, start):
-                seen_excluded.add(literal)
-            else:
+            if not _is_excluded_occurrence(text, start):
                 seen_ui.add(literal)
         kept.update(seen_ui)
-        # Drop a string only when every occurrence was a non-UI use.
-        for literal in seen_excluded - seen_ui:
-            kept.discard(literal)
 
-    index = CodeIndex(menu_children=collect_menu_children(sources))
+    menu_children, incomplete_menus = collect_menu_children(sources)
+    index = CodeIndex(menu_children=menu_children, incomplete_menus=incomplete_menus)
     for item in kept:
         if not item or not item.strip() or not has_literal_text(item):
             continue
         index.ui_exact.add(normalize_ui_name(item, code=True))
         index.message_exact.add(normalize_message(item, code=True))
         if QT_PLACEHOLDER_RE.search(item):
-            index.ui_patterns.append(code_to_regex(item, strip_ellipsis=True))
-            index.message_patterns.append(code_to_regex(item, strip_ellipsis=False))
+            numeric_only = bool(MARKER_LABEL_RE.fullmatch(normalize_ui_name(item, code=True)))
+            index.ui_patterns.append((code_to_regex(item, strip_ellipsis=True), numeric_only))
+            index.message_patterns.append((code_to_regex(item, strip_ellipsis=False), False))
     return index
 
 
@@ -528,12 +534,14 @@ def split_path(name: str) -> list[str]:
     return restored
 
 
-def capture_allowed(part: str, index: CodeIndex, *, message: bool) -> bool:
+def capture_allowed(part: str, index: CodeIndex, *, message: bool, numeric_only: bool) -> bool:
     if not part:
         return False
-    if PLACEHOLDER_RE.fullmatch(part):
-        return True
     if NUMBER_RE.fullmatch(part):
+        return True
+    if numeric_only:
+        return False
+    if PLACEHOLDER_RE.fullmatch(part):
         return True
     exact = index.message_exact if message else index.ui_exact
     normalized = normalize_message(part, code=False) if message else normalize_ui_name(part, code=False)
@@ -547,29 +555,34 @@ def matches_code(probe: str, index: CodeIndex, *, message: bool) -> bool:
     if probe in exact:
         return True
     patterns = index.message_patterns if message else index.ui_patterns
-    for pattern in patterns:
+    for pattern, numeric_only in patterns:
         matched = pattern.fullmatch(probe)
-        if matched and all(capture_allowed(group, index, message=message) for group in matched.groups()):
+        if matched and all(
+            capture_allowed(group, index, message=message, numeric_only=numeric_only)
+            for group in matched.groups()
+        ):
             return True
     return False
 
 
-def path_nesting_ok(parts: list[str], index: CodeIndex) -> bool:
+def path_nesting_error(parts: list[str], index: CodeIndex) -> str | None:
     normalized = [normalize_ui_name(part, code=False) for part in parts]
     for parent, child in zip(normalized, normalized[1:]):
+        if parent in index.incomplete_menus:
+            continue
         known = index.menu_children.get(parent)
         if known and child not in known:
-            return False
-    return True
+            return f"{child} is not under menu {parent}"
+    return None
 
 
-def name_found(entry: DocName, index: CodeIndex, allowlist: dict[str, str]) -> bool:
+def name_error(entry: DocName, index: CodeIndex, allowlist: dict[str, str]) -> str | None:
     message = entry.kind == "message"
     whole = (
         normalize_message(entry.text, code=False) if message else normalize_ui_name(entry.text, code=False)
     )
     if whole in allowlist or entry.text in allowlist:
-        return True
+        return None
     parts = [entry.text] if message else split_path(entry.text)
     for part in parts:
         key = (
@@ -577,12 +590,11 @@ def name_found(entry: DocName, index: CodeIndex, allowlist: dict[str, str]) -> b
         )
         if key in allowlist:
             continue
-        probe = key
-        if not matches_code(probe, index, message=message):
-            return False
-    if not message and len(parts) > 1 and not path_nesting_ok(parts, index):
-        return False
-    return True
+        if not matches_code(key, index, message=message):
+            return "not found in cpp/src"
+    if not message and len(parts) > 1:
+        return path_nesting_error(parts, index)
+    return None
 
 
 def check_docs(
@@ -604,8 +616,9 @@ def check_docs(
         except ValueError:
             rel = doc
         for entry in extract_doc_names(rel, text):
-            if not name_found(entry, index, allowlist):
-                misses.append(f"{entry.path}:{entry.line}: {entry.text}: not found in cpp/src")
+            reason = name_error(entry, index, allowlist)
+            if reason:
+                misses.append(f"{entry.path}:{entry.line}: {entry.text}: {reason}")
     return misses
 
 
@@ -639,7 +652,7 @@ def main(argv: list[str] | None = None) -> int:
     if misses:
         for line in misses:
             print(line)
-        print(f"{len(misses)} documented name(s) not found in cpp/src", file=sys.stderr)
+        print(f"{len(misses)} documented name check failure(s)", file=sys.stderr)
         return 1
     print("All documented UI names were found in cpp/src")
     return 0

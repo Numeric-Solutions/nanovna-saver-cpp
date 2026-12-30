@@ -73,7 +73,7 @@ These rules come from recurring review findings. Apply them on every UI, docs, a
   - Mark UI names in **bold** and quote status/error messages. Those names must exist in `cpp/src`.
   - Docs must pass `python3 scripts/check_doc_names.py`. CI runs that check and `python3 scripts/test_check_doc_names.py`; run both from the repo root.
   - Put legitimate non-UI terms in `scripts/doc_names_allowlist.txt` with a `#` reason. The name check cannot catch a wrong description of behavior.
-  - `Menu → Item` nesting is checked when that parent menu's children are string literals in `addMenu` / `addAction`. Dynamically added children are not linked.
+  - `Menu → Item` nesting is checked only when that parent is a menu whose children are all string literals in `addMenu` / `addAction`. Separate bold names (`**Grid ▸** **Quit**`) are not nesting-checked. Paths whose parent is not a menu, or whose menu also gets a non-literal or `%1` child, are not verified.
 - **Typing:** never reload a field that has focus or is being edited. Validate on commit. Keep arrow and Page keys working while connected.
 - **Reference / file spec:** match the Python reference and the format spec. Check golden vectors as described below. Do not edit `cpp/tests/golden/*.json` by hand.
 - **Memory / lifetime / threads:** disconnect before destroy. Do not keep raw pointers past the owner's lifetime (see coding conventions).

@@ -44,9 +44,22 @@ H1_BAD_NAMES = (
 SOURCE = r'''
         auto *file_menu = menuBar()->addMenu(QStringLiteral("&File"));
         file_menu->addAction(QStringLiteral("Open sweep…"));
+        file_menu->addAction(QStringLiteral("Quit"));
+        auto *export_menu = file_menu->addMenu(QStringLiteral("Export"));
+        export_menu->addAction(QStringLiteral("CSV (.csv)…"));
         auto *view_menu = menuBar()->addMenu(QStringLiteral("&View"));
         view_menu->addAction(QStringLiteral("Reset All Zooms"));
+        // view_menu->addAction(QStringLiteral("Quit"));
+        auto *y_units = menu->addMenu(QStringLiteral("Y Units"));
+        y_units->addAction(QStringLiteral("dB"));
+        y_units->addAction(unit_label);
+        auto *hidden = menu->addMenu(QStringLiteral("Show Hidden Traces"));
+        hidden->addAction(QStringLiteral("Show %1"));
+        hidden->addAction(QStringLiteral("Show All Hidden Traces"));
         button->setText(QStringLiteral("Connect"));
+        button->setText(QStringLiteral("Grid"));
+        button->setText(QStringLiteral("Seconds (s)"));
+        button->setText(QStringLiteral("Show Reference"));
         menu->addAction(QStringLiteral("Show %1"));
         menu->addAction(QStringLiteral("Hide %1"));
         menu->addAction(QStringLiteral("Show Hover Readout"));
@@ -69,13 +82,19 @@ SOURCE = r'''
         label->setText(QStringLiteral("Pi \u03c0"));
         label->setText(QStringLiteral("Degree \U000000b0"));
         label->setText(QStringLiteral("Octal \110i"));
-        const int grouped = 1'000'000;
+        const int grouped = 1'000000;
+        label->setText(QStringLiteral("After digit separator"));
         (void)quote;
         (void)grouped;
 '''
 
 
-def write_tree(base: Path, doc: str, source: str | None = None) -> tuple[Path, Path, Path]:
+def write_tree(
+    base: Path,
+    doc: str,
+    source: str | None = None,
+    extra_sources: dict[str, str] | None = None,
+) -> tuple[Path, Path, Path]:
     docs = base / "docs"
     src = base / "cpp" / "src"
     docs.mkdir(parents=True)
@@ -83,6 +102,9 @@ def write_tree(base: Path, doc: str, source: str | None = None) -> tuple[Path, P
     guide = docs / "USER_GUIDE.md"
     guide.write_text(doc, encoding="utf-8")
     (src / "ui.cpp").write_text(SOURCE if source is None else source, encoding="utf-8")
+    if extra_sources:
+        for name, text in extra_sources.items():
+            (src / name).write_text(text, encoding="utf-8")
     allowlist = base / "allowlist.txt"
     allowlist.write_text("# empty\n", encoding="utf-8")
     return guide, src, allowlist
@@ -108,24 +130,35 @@ def run_checker(guide: Path, src: Path, allowlist: Path) -> subprocess.Completed
     )
 
 
-def expect_pass(doc: str, label: str) -> str | None:
+def expect_pass(
+    doc: str,
+    label: str,
+    extra_sources: dict[str, str] | None = None,
+    source: str | None = None,
+) -> str | None:
     with tempfile.TemporaryDirectory() as tmp:
-        guide, src, allowlist = write_tree(Path(tmp), doc)
+        guide, src, allowlist = write_tree(Path(tmp), doc, source=source, extra_sources=extra_sources)
         result = run_checker(guide, src, allowlist)
         if result.returncode != 0:
             return f"{label} should pass:\n{result.stdout}{result.stderr}"
     return None
 
 
-def expect_fail(doc: str, needle: str, label: str) -> str | None:
+def expect_fail(
+    doc: str,
+    needle: str,
+    label: str,
+    reason: str = "not found in cpp/src",
+    extra_sources: dict[str, str] | None = None,
+) -> str | None:
     with tempfile.TemporaryDirectory() as tmp:
-        guide, src, allowlist = write_tree(Path(tmp), doc)
+        guide, src, allowlist = write_tree(Path(tmp), doc, extra_sources=extra_sources)
         result = run_checker(guide, src, allowlist)
         combined = result.stdout + result.stderr
         if result.returncode == 0:
             return f"{label} should fail"
-        if needle not in combined or "not found in cpp/src" not in combined:
-            return f"{label} failure output missing {needle!r}:\n{combined}"
+        if needle not in combined or reason not in combined:
+            return f"{label} failure output missing {needle!r} / {reason!r}:\n{combined}"
         if "USER_GUIDE.md:" not in combined:
             return f"{label} failure output missing file:line:\n{combined}"
     return None
@@ -149,6 +182,11 @@ def main() -> int:
         ("Units **Ohm Ω**, **Pi π**, **Degree °**, and **Octal Hi**.\n", "decoded escapes"),
         ("Marker **M1** and capture **Capture Short**.\n", "numeric and literal captures"),
         ("The label is **Connect**.\n", "literal after a character quote and digit separators"),
+        ("The label is **After digit separator**.\n", "digit separators"),
+        ("Use **Y Units → Seconds (s)**.\n", "mixed fixed and dynamic menu path"),
+        ("Use **Show Hidden Traces → Show Reference**.\n", "path under a %1 menu"),
+        ("Use **File → Export → CSV (.csv)…**.\n", "submenu linking"),
+        ("Use **Grid ▸** **Quit**.\n", "separate bold names are not nesting-checked"),
     ]
     global SOURCE
     SOURCE = SOURCE + '\n        button->setText(QStringLiteral("Short"));\n'
@@ -158,21 +196,50 @@ def main() -> int:
         if err:
             errors.append(err)
 
+    ui_file = 'button->setText(QStringLiteral("SharedName"));\n'
+    object_file = 'widget->setObjectName(QStringLiteral("SharedName"));\n'
+    for extra, label in (
+        ({"a_ui.cpp": ui_file, "z_object.cpp": object_file}, "UI name before objectName file"),
+        ({"a_object.cpp": object_file, "z_ui.cpp": ui_file}, "objectName file before UI name"),
+    ):
+        err = expect_pass("Keep **SharedName**.\n", label, extra_sources=extra, source="")
+        if err:
+            errors.append(err)
+
     failing = [
-        ("Open **Not A Real Menu** from the menu bar.\n", "Not A Real Menu", "fake menu"),
-        ("The app reports “Stop the sweep later”.\n", "Stop the sweep later", "wrong quoted message"),
-        ("The app reports “Saved later”.\n", "Saved later", "quoted Saved %1 wildcard"),
-        ("Use **File → Reset All Zooms**.\n", "File → Reset All Zooms", "wrong menu parent"),
-        ("Use **File → Not A Real Item**.\n", "Not A Real Item", "wrong Menu → Item part"),
-        ("Name **notAUiName**.\n", "notAUiName", "setObjectName"),
-        ("Key **window/geometry**.\n", "window/geometry", "QSettings key"),
-        ("Value **true**.\n", "true", "settings boolean token"),
+        ("Open **Not A Real Menu** from the menu bar.\n", "Not A Real Menu", "fake menu", "not found in cpp/src"),
+        ("The app reports “Stop the sweep later”.\n", "Stop the sweep later", "wrong quoted message", "not found in cpp/src"),
+        ("The app reports “Saved later”.\n", "Saved later", "quoted Saved %1 wildcard", "not found in cpp/src"),
+        (
+            "Use **File → Reset All Zooms**.\n",
+            "File → Reset All Zooms",
+            "wrong menu parent",
+            "Reset All Zooms is not under menu File",
+        ),
+        ("Use **File → Not A Real Item**.\n", "Not A Real Item", "wrong Menu → Item part", "not found in cpp/src"),
+        (
+            "Use **Export → Quit**.\n",
+            "Export → Quit",
+            "submenu child of the wrong parent",
+            "Quit is not under menu Export",
+        ),
+        (
+            "Use **View → Quit**.\n",
+            "View → Quit",
+            "commented-out menu code ignored",
+            "Quit is not under menu View",
+        ),
+        ("Name **notAUiName**.\n", "notAUiName", "setObjectName", "not found in cpp/src"),
+        ("Key **window/geometry**.\n", "window/geometry", "QSettings key", "not found in cpp/src"),
+        ("Value **true**.\n", "true", "settings boolean token", "not found in cpp/src"),
+        ("Click **Restore Defaults**.\n", "Restore Defaults", "trimmed standard-button list", "not found in cpp/src"),
+        ("Marker **MShort**.\n", "MShort", "M%1 capture must be numeric", "not found in cpp/src"),
     ]
     for name in H1_BAD_NAMES:
-        failing.append((f"Bad name **{name}**.\n", name, f"H1 {name}"))
+        failing.append((f"Bad name **{name}**.\n", name, f"H1 {name}", "not found in cpp/src"))
 
-    for doc, needle, label in failing:
-        err = expect_fail(doc, needle, label)
+    for doc, needle, label, reason in failing:
+        err = expect_fail(doc, needle, label, reason=reason)
         if err:
             errors.append(err)
 
