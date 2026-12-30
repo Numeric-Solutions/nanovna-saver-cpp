@@ -108,12 +108,17 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_PREFIX_PATH="${{ env.QT_ROOT_DIR }}" \
           -DNANOVNA_ENABLE_IGOR_H5XP=ON
-        cmake --build build --parallel
+        # CodeQL traces every compile. Cap jobs so the runner is not
+        # starved, and build the application target so libraries and the
+        # GUI are extracted without compiling the full QtTest suite.
+        cmake --build build --parallel 2 --target nanovna-saver-cpp
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v4
       with:
-        category: "/language:${{ matrix.language }}"
+        # Keep the historical Python category so PR comparison still
+        # matches the scan that already exists on main.
+        category: ${{ matrix.language == 'python' && '.github/workflows/codeql-analysis.yml:analyze/language:python' || '/language:c-cpp' }}
         output: sarif-results
         # C++ results are filtered below before upload. Python uploads here.
         upload: ${{ matrix.language == 'c-cpp' && 'failure-only' || 'always' }}
@@ -127,4 +132,4 @@ jobs:
       uses: github/codeql-action/upload-sarif@v4
       with:
         sarif_file: sarif-results
-        category: "/language:${{ matrix.language }}"
+        category: "/language:c-cpp"

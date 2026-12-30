@@ -152,9 +152,11 @@ Release job.
 CodeQL also runs on pushes to `main`, on pull requests, and on the weekly
 schedule. Python keeps the default query suite. C/C++ uses
 `security-extended` and a manual Qt 6.12.1 Release build that matches the
-Linux CI job, because autobuild cannot find that Qt install. Vendored
-PocketFFT (`cpp/third_party/`) and generated CMake/Qt files are excluded
-from reported results.
+Linux CI job, because autobuild cannot find that Qt install. The CodeQL
+job compiles the `nanovna-saver-cpp` target with two parallel jobs so the
+traced build stays within the hosted runner. Vendored PocketFFT
+(`cpp/third_party/`) and generated CMake/Qt files are excluded from
+reported results.
 
 Build without HDF5:
 
