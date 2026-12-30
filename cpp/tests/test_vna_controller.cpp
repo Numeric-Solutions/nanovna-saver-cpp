@@ -910,10 +910,10 @@ void TestVnaController::applyCalibrationCorrectsStoppedPartialTrace()
     controller.startSweep();
     QVERIFY(updated.wait(8000));
     QVERIFY(controller.isSweeping());
+    // Pause so the delayed sweep cannot finish between the update and Stop.
+    controller.setPaused(true);
     controller.stopSweep();
-    if (finished.isEmpty()) {
-        QVERIFY(finished.wait(5000));
-    }
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 8000);
     QTRY_VERIFY_WITH_TIMEOUT(!controller.isSweeping(), 5000);
     QVERIFY(!controller.hasCompletedRawSweep());
     const auto raw = controller.rawS11();

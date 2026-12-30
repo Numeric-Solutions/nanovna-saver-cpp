@@ -105,7 +105,6 @@ void VnaController::ensureThread()
             return;
         }
         pending_start_ = false;
-        waitForWorkerIdle();
         if (completed) {
             progress_ = 100.0;
         }
