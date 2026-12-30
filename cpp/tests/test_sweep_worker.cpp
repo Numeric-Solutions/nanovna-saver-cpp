@@ -219,7 +219,7 @@ void runAveragedSweep(nanovna::VNA &vna, nanovna::AverageCombineMode mode, int a
     thread.start();
     QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
     QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
-    QVERIFY(finished.wait(5000));
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
     *raw11 = worker.rawData11();
     if (raw21 != nullptr) {
         *raw21 = worker.rawData21();
@@ -289,7 +289,7 @@ void TestSweepWorker::singleSweepOnThread()
     QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
     QSignalSpy updated(&worker, &nanovna::SweepWorker::sweepUpdated);
     QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
-    QVERIFY(finished.wait(5000));
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
     QVERIFY(updated.count() >= 1);
     const auto data = worker.data11();
     QCOMPARE(static_cast<int>(data.size()), 11);
@@ -312,9 +312,7 @@ void TestSweepWorker::multiSegmentStitching()
     thread.start();
     QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
     QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
-    if (finished.isEmpty()) {
-        QVERIFY(finished.wait(5000));
-    }
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
     const auto data = worker.data11();
     QCOMPARE(static_cast<int>(data.size()), 22);
     QVERIFY(data.front().freq_hz < data.back().freq_hz);
@@ -340,7 +338,7 @@ void TestSweepWorker::averagingAndCalibration()
     thread.start();
     QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
     QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
-    QVERIFY(finished.wait(5000));
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
     const auto raw = worker.rawData11();
     const auto corrected = worker.data11();
     QCOMPARE(static_cast<int>(raw.size()), 11);
@@ -394,7 +392,7 @@ void TestSweepWorker::freezePauseResumeAndCancel()
     QTRY_VERIFY_WITH_TIMEOUT(vna.sweepCount() > sweeps_at_pause, 3000);
 
     worker.requestStop();
-    QVERIFY(finished.wait(3000));
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 3000);
     thread.quit();
     QVERIFY(thread.wait(2000));
 }
@@ -453,7 +451,7 @@ void TestSweepWorker::stopBeforeStart()
     worker.requestStop();
     QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
     QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
-    QVERIFY(finished.wait(2000));
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 2000);
     QCOMPARE(vna.sweepCount(), 0);
 
     thread.quit();
@@ -493,7 +491,7 @@ void TestSweepWorker::stopPauseFreezeDuringSweep()
     QCOMPARE(updated.count(), frozen_updates);
 
     worker.requestStop();
-    QVERIFY(finished.wait(3000));
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 3000);
     thread.quit();
     QVERIFY(thread.wait(2000));
 }
@@ -525,7 +523,7 @@ void TestSweepWorker::midSweepSettingsChange()
     QCOMPARE(static_cast<int>(worker.data11().size()), 11);
 
     worker.requestStop();
-    QVERIFY(finished.wait(3000));
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 3000);
     thread.quit();
     QVERIFY(thread.wait(2000));
 }
@@ -573,7 +571,7 @@ void TestSweepWorker::cancelDuringFailingReads()
     QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
     QTest::qWait(40);
     worker.requestStop();
-    QVERIFY(finished.wait(2000));
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 2000);
     thread.quit();
     QVERIFY(thread.wait(2000));
 }
@@ -595,7 +593,7 @@ void TestSweepWorker::shortAveragingPassRejected()
     QSignalSpy error(&worker, &nanovna::SweepWorker::errorOccurred);
     QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
     QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
-    QVERIFY(finished.wait(5000));
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
     QVERIFY(error.count() >= 1);
     thread.quit();
     QVERIFY(thread.wait(2000));
@@ -685,7 +683,7 @@ void TestSweepWorker::unfreezeEmitsBufferedUpdate()
     QSignalSpy updated(&worker, &nanovna::SweepWorker::sweepUpdated);
     QSignalSpy finished(&worker, &nanovna::SweepWorker::sweepFinished);
     QVERIFY(QMetaObject::invokeMethod(&worker, "startSweep", Qt::QueuedConnection));
-    QVERIFY(finished.wait(3000));
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 3000);
     QCOMPARE(updated.count(), 0);
     worker.setFrozen(false);
     QVERIFY(updated.count() >= 1);

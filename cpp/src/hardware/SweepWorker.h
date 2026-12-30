@@ -80,6 +80,9 @@ public:
     [[nodiscard]] bool isBusy() const;
     [[nodiscard]] State state() const;
     [[nodiscard]] int startGeneration() const;
+    // Generation recorded by initData() for the buffers currently held.
+    // A start that fails before measuring leaves the previous generation.
+    [[nodiscard]] int dataGeneration() const;
 
     // Thread-safe direct control. Safe to call from the GUI thread while
     // startSweep() is running.
@@ -149,6 +152,7 @@ private:
     std::vector<Datapoint> raw_data21_;
     Snapshot completed_pass_{};
     int completed_pass_generation_ = 0;
+    int data_generation_ = 0;
     bool has_completed_pass_ = false;
     double percentage_ = 0.0;
 

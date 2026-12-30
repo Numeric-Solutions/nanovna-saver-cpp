@@ -188,7 +188,7 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
     apply->setToolTip(QStringLiteral("Compute and apply the current calibration"));
     auto *reset = new QPushButton(QStringLiteral("Reset"), this);
     reset->setObjectName(QStringLiteral("calReset"));
-    reset->setToolTip(QStringLiteral("Clear captured standards and reset calibration"));
+    reset->setToolTip(QStringLiteral("Clear captured standards and reset calibration. Stop the sweep first."));
     auto *save = new QPushButton(QStringLiteral("Save .cal"), this);
     save->setObjectName(QStringLiteral("calSave"));
     save->setToolTip(QStringLiteral("Save the current calibration to a .cal file"));
@@ -213,6 +213,9 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
     connect(load, &QPushButton::clicked, this, &CalibrationDialog::loadCal);
     if (controller_ != nullptr) {
         connect(controller_, &VnaController::calibrationChanged, this, &CalibrationDialog::refresh);
+        connect(controller_, &VnaController::sweepFinished, this, [this]() {
+            error_label_->clear();
+        });
     }
     refresh();
     syncFieldsFromCalibration();
@@ -347,7 +350,11 @@ void CalibrationDialog::applyCalibration()
 
 void CalibrationDialog::resetCalibration()
 {
-    controller_->resetCalibration();
+    QString error;
+    if (!controller_->resetCalibration(&error)) {
+        showError(error);
+        return;
+    }
     error_label_->clear();
     refresh();
     syncFieldsFromCalibration();
