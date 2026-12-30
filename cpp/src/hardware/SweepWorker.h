@@ -97,7 +97,7 @@ signals:
     void progressChanged(double percent);
     void sweepUpdated();
     void sweepFinished(int start_generation);
-    void errorOccurred(const QString &message);
+    void errorOccurred(const QString &message, int start_generation);
 
 private:
     void runLoop(VNA &vna, const SweepSettings &sweep);
@@ -121,6 +121,7 @@ private:
     void emitProgress(double percent);
     void emitUpdated();
     void emitSweepFinished();
+    void emitError(const QString &message);
     void finishRun();
 
     VNA *vna_ = nullptr;

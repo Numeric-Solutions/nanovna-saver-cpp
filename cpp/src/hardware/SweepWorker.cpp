@@ -304,6 +304,11 @@ void SweepWorker::emitSweepFinished()
     emit sweepFinished(expected_start_generation_.load());
 }
 
+void SweepWorker::emitError(const QString &message)
+{
+    emit errorOccurred(message, expected_start_generation_.load());
+}
+
 bool SweepWorker::shouldStop() const
 {
     if (stop_.load()) {
@@ -405,7 +410,7 @@ void SweepWorker::startSweep()
             sweep = sweep_.copy();
         }
         if (vna == nullptr || !vna->connected()) {
-            emit errorOccurred(QStringLiteral("Attempted to sweep without a connected VNA"));
+            emitError(QStringLiteral("Attempted to sweep without a connected VNA"));
             emitSweepFinished();
             finishRun();
             return;
@@ -426,8 +431,8 @@ void SweepWorker::startSweep()
         emitProgress(100.0);
         emitSweepFinished();
     } catch (const std::exception &ex) {
-        emit errorOccurred(QStringLiteral("ERROR during sweep\n\nStopped\n\n%1")
-                               .arg(QString::fromUtf8(ex.what())));
+        emitError(QStringLiteral("ERROR during sweep\n\nStopped\n\n%1")
+                      .arg(QString::fromUtf8(ex.what())));
         emitSweepFinished();
     }
     finishRun();
