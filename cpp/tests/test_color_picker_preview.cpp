@@ -102,8 +102,13 @@ public:
 
     PickerWatch()
     {
-        watchdog_.setSingleShot(true);
-        QObject::connect(&watchdog_, &QTimer::timeout, &watchdog_, []() { closeLeftoverModals(); });
+        watchdog_.setSingleShot(false);
+        QObject::connect(&watchdog_, &QTimer::timeout, &watchdog_, [this]() {
+            if (error.isEmpty()) {
+                error = QStringLiteral("color picker watchdog fired");
+            }
+            closeLeftoverModals();
+        });
     }
 
     ~PickerWatch() { stop(); }
@@ -124,6 +129,9 @@ public:
                              ran = true;
                              body();
                              if (activePicker() != nullptr) {
+                                 if (error.isEmpty()) {
+                                     error = QStringLiteral("picker still open after callback");
+                                 }
                                  closeLeftoverModals();
                              }
                          });

@@ -27,6 +27,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #if defined(__linux__)
 #include <csignal>
@@ -240,6 +241,37 @@ bool directoryStillWritable(const QString &dir_path)
     return true;
 }
 
+class RestoreDirPermissions
+{
+public:
+    RestoreDirPermissions(QString path, QFileDevice::Permissions permissions)
+        : path_(std::move(path))
+        , permissions_(permissions)
+    {
+    }
+
+    ~RestoreDirPermissions() { restore(); }
+
+    RestoreDirPermissions(const RestoreDirPermissions &) = delete;
+    RestoreDirPermissions &operator=(const RestoreDirPermissions &) = delete;
+
+    void arm() { armed_ = true; }
+
+    bool restore()
+    {
+        if (!armed_) {
+            return true;
+        }
+        armed_ = false;
+        return QFile::setPermissions(path_, permissions_);
+    }
+
+private:
+    QString path_;
+    QFileDevice::Permissions permissions_;
+    bool armed_ = false;
+};
+
 #if defined(__linux__)
 struct FileSizeLimitGuard {
     struct rlimit previous {};
@@ -345,25 +377,33 @@ void TestCalibration::saveToReadOnlyDirectoryLeavesExistingFileUnchanged()
     cal.notes = QStringList{QStringLiteral("changed notes")};
 
     const QFileDevice::Permissions writable_dir = QFile::permissions(dir.path());
-    QVERIFY(QFile::setPermissions(dir.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner
-                                                   | QFileDevice::ReadGroup | QFileDevice::ExeGroup
-                                                   | QFileDevice::ReadOther | QFileDevice::ExeOther));
-    if (directoryStillWritable(dir.path())) {
-        QVERIFY(QFile::setPermissions(dir.path(), writable_dir));
-        QSKIP("directory stayed writable after removing write permission");
-    }
     bool threw = false;
-    try {
-        cal.save(path);
-    } catch (const std::exception &ex) {
-        threw = true;
-        QVERIFY2(QString::fromUtf8(ex.what()).contains(QStringLiteral("failed to write calibration")),
-                 ex.what());
+    QString message;
+    bool restored = false;
+    QByteArray after;
+    {
+        RestoreDirPermissions restore(dir.path(), writable_dir);
+        QVERIFY(QFile::setPermissions(dir.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner
+                                                       | QFileDevice::ReadGroup | QFileDevice::ExeGroup
+                                                       | QFileDevice::ReadOther | QFileDevice::ExeOther));
+        restore.arm();
+        if (directoryStillWritable(dir.path())) {
+            QVERIFY(restore.restore());
+            QSKIP("directory stayed writable after removing write permission");
+        }
+        try {
+            cal.save(path);
+        } catch (const std::exception &ex) {
+            threw = true;
+            message = QString::fromUtf8(ex.what());
+        }
+        restored = restore.restore();
+        after = readAllBytes(path);
     }
-    const bool restored = QFile::setPermissions(dir.path(), writable_dir);
     QVERIFY(restored);
     QVERIFY(threw);
-    QCOMPARE(normalizedNewlines(readAllBytes(path)), normalizedNewlines(original));
+    QVERIFY2(message.contains(QStringLiteral("failed to write calibration")), qPrintable(message));
+    QCOMPARE(normalizedNewlines(after), normalizedNewlines(original));
 }
 
 void TestCalibration::saveShortWriteReportsClearError()
