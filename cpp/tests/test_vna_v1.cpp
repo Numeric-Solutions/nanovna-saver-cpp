@@ -28,6 +28,8 @@
 
 #include <algorithm>
 #include <clocale>
+#include <cstdint>
+#include <string>
 
 class TestVnaV1 : public QObject
 {
@@ -48,16 +50,36 @@ private slots:
 
 void TestVnaV1::localeIndependentParsing()
 {
-    const char *previous = std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
+    const char *current_locale = std::setlocale(LC_ALL, nullptr);
+    const std::string previous_locale =
+        current_locale != nullptr ? std::string(current_locale) : std::string();
+
+    struct RestoreLocale {
+        std::string previous;
+        ~RestoreLocale()
+        {
+            if (!previous.empty()) {
+                std::setlocale(LC_ALL, previous.c_str());
+            }
+        }
+    } restore{previous_locale};
+
+    std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
     const auto value = nanovna::parseDouble("1.25");
-    QVERIFY(value.has_value());
-    QCOMPARE(*value, 1.25);
+    const bool have_value = value.has_value();
+    const double parsed = have_value ? *value : 0.0;
     const auto freq = nanovna::parseFrequencyLine("6300000000");
-    QVERIFY(freq.has_value());
-    QCOMPARE(*freq, std::int64_t{6300000000});
-    if (previous != nullptr) {
-        std::setlocale(LC_NUMERIC, previous);
+    const bool have_freq = freq.has_value();
+    const auto parsed_freq = have_freq ? *freq : std::int64_t{0};
+
+    if (!previous_locale.empty()) {
+        std::setlocale(LC_ALL, previous_locale.c_str());
     }
+
+    QVERIFY(have_value);
+    QCOMPARE(parsed, 1.25);
+    QVERIFY(have_freq);
+    QCOMPARE(parsed_freq, std::int64_t{6300000000});
 }
 
 void TestVnaV1::usbTableContainsPriorityDevices()

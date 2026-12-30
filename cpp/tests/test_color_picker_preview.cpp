@@ -43,6 +43,8 @@
 #include <QWidget>
 #include <QtTest>
 
+#include <utility>
+
 class TestColorPickerPreview : public QObject
 {
     Q_OBJECT
@@ -91,6 +93,62 @@ void closeLeftoverModals()
         modal->close();
     }
 }
+
+class PickerWatch
+{
+public:
+    bool ran = false;
+    QString error;
+
+    PickerWatch()
+    {
+        watchdog_.setSingleShot(false);
+        QObject::connect(&watchdog_, &QTimer::timeout, &watchdog_, [this]() {
+            if (error.isEmpty()) {
+                error = QStringLiteral("color picker watchdog fired");
+            }
+            closeLeftoverModals();
+        });
+    }
+
+    ~PickerWatch() { stop(); }
+
+    PickerWatch(const PickerWatch &) = delete;
+    PickerWatch &operator=(const PickerWatch &) = delete;
+
+    template <typename Body>
+    void start(Body &&body)
+    {
+        ran = false;
+        error.clear();
+        action_.stop();
+        QObject::disconnect(&action_, nullptr, nullptr, nullptr);
+        action_.setSingleShot(true);
+        QObject::connect(&action_, &QTimer::timeout, &action_,
+                         [this, body = std::forward<Body>(body)]() mutable {
+                             ran = true;
+                             body();
+                             if (activePicker() != nullptr) {
+                                 if (error.isEmpty()) {
+                                     error = QStringLiteral("picker still open after callback");
+                                 }
+                                 closeLeftoverModals();
+                             }
+                         });
+        action_.start(0);
+        watchdog_.start(2500);
+    }
+
+    void stop()
+    {
+        action_.stop();
+        watchdog_.stop();
+    }
+
+private:
+    QTimer action_;
+    QTimer watchdog_;
+};
 
 QToolButton *amberSwatch(nanovna::GnomeColorPickerDialog *picker)
 {
@@ -216,11 +274,13 @@ void TestColorPickerPreview::traceStyleDialogLivePreviewRevertsOnPickerCancel()
 
     bool previewed = false;
     bool reverted = false;
-    QTimer::singleShot(0, [&]() {
+    PickerWatch watch;
+    watch.start([&]() {
         nanovna::GnomeColorPickerDialog *picker = activePicker();
         QToolButton *amber = amberSwatch(picker);
         QPushButton *cancel = pickerCancel(picker);
         if (picker == nullptr || amber == nullptr || cancel == nullptr) {
+            watch.error = QStringLiteral("trace style color picker did not open");
             closeLeftoverModals();
             return;
         }
@@ -234,9 +294,11 @@ void TestColorPickerPreview::traceStyleDialogLivePreviewRevertsOnPickerCancel()
             && dialog->originalStyles().primary.lineWidth == cancel_snapshot.primary.lineWidth;
         cancel->click();
     });
-    QTimer::singleShot(2500, []() { closeLeftoverModals(); });
     line->click();
+    watch.stop();
     QApplication::processEvents();
+    QVERIFY2(watch.ran, "trace style color picker callback never ran");
+    QVERIFY2(watch.error.isEmpty(), qPrintable(watch.error));
     QVERIFY(previewed);
     reverted = window.currentTraceStyles().primary.lineColor.rgb() == committed.rgb()
         && line->color().rgb() == committed.rgb()
@@ -277,11 +339,13 @@ void TestColorPickerPreview::markerStyleDialogLivePreviewRevertsOnPickerCancel()
 
     bool previewed = false;
     bool reverted = false;
-    QTimer::singleShot(0, [&]() {
+    PickerWatch watch;
+    watch.start([&]() {
         nanovna::GnomeColorPickerDialog *picker = activePicker();
         QToolButton *amber = amberSwatch(picker);
         QPushButton *cancel = pickerCancel(picker);
         if (picker == nullptr || amber == nullptr || cancel == nullptr) {
+            watch.error = QStringLiteral("marker style color picker did not open");
             closeLeftoverModals();
             return;
         }
@@ -295,9 +359,11 @@ void TestColorPickerPreview::markerStyleDialogLivePreviewRevertsOnPickerCancel()
                 || nanovna::colorFromHex(preview_stored, committed).rgb() == committed.rgb());
         cancel->click();
     });
-    QTimer::singleShot(2500, []() { closeLeftoverModals(); });
     color->click();
+    watch.stop();
     QApplication::processEvents();
+    QVERIFY2(watch.ran, "marker style color picker callback never ran");
+    QVERIFY2(watch.error.isEmpty(), qPrintable(watch.error));
     QVERIFY(previewed);
     const auto reverted_marker = controller->markers().marker(1);
     const QString reverted_stored = settings.value(QStringLiteral("marker/0/color")).toString();
@@ -342,11 +408,13 @@ void TestColorPickerPreview::traceContextOtherLivePreviewCancelAndOk()
 
     bool previewed = false;
     bool reverted = false;
-    QTimer::singleShot(0, [&]() {
+    PickerWatch cancel_watch;
+    cancel_watch.start([&]() {
         nanovna::GnomeColorPickerDialog *picker = activePicker();
         QToolButton *amber = amberSwatch(picker);
         QPushButton *cancel = pickerCancel(picker);
         if (picker == nullptr || amber == nullptr || cancel == nullptr) {
+            cancel_watch.error = QStringLiteral("trace context color picker did not open");
             closeLeftoverModals();
             return;
         }
@@ -361,7 +429,6 @@ void TestColorPickerPreview::traceContextOtherLivePreviewCancelAndOk()
             && dialog->originalStyles().primary.lineWidth == cancel_snapshot.primary.lineWidth;
         cancel->click();
     });
-    QTimer::singleShot(2500, []() { closeLeftoverModals(); });
     QMenu menu;
     chart->fillTraceContextMenu(&menu, nanovna::TraceStyleSlot::Primary);
     QMenu *color_menu = submenuNamed(&menu, QStringLiteral("Color"));
@@ -369,7 +436,10 @@ void TestColorPickerPreview::traceContextOtherLivePreviewCancelAndOk()
     QAction *other = actionNamed(color_menu, QStringLiteral("Other…"));
     QVERIFY(other != nullptr);
     other->trigger();
+    cancel_watch.stop();
     QApplication::processEvents();
+    QVERIFY2(cancel_watch.ran, "trace context cancel picker callback never ran");
+    QVERIFY2(cancel_watch.error.isEmpty(), qPrintable(cancel_watch.error));
     QVERIFY(previewed);
     reverted = window.currentTraceStyles().primary.lineColor.rgb() == committed.rgb()
         && chart->traceStyles().primary.lineColor.rgb() == committed.rgb()
@@ -381,11 +451,13 @@ void TestColorPickerPreview::traceContextOtherLivePreviewCancelAndOk()
     QVERIFY(reverted);
 
     bool committed_ok = false;
-    QTimer::singleShot(0, [&]() {
+    PickerWatch ok_watch;
+    ok_watch.start([&]() {
         nanovna::GnomeColorPickerDialog *picker = activePicker();
         QToolButton *amber = amberSwatch(picker);
         QPushButton *ok = pickerOk(picker);
         if (picker == nullptr || amber == nullptr || ok == nullptr) {
+            ok_watch.error = QStringLiteral("trace context commit picker did not open");
             closeLeftoverModals();
             return;
         }
@@ -393,7 +465,6 @@ void TestColorPickerPreview::traceContextOtherLivePreviewCancelAndOk()
         QApplication::processEvents();
         ok->click();
     });
-    QTimer::singleShot(2500, []() { closeLeftoverModals(); });
     QMenu commit_menu;
     chart->fillTraceContextMenu(&commit_menu, nanovna::TraceStyleSlot::Primary);
     QMenu *commit_color = submenuNamed(&commit_menu, QStringLiteral("Color"));
@@ -401,7 +472,10 @@ void TestColorPickerPreview::traceContextOtherLivePreviewCancelAndOk()
     QAction *commit_other = actionNamed(commit_color, QStringLiteral("Other…"));
     QVERIFY(commit_other != nullptr);
     commit_other->trigger();
+    ok_watch.stop();
     QApplication::processEvents();
+    QVERIFY2(ok_watch.ran, "trace context commit picker callback never ran");
+    QVERIFY2(ok_watch.error.isEmpty(), qPrintable(ok_watch.error));
     committed_ok = window.currentTraceStyles().primary.lineColor.rgb() == kAmber.rgb()
         && nanovna::loadTraceStyles(settings, nanovna::ChartThemeMode::Dark).primary.lineColor.rgb()
             == kAmber.rgb();
@@ -438,11 +512,13 @@ void TestColorPickerPreview::traceContextOtherCancelKeepsCustomMarkerOnlyColor()
 
     bool started_at_marker = false;
     bool previewed = false;
-    QTimer::singleShot(0, [&]() {
+    PickerWatch watch;
+    watch.start([&]() {
         nanovna::GnomeColorPickerDialog *picker = activePicker();
         QToolButton *amber = amberSwatch(picker);
         QPushButton *cancel = pickerCancel(picker);
         if (picker == nullptr || amber == nullptr || cancel == nullptr) {
+            watch.error = QStringLiteral("custom marker color picker did not open");
             closeLeftoverModals();
             return;
         }
@@ -453,7 +529,6 @@ void TestColorPickerPreview::traceContextOtherCancelKeepsCustomMarkerOnlyColor()
         previewed = window.currentTraceStyles().primary.resolvedMarkerColor().rgb() == kAmber.rgb();
         cancel->click();
     });
-    QTimer::singleShot(2500, []() { closeLeftoverModals(); });
     QMenu menu;
     chart->fillTraceContextMenu(&menu, nanovna::TraceStyleSlot::Primary);
     QMenu *color_menu = submenuNamed(&menu, QStringLiteral("Color"));
@@ -461,7 +536,10 @@ void TestColorPickerPreview::traceContextOtherCancelKeepsCustomMarkerOnlyColor()
     QAction *other = actionNamed(color_menu, QStringLiteral("Other…"));
     QVERIFY(other != nullptr);
     other->trigger();
+    watch.stop();
     QApplication::processEvents();
+    QVERIFY2(watch.ran, "custom marker color picker callback never ran");
+    QVERIFY2(watch.error.isEmpty(), qPrintable(watch.error));
     QVERIFY(started_at_marker);
     QVERIFY(previewed);
 
@@ -495,9 +573,11 @@ void TestColorPickerPreview::replacingChartWhileOtherPickerOpenIsSafe()
                                                    : nanovna::ChartKind::Smith;
 
     bool replaced = false;
-    QTimer::singleShot(0, [&]() {
+    PickerWatch watch;
+    watch.start([&]() {
         nanovna::GnomeColorPickerDialog *picker = activePicker();
         if (picker == nullptr) {
+            watch.error = QStringLiteral("replacement color picker did not open");
             closeLeftoverModals();
             return;
         }
@@ -510,7 +590,6 @@ void TestColorPickerPreview::replacingChartWhileOtherPickerOpenIsSafe()
             open->reject();
         }
     });
-    QTimer::singleShot(2500, []() { closeLeftoverModals(); });
     QMenu menu;
     chart->fillTraceContextMenu(&menu, nanovna::TraceStyleSlot::Primary);
     QMenu *color_menu = submenuNamed(&menu, QStringLiteral("Color"));
@@ -518,7 +597,10 @@ void TestColorPickerPreview::replacingChartWhileOtherPickerOpenIsSafe()
     QAction *other = actionNamed(color_menu, QStringLiteral("Other…"));
     QVERIFY(other != nullptr);
     other->trigger();
+    watch.stop();
     QApplication::processEvents();
+    QVERIFY2(watch.ran, "replacement color picker callback never ran");
+    QVERIFY2(watch.error.isEmpty(), qPrintable(watch.error));
     QVERIFY(replaced);
     QVERIFY(window.chartPane(1) != nullptr);
 }

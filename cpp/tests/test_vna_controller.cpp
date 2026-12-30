@@ -1481,7 +1481,10 @@ void TestVnaController::startStartStopDoesNotMarkZerosComplete()
     QCoreApplication::processEvents();
     QVERIFY(!controller.hasCompletedRawSweep());
     QString error;
-    QVERIFY(!controller.saveTouchstone(QStringLiteral("/tmp/unused-partial.s1p"), 1, &error));
+    QTemporaryDir unused_dir;
+    QVERIFY(unused_dir.isValid());
+    QVERIFY(!controller.saveTouchstone(unused_dir.filePath(QStringLiteral("unused-partial.s1p")), 1,
+                                       &error));
     QVERIFY2(error.contains(QStringLiteral("completed")), qPrintable(error));
     clearControllerTestHooks(controller);
 }

@@ -169,23 +169,77 @@ void TestUiPolish::resolveSaveFilePathOverwritePrompt()
                                           QStringLiteral("Export CSV")),
              existing);
 
-    QTimer::singleShot(0, []() {
-        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
-            box->button(QMessageBox::No)->click();
-        }
-    });
-    QCOMPARE(nanovna::resolveSaveFilePath(nullptr, dir.filePath(QStringLiteral("keep")),
-                                          QStringLiteral(".csv"), QStringLiteral("Export CSV")),
-             QString());
+    struct OverwritePromptWatch {
+        bool ran = false;
+        QString error;
+        QTimer action;
+        QTimer watchdog;
 
-    QTimer::singleShot(0, []() {
-        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
-            box->button(QMessageBox::Yes)->click();
+        OverwritePromptWatch()
+        {
+            watchdog.setSingleShot(false);
+            QObject::connect(&watchdog, &QTimer::timeout, &watchdog, [this]() {
+                if (error.isEmpty()) {
+                    error = QStringLiteral("overwrite prompt watchdog fired");
+                }
+                if (QWidget *modal = QApplication::activeModalWidget()) {
+                    modal->close();
+                }
+            });
+            watchdog.start(2500);
         }
-    });
-    QCOMPARE(nanovna::resolveSaveFilePath(nullptr, dir.filePath(QStringLiteral("keep")),
-                                          QStringLiteral(".csv"), QStringLiteral("Export CSV")),
-             existing);
+
+        ~OverwritePromptWatch() { stop(); }
+
+        void answer(QMessageBox::StandardButton button)
+        {
+            ran = false;
+            error.clear();
+            action.stop();
+            QObject::disconnect(&action, nullptr, nullptr, nullptr);
+            action.setSingleShot(true);
+            QObject::connect(&action, &QTimer::timeout, &action, [this, button]() {
+                ran = true;
+                auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                if (box == nullptr) {
+                    error = QStringLiteral("overwrite prompt did not open");
+                    return;
+                }
+                if (QAbstractButton *choice = box->button(button)) {
+                    choice->click();
+                } else {
+                    error = QStringLiteral("overwrite prompt button missing");
+                }
+            });
+            action.start(0);
+        }
+
+        void stop()
+        {
+            action.stop();
+            watchdog.stop();
+        }
+    };
+
+    OverwritePromptWatch reject_watch;
+    reject_watch.answer(QMessageBox::No);
+    const QString rejected = nanovna::resolveSaveFilePath(
+        nullptr, dir.filePath(QStringLiteral("keep")), QStringLiteral(".csv"),
+        QStringLiteral("Export CSV"));
+    reject_watch.stop();
+    QVERIFY2(reject_watch.ran, "overwrite reject callback never ran");
+    QVERIFY2(reject_watch.error.isEmpty(), qPrintable(reject_watch.error));
+    QCOMPARE(rejected, QString());
+
+    OverwritePromptWatch accept_watch;
+    accept_watch.answer(QMessageBox::Yes);
+    const QString accepted = nanovna::resolveSaveFilePath(
+        nullptr, dir.filePath(QStringLiteral("keep")), QStringLiteral(".csv"),
+        QStringLiteral("Export CSV"));
+    accept_watch.stop();
+    QVERIFY2(accept_watch.ran, "overwrite accept callback never ran");
+    QVERIFY2(accept_watch.error.isEmpty(), qPrintable(accept_watch.error));
+    QCOMPARE(accepted, existing);
 }
 
 void TestUiPolish::smithGridModeStateAndMenu()

@@ -41,10 +41,14 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPushButton>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtTest>
+
+#include <utility>
 
 class TestMenuToolTips : public QObject
 {
@@ -106,23 +110,95 @@ void sendContextMenu(nanovna::ChartWidget &chart, const QPoint &local)
     QApplication::processEvents();
 }
 
-void acceptSaveDialog(const QString &directory, const QString &file_name)
+class SaveDialogWatch
 {
-    QTimer::singleShot(0, [directory, file_name]() {
-        auto *file_dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
-        if (file_dialog == nullptr) {
-            return;
+public:
+    bool ran = false;
+    QString error;
+
+    SaveDialogWatch()
+    {
+        watchdog_.setSingleShot(false);
+        QObject::connect(&watchdog_, &QTimer::timeout, &watchdog_, [this]() {
+            if (error.isEmpty()) {
+                error = QStringLiteral("save dialog watchdog fired");
+            }
+            if (QWidget *modal = QApplication::activeModalWidget()) {
+                modal->close();
+            }
+        });
+        watchdog_.start(4000);
+    }
+
+    ~SaveDialogWatch() { stop(); }
+
+    SaveDialogWatch(const SaveDialogWatch &) = delete;
+    SaveDialogWatch &operator=(const SaveDialogWatch &) = delete;
+
+    void acceptWhenShown(const QString &directory, const QString &file_name)
+    {
+        ran = false;
+        error.clear();
+        action_.stop();
+        QObject::disconnect(&action_, nullptr, nullptr, nullptr);
+        action_.setSingleShot(true);
+        QObject::connect(&action_, &QTimer::timeout, &action_, [this, directory, file_name]() {
+            ran = true;
+            auto *file_dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            if (file_dialog == nullptr) {
+                if (error.isEmpty()) {
+                    error = QStringLiteral("save file dialog did not open");
+                }
+                return;
+            }
+            file_dialog->setDirectory(directory);
+            file_dialog->selectFile(file_name);
+            QMetaObject::invokeMethod(file_dialog, "accept", Qt::QueuedConnection);
+        });
+        action_.start(0);
+    }
+
+    void stop()
+    {
+        action_.stop();
+        watchdog_.stop();
+    }
+
+private:
+    QTimer action_;
+    QTimer watchdog_;
+};
+
+class RestoreDirPermissions
+{
+public:
+    RestoreDirPermissions(QString path, QFileDevice::Permissions permissions)
+        : path_(std::move(path))
+        , permissions_(permissions)
+    {
+    }
+
+    ~RestoreDirPermissions() { restore(); }
+
+    RestoreDirPermissions(const RestoreDirPermissions &) = delete;
+    RestoreDirPermissions &operator=(const RestoreDirPermissions &) = delete;
+
+    void arm() { armed_ = true; }
+
+    bool restore()
+    {
+        if (!armed_) {
+            return true;
         }
-        file_dialog->setDirectory(directory);
-        file_dialog->selectFile(file_name);
-        QMetaObject::invokeMethod(file_dialog, "accept", Qt::QueuedConnection);
-    });
-    QTimer::singleShot(4000, []() {
-        if (auto *modal = QApplication::activeModalWidget()) {
-            modal->close();
-        }
-    });
-}
+        armed_ = false;
+        return QFile::setPermissions(path_, permissions_);
+    }
+
+private:
+    QString path_;
+    QFileDevice::Permissions permissions_;
+    bool armed_ = false;
+};
 
 bool directoryStillWritable(const QString &dir_path)
 {
@@ -156,6 +232,11 @@ void insertIdealSol(nanovna::VnaController &controller)
 
 void TestMenuToolTips::initTestCase()
 {
+    QStandardPaths::setTestModeEnabled(true);
+    QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
+    QApplication::setApplicationName(QStringLiteral("test_menu_tooltips"));
+    QSettings settings;
+    settings.clear();
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 }
 
@@ -324,11 +405,13 @@ void TestMenuToolTips::failedCalibrationSaveShowsDialogError()
     QVERIFY(!original.isEmpty());
 
     const QFileDevice::Permissions writable_dir = QFile::permissions(dir.path());
+    RestoreDirPermissions restore(dir.path(), writable_dir);
     QVERIFY(QFile::setPermissions(dir.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner
                                                    | QFileDevice::ReadGroup | QFileDevice::ExeGroup
                                                    | QFileDevice::ReadOther | QFileDevice::ExeOther));
+    restore.arm();
     if (directoryStillWritable(dir.path())) {
-        QVERIFY(QFile::setPermissions(dir.path(), writable_dir));
+        QVERIFY(restore.restore());
         controller.disconnectDevice();
         QSKIP("directory stayed writable after removing write permission");
     }
@@ -340,9 +423,13 @@ void TestMenuToolTips::failedCalibrationSaveShowsDialogError()
     QVERIFY(error_label != nullptr);
     QVERIFY(save != nullptr);
 
-    acceptSaveDialog(dir.path(), QStringLiteral("fresh.cal"));
+    SaveDialogWatch watch;
+    watch.acceptWhenShown(dir.path(), QStringLiteral("fresh.cal"));
     save->click();
-    QVERIFY(QFile::setPermissions(dir.path(), writable_dir));
+    watch.stop();
+    QVERIFY(restore.restore());
+    QVERIFY2(watch.ran, "save dialog callback never ran");
+    QVERIFY2(watch.error.isEmpty(), qPrintable(watch.error));
     QVERIFY2(error_label->text().contains(QStringLiteral("failed to write calibration")),
              qPrintable(error_label->text()));
 
@@ -376,11 +463,13 @@ void TestMenuToolTips::successfulCalibrationSaveClearsDialogError()
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QFileDevice::Permissions writable_dir = QFile::permissions(dir.path());
+    RestoreDirPermissions restore(dir.path(), writable_dir);
     QVERIFY(QFile::setPermissions(dir.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner
                                                    | QFileDevice::ReadGroup | QFileDevice::ExeGroup
                                                    | QFileDevice::ReadOther | QFileDevice::ExeOther));
+    restore.arm();
     if (directoryStillWritable(dir.path())) {
-        QVERIFY(QFile::setPermissions(dir.path(), writable_dir));
+        QVERIFY(restore.restore());
         QSKIP("directory stayed writable after removing write permission");
     }
 
@@ -392,15 +481,22 @@ void TestMenuToolTips::successfulCalibrationSaveClearsDialogError()
     QVERIFY(error_label != nullptr);
     QVERIFY(save != nullptr);
 
-    acceptSaveDialog(dir.path(), QStringLiteral("fresh.cal"));
+    SaveDialogWatch failed_watch;
+    failed_watch.acceptWhenShown(dir.path(), QStringLiteral("fresh.cal"));
     save->click();
-    const bool restored = QFile::setPermissions(dir.path(), writable_dir);
-    QVERIFY(restored);
+    failed_watch.stop();
+    QVERIFY(restore.restore());
+    QVERIFY2(failed_watch.ran, "failed save dialog callback never ran");
+    QVERIFY2(failed_watch.error.isEmpty(), qPrintable(failed_watch.error));
     QVERIFY2(error_label->text().contains(QStringLiteral("failed to write calibration")),
              qPrintable(error_label->text()));
 
-    acceptSaveDialog(dir.path(), QStringLiteral("retry.cal"));
+    SaveDialogWatch retry_watch;
+    retry_watch.acceptWhenShown(dir.path(), QStringLiteral("retry.cal"));
     save->click();
+    retry_watch.stop();
+    QVERIFY2(retry_watch.ran, "retry save dialog callback never ran");
+    QVERIFY2(retry_watch.error.isEmpty(), qPrintable(retry_watch.error));
     QVERIFY2(error_label->text().isEmpty(), qPrintable(error_label->text()));
     QVERIFY2(window.statusBar()->currentMessage().contains(QStringLiteral("Saved")),
              qPrintable(window.statusBar()->currentMessage()));

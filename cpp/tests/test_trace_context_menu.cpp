@@ -168,6 +168,10 @@ nanovna::PixelPoint firstTracePixel(nanovna::ChartWidget *chart)
 void TestTraceContextMenu::initTestCase()
 {
     QStandardPaths::setTestModeEnabled(true);
+    QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
+    QApplication::setApplicationName(QStringLiteral("test_trace_context_menu"));
+    QSettings settings;
+    settings.clear();
 }
 
 void TestTraceContextMenu::chartHitTestingFindsTraceAndIgnoresEmptySpace()

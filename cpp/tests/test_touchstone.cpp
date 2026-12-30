@@ -22,6 +22,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QTemporaryDir>
 
 #include <clocale>
 #include <stdexcept>
@@ -173,8 +174,10 @@ void TestTouchstone::boundsAndIoErrors()
     }
     QVERIFY(threw);
 
+    QTemporaryDir missing_dir;
+    QVERIFY(missing_dir.isValid());
     nanovna::Touchstone missing;
-    missing.filename = QStringLiteral("/tmp/nanovna-missing-touchstone-file.s1p");
+    missing.filename = missing_dir.filePath(QStringLiteral("nanovna-missing-touchstone-file.s1p"));
     threw = false;
     try {
         missing.load();

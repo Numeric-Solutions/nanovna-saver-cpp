@@ -30,6 +30,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QtTest>
@@ -122,6 +123,8 @@ void TestMarkerPanel::initTestCase()
     QStandardPaths::setTestModeEnabled(true);
     QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
     QApplication::setApplicationName(QStringLiteral("test_marker_panel"));
+    QSettings settings;
+    settings.clear();
 }
 
 void TestMarkerPanel::readoutRefreshesAfterAddAndPeakSearch()

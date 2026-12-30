@@ -27,6 +27,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #if defined(__linux__)
 #include <csignal>
@@ -190,14 +191,15 @@ void TestCalibration::saveReloadPrecision()
     cal.insert(QStringLiteral("short"), {{100000000, -0.9123456789012345, 0.1234567890123456}});
     cal.insert(QStringLiteral("open"), {{100000000, 0.9123456789012345, -0.1234567890123456}});
     cal.insert(QStringLiteral("load"), {{100000000, 0.0123456789012345, -0.0012345678901234}});
-    const QString path = QDir::temp().filePath(QStringLiteral("nanovna-cal-roundtrip.cal"));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("nanovna-cal-roundtrip.cal"));
     cal.save(path);
     nanovna::Calibration loaded;
     loaded.load(path);
     const nanovna::CalData &got = loaded.dataset.at(100000000);
     compareNumber(got.short_m.real(), -0.9123456789012345, 1e-15, 1e-15);
     compareNumber(got.short_m.imag(), 0.1234567890123456, 1e-15, 1e-15);
-    QFile::remove(path);
 }
 
 namespace {
@@ -238,6 +240,81 @@ bool directoryStillWritable(const QString &dir_path)
     QFile::remove(probe_path);
     return true;
 }
+
+class RestoreDirPermissions
+{
+public:
+    RestoreDirPermissions(QString path, QFileDevice::Permissions permissions)
+        : path_(std::move(path))
+        , permissions_(permissions)
+    {
+    }
+
+    ~RestoreDirPermissions() { restore(); }
+
+    RestoreDirPermissions(const RestoreDirPermissions &) = delete;
+    RestoreDirPermissions &operator=(const RestoreDirPermissions &) = delete;
+
+    void arm() { armed_ = true; }
+
+    bool restore()
+    {
+        if (!armed_) {
+            return true;
+        }
+        armed_ = false;
+        return QFile::setPermissions(path_, permissions_);
+    }
+
+private:
+    QString path_;
+    QFileDevice::Permissions permissions_;
+    bool armed_ = false;
+};
+
+#if defined(__linux__)
+struct FileSizeLimitGuard {
+    struct rlimit previous {};
+    void (*handler)(int) = SIG_DFL;
+    bool have_previous = false;
+    bool signal_installed = false;
+    bool limit_applied = false;
+
+    FileSizeLimitGuard()
+    {
+        have_previous = getrlimit(RLIMIT_FSIZE, &previous) == 0;
+    }
+
+    bool apply(rlim_t bytes)
+    {
+        if (!have_previous) {
+            return false;
+        }
+        handler = std::signal(SIGXFSZ, SIG_IGN);
+        signal_installed = true;
+        struct rlimit limited = previous;
+        limited.rlim_cur = bytes;
+        if (setrlimit(RLIMIT_FSIZE, &limited) != 0) {
+            return false;
+        }
+        limit_applied = true;
+        return true;
+    }
+
+    ~FileSizeLimitGuard()
+    {
+        if (limit_applied) {
+            setrlimit(RLIMIT_FSIZE, &previous);
+        }
+        if (signal_installed) {
+            std::signal(SIGXFSZ, handler);
+        }
+    }
+
+    FileSizeLimitGuard(const FileSizeLimitGuard &) = delete;
+    FileSizeLimitGuard &operator=(const FileSizeLimitGuard &) = delete;
+};
+#endif
 
 }  // namespace
 
@@ -300,25 +377,33 @@ void TestCalibration::saveToReadOnlyDirectoryLeavesExistingFileUnchanged()
     cal.notes = QStringList{QStringLiteral("changed notes")};
 
     const QFileDevice::Permissions writable_dir = QFile::permissions(dir.path());
-    QVERIFY(QFile::setPermissions(dir.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner
-                                                   | QFileDevice::ReadGroup | QFileDevice::ExeGroup
-                                                   | QFileDevice::ReadOther | QFileDevice::ExeOther));
-    if (directoryStillWritable(dir.path())) {
-        QVERIFY(QFile::setPermissions(dir.path(), writable_dir));
-        QSKIP("directory stayed writable after removing write permission");
-    }
     bool threw = false;
-    try {
-        cal.save(path);
-    } catch (const std::exception &ex) {
-        threw = true;
-        QVERIFY2(QString::fromUtf8(ex.what()).contains(QStringLiteral("failed to write calibration")),
-                 ex.what());
+    QString message;
+    bool restored = false;
+    QByteArray after;
+    {
+        RestoreDirPermissions restore(dir.path(), writable_dir);
+        QVERIFY(QFile::setPermissions(dir.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner
+                                                       | QFileDevice::ReadGroup | QFileDevice::ExeGroup
+                                                       | QFileDevice::ReadOther | QFileDevice::ExeOther));
+        restore.arm();
+        if (directoryStillWritable(dir.path())) {
+            QVERIFY(restore.restore());
+            QSKIP("directory stayed writable after removing write permission");
+        }
+        try {
+            cal.save(path);
+        } catch (const std::exception &ex) {
+            threw = true;
+            message = QString::fromUtf8(ex.what());
+        }
+        restored = restore.restore();
+        after = readAllBytes(path);
     }
-    const bool restored = QFile::setPermissions(dir.path(), writable_dir);
     QVERIFY(restored);
     QVERIFY(threw);
-    QCOMPARE(normalizedNewlines(readAllBytes(path)), normalizedNewlines(original));
+    QVERIFY2(message.contains(QStringLiteral("failed to write calibration")), qPrintable(message));
+    QCOMPARE(normalizedNewlines(after), normalizedNewlines(original));
 }
 
 void TestCalibration::saveShortWriteReportsClearError()
@@ -335,39 +420,38 @@ void TestCalibration::saveShortWriteReportsClearError()
     QVERIFY(!original.isEmpty());
     cal.notes = QStringList{QStringLiteral("changed notes")};
 
-    struct FileSizeLimitGuard {
-        struct rlimit previous {};
-        void (*handler)(int) = SIG_DFL;
-        bool armed = false;
-        ~FileSizeLimitGuard()
-        {
-            if (armed) {
-                setrlimit(RLIMIT_FSIZE, &previous);
-                std::signal(SIGXFSZ, handler);
-            }
-        }
-    } limit;
-    QVERIFY(getrlimit(RLIMIT_FSIZE, &limit.previous) == 0);
-    struct rlimit limited = limit.previous;
-    limited.rlim_cur = 32;
-    limit.handler = std::signal(SIGXFSZ, SIG_IGN);
-    QVERIFY(setrlimit(RLIMIT_FSIZE, &limited) == 0);
-    limit.armed = true;
-
+    bool have_previous = false;
+    bool applied = false;
     bool threw = false;
     QString message;
-    try {
-        cal.save(path);
-    } catch (const std::exception &ex) {
-        threw = true;
-        message = QString::fromUtf8(ex.what());
+    QByteArray after;
+    {
+        // Restore the process file-size limit before any assertion writes
+        // QtTest output. A redirected stdout/stderr file is otherwise
+        // truncated by RLIMIT_FSIZE and the FAIL line never appears.
+        FileSizeLimitGuard limit;
+        have_previous = limit.have_previous;
+        if (have_previous) {
+            applied = limit.apply(32);
+        }
+        if (applied) {
+            try {
+                cal.save(path);
+            } catch (const std::exception &ex) {
+                threw = true;
+                message = QString::fromUtf8(ex.what());
+            }
+            after = readAllBytes(path);
+        }
     }
 
+    QVERIFY(have_previous);
+    QVERIFY(applied);
     QVERIFY(threw);
     QVERIFY2(message.contains(QStringLiteral("failed to write calibration")), qPrintable(message));
     QVERIFY2(!message.contains(QStringLiteral("Writing canceled")), qPrintable(message));
     QVERIFY2(!message.contains(QStringLiteral("Unknown error")), qPrintable(message));
-    QCOMPARE(normalizedNewlines(readAllBytes(path)), normalizedNewlines(original));
+    QCOMPARE(normalizedNewlines(after), normalizedNewlines(original));
 #endif
 }
 
