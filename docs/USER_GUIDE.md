@@ -166,17 +166,17 @@ Change layout from **View**:
 Right-click empty plot space, an axis, or any point farther than about
 9 px from a visible trace for **Plot Type**:
 
-- Smith
-- S11 LogMag
-- S21 LogMag
-- S11 SWR
-- S11 Phase
-- S21 Phase
-- S11 Group Delay
-- S21 Group Delay
-- TDR
-- S11 Real / Imag
-- S21 Real / Imag
+- **Smith**
+- **S11 LogMag**
+- **S21 LogMag**
+- **S11 SWR**
+- **S11 Phase**
+- **S21 Phase**
+- **S11 Group Delay**
+- **S21 Group Delay**
+- **TDR**
+- **S11 Real / Imag**
+- **S21 Real / Imag**
 
 The same context menu also has **Reset zoom**, **X Units ▸** and
 **Y Units ▸** when that chart has alternate units, **Show Hover Readout**,
@@ -226,7 +226,7 @@ Chart-specific items:
 
 | Chart | Extra context-menu items |
 | --- | --- |
-| Smith | **Grid ▸** **Impedance**, **Admittance**, **Both**, **Overlay S21** |
+| Smith | **Grid ▸** **Impedance**, **Admittance**, **Both**; **Overlay S21** |
 | S11 / S21 LogMag | **Y Units ▸** **dB**, **Linear (\|S\|)** |
 | S11 / S21 Phase | **Unwrap phase**, **Y Units ▸** **Degrees (°)**, **Radians (rad)** |
 | S11 / S21 Group Delay | **Y Units ▸** **Seconds (s)**, **Nanoseconds (ns)**, **Picoseconds (ps)** |
@@ -262,18 +262,18 @@ Frequency charts (LogMag, SWR, Phase, Group Delay, Real / Imag) add:
 
 **Overlay Signal**
 
-- None
-- S11 LogMag
-- S21 LogMag
-- S11 SWR
-- S11 Phase
-- S21 Phase
-- S11 Group Delay
-- S21 Group Delay
-- S11 Real (Γ)
-- S11 Imag (Γ)
-- S21 Real (Γ)
-- S21 Imag (Γ)
+- **None**
+- **S11 LogMag**
+- **S21 LogMag**
+- **S11 SWR**
+- **S11 Phase**
+- **S21 Phase**
+- **S11 Group Delay**
+- **S21 Group Delay**
+- **S11 Real (Γ)**
+- **S11 Imag (Γ)**
+- **S21 Real (Γ)**
+- **S21 Imag (Γ)**
 
 **Overlay Axis**
 
@@ -490,14 +490,14 @@ Minimum / Maximum accept decimals and SI prefixes. **Apply**, **OK**,
 
 **Analysis → Sweep analysis…** (toolbar **Analysis**) runs:
 
-- Peak Search
-- Band Pass
-- Band Stop
-- Low Pass
-- High Pass
-- VSWR
-- Resonance
-- Cable Loss
+- **Peak Search**
+- **Band Pass**
+- **Band Stop**
+- **Low Pass**
+- **High Pass**
+- **VSWR**
+- **Resonance**
+- **Cable Loss**
 
 **Run analysis** writes a text report. Band Pass, Low Pass, and High Pass
 use the first marker. Band Stop finds the S21 peak automatically.

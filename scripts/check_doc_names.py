@@ -27,13 +27,21 @@ with Markdown **bold**. Status and error messages are written in quotes
 (``"..."`` or ``“...”``). ``code`` spans are shortcuts, values, and
 identifiers and are not treated as UI names.
 
-Each extracted name must match a string literal under ``cpp/src`` after
-normalizing Qt accelerators (``&``), trailing ellipsis, form-label colons,
-and whitespace. ``Menu → Item`` / ``Menu > Item`` paths are checked one
-part at a time. Qt ``%1`` placeholders and guide placeholders such as
-``<Trace>`` are wildcards. Quoted messages must match a source string
-exactly, aside from those placeholders and wrapped whitespace.
+Each extracted name must match a UI string under ``cpp/src`` after
+normalizing Qt accelerators on the code side (``&File`` → ``File``,
+``&&`` → ``&``), trailing ellipsis, form-label colons, and whitespace.
+``Menu → Item`` / ``Menu ▸ Item`` paths are checked one part at a time.
+Parent/child nesting is also verified when that parent menu's children are
+string literals in ``addMenu`` / ``addAction``. Dynamically added children
+are not linked, so a path whose parent has no literal children is not
+rejected for nesting.
 
+Qt ``%1`` placeholders are capture groups. A match is accepted only when
+each captured part is itself a UI string literal in ``cpp/src``, a number,
+or a guide placeholder such as ``<Trace>``. Quoted messages follow the
+same rule.
+
+``setObjectName`` arguments and QSettings keys/values are not UI strings.
 Legitimate non-UI terms belong in ``scripts/doc_names_allowlist.txt``.
 """
 
@@ -43,28 +51,11 @@ import argparse
 import html
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-# QDialogButtonBox standard labels are user-visible even when the C++ code
-# does not repeat the English string. Qt's English "OK" is the on-screen text.
-QT_STANDARD_BUTTONS = (
-    "OK",
-    "Cancel",
-    "Close",
-    "Apply",
-    "Reset",
-    "Yes",
-    "No",
-    "Abort",
-    "Retry",
-    "Ignore",
-    "Help",
-    "Open",
-    "Save",
-    "Discard",
-    "Restore Defaults",
-)
+# Qt supplies these QDialogButtonBox labels; the C++ sources do not repeat them.
+QT_STANDARD_BUTTONS = ("OK", "Cancel", "Close")
 
 DOC_FILES = (
     Path("docs/USER_GUIDE.md"),
@@ -78,10 +69,24 @@ QUOTE_RE = re.compile(r"[\"“](.+?)[\"”]", re.DOTALL)
 FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 PATH_SPLIT_RE = re.compile(r"\s*(?:→|->|▸|>)\s*")
-PLACEHOLDER_RE = re.compile(r"<[^>]+>")
+PLACEHOLDER_RE = re.compile(r"^<[^>]+>$")
 QT_PLACEHOLDER_RE = re.compile(r"%(\d+|n)")
 ELLIPSIS_RE = re.compile(r"(?:\.\.\.|…)$")
+NUMBER_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$")
 ACCEL_RE = re.compile(r"&(?!&)")
+
+MENU_ASSIGN_RE = re.compile(
+    r"(?:auto\s*\*\s*|QMenu\s*\*\s*|QMenu\s+)?"
+    r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"
+    r"(?:(?P<parent>[A-Za-z_][A-Za-z0-9_]*)\s*->\s*)?"
+    r"(?:menuBar\(\)\s*->\s*)?"
+    r"addMenu\(\s*(?:QStringLiteral\()?\s*\"(?P<title>(?:\\.|[^\"\\])*)\""
+)
+MENU_ADD_RE = re.compile(
+    r"(?P<var>[A-Za-z_][A-Za-z0-9_]*)\s*->\s*"
+    r"(?P<kind>addAction|addMenu)\(\s*(?:QStringLiteral\()?\s*"
+    r"\"(?P<title>(?:\\.|[^\"\\])*)\""
+)
 
 
 @dataclass(frozen=True)
@@ -92,12 +97,13 @@ class DocName:
     kind: str  # "name" or "message"
 
 
-@dataclass(frozen=True)
+@dataclass
 class CodeIndex:
-    ui_exact: set[str]
-    message_exact: set[str]
-    ui_patterns: list[re.Pattern[str]]
-    message_patterns: list[re.Pattern[str]]
+    ui_exact: set[str] = field(default_factory=set)
+    message_exact: set[str] = field(default_factory=set)
+    ui_patterns: list[re.Pattern[str]] = field(default_factory=list)
+    message_patterns: list[re.Pattern[str]] = field(default_factory=list)
+    menu_children: dict[str, set[str]] = field(default_factory=dict)
 
 
 def repo_root_from(start: Path) -> Path:
@@ -112,15 +118,16 @@ def collapse_ws(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def strip_accelerators(text: str) -> str:
+def strip_code_accelerators(text: str) -> str:
     return ACCEL_RE.sub("", text).replace("&&", "&")
 
 
-def normalize_ui_name(text: str) -> str:
+def normalize_ui_name(text: str, *, code: bool) -> str:
     text = html.unescape(text)
     text = text.replace("\\|", "|")
     text = collapse_ws(text)
-    text = strip_accelerators(text)
+    if code:
+        text = strip_code_accelerators(text)
     text = text.rstrip(" ▸►")
     text = ELLIPSIS_RE.sub("", text).strip()
     if text.endswith(":"):
@@ -128,41 +135,32 @@ def normalize_ui_name(text: str) -> str:
     return text
 
 
-def normalize_message(text: str) -> str:
+def normalize_message(text: str, *, code: bool) -> str:
     text = html.unescape(text)
     text = collapse_ws(text)
-    text = strip_accelerators(text)
+    if code:
+        text = strip_code_accelerators(text)
     return text
 
 
 def has_literal_text(text: str) -> bool:
-    """Reject strings that are only Qt placeholders, which would match anything."""
     leftover = QT_PLACEHOLDER_RE.sub("", text)
     leftover = re.sub(r"[\s:.\-—–/|]+", "", leftover)
     return bool(leftover)
 
 
-def literal_alnum_count(text: str) -> int:
-    return sum(1 for ch in QT_PLACEHOLDER_RE.sub("", text) if ch.isalnum())
-
-
 def code_to_regex(text: str, *, strip_ellipsis: bool) -> re.Pattern[str]:
-    normalized = normalize_ui_name(text) if strip_ellipsis else normalize_message(text)
-    # Short literals such as "M%1" must not let ".+" swallow unrelated phrases.
-    wildcard = r"\S+" if literal_alnum_count(normalized) < 3 else ".+"
+    normalized = (
+        normalize_ui_name(text, code=True) if strip_ellipsis else normalize_message(text, code=True)
+    )
     parts: list[str] = []
     last = 0
     for match in QT_PLACEHOLDER_RE.finditer(normalized):
         parts.append(re.escape(normalized[last : match.start()]))
-        parts.append(wildcard)
+        parts.append("(.*?)")
         last = match.end()
     parts.append(re.escape(normalized[last:]))
     return re.compile("^" + "".join(parts) + "$")
-
-
-def doc_probe(text: str, *, message: bool) -> str:
-    normalized = normalize_message(text) if message else normalize_ui_name(text)
-    return PLACEHOLDER_RE.sub("PLACEHOLDER", normalized)
 
 
 def load_allowlist(path: Path) -> dict[str, str]:
@@ -180,139 +178,307 @@ def load_allowlist(path: Path) -> dict[str, str]:
         reason = reason.strip()
         if not name or not reason:
             raise SystemExit(f"{path}:{lineno}: allowlist entry needs a name and a # reason")
-        entries[normalize_ui_name(name)] = reason
-        entries[normalize_message(name)] = reason
+        entries[normalize_ui_name(name, code=False)] = reason
+        entries[normalize_message(name, code=False)] = reason
     return entries
 
 
-def _skip_cpp_comment_or_string(src: str, i: int) -> tuple[int, str | None]:
-    """Return (next_index, literal_or_None). literal is set when a string ends."""
+def _decode_cpp_string(src: str, start: int) -> tuple[int, str]:
+    """Decode a C++ string body starting after the opening quote. Return (end, text)."""
     n = len(src)
-    if src.startswith("//", i):
-        nl = src.find("\n", i)
-        return (n if nl < 0 else nl, None)
-    if src.startswith("/*", i):
-        end = src.find("*/", i + 2)
-        return (n if end < 0 else end + 2, None)
-    # Raw string: R"delim(...)delim"
-    if src[i] == "R" and i + 1 < n and src[i + 1] == '"':
-        delim_end = src.find("(", i + 2)
-        if delim_end < 0:
-            return (n, None)
-        delim = src[i + 2 : delim_end]
-        closer = ")" + delim + '"'
-        end = src.find(closer, delim_end + 1)
-        if end < 0:
-            return (n, src[delim_end + 1 :])
-        return (end + len(closer), src[delim_end + 1 : end])
-    prefix_len = 0
-    if src.startswith(("u8\"", "U\"", "u\"", "L\""), i):
-        prefix_len = 3 if src.startswith("u8\"", i) else 2
-    elif src[i] == '"':
-        prefix_len = 1
-    if prefix_len:
-        j = i + prefix_len
-        chars: list[str] = []
-        while j < n:
-            ch = src[j]
-            if ch == "\\":
-                if j + 1 >= n:
-                    break
-                esc = src[j + 1]
-                mapping = {
-                    "n": "\n",
-                    "t": "\t",
-                    "r": "\r",
-                    "\\": "\\",
-                    '"': '"',
-                    "'": "'",
-                    "0": "\0",
-                }
-                if esc in mapping:
-                    chars.append(mapping[esc])
-                    j += 2
-                    continue
-                if esc == "x":
-                    hexdigits = re.match(r"[0-9A-Fa-f]{1,2}", src[j + 2 :])
-                    if hexdigits:
-                        chars.append(chr(int(hexdigits.group(0), 16)))
-                        j += 2 + len(hexdigits.group(0))
-                        continue
-                chars.append(esc)
+    j = start
+    out = bytearray()
+    while j < n:
+        ch = src[j]
+        if ch == '"':
+            return j + 1, out.decode("utf-8", errors="replace")
+        if ch != "\\":
+            out.extend(ch.encode("utf-8"))
+            j += 1
+            continue
+        if j + 1 >= n:
+            break
+        esc = src[j + 1]
+        simple = {
+            "n": b"\n",
+            "t": b"\t",
+            "r": b"\r",
+            "a": b"\a",
+            "b": b"\b",
+            "f": b"\f",
+            "v": b"\v",
+            "\\": b"\\",
+            '"': b'"',
+            "'": b"'",
+            "?": b"?",
+        }
+        if esc in simple:
+            out.extend(simple[esc])
+            j += 2
+            continue
+        if esc == "x":
+            k = j + 2
+            while k < n and src[k] in "0123456789abcdefABCDEF":
+                k += 1
+            if k == j + 2:
+                out.extend(b"x")
                 j += 2
                 continue
-            if ch == '"':
-                return (j + 1, "".join(chars))
-            chars.append(ch)
-            j += 1
-        return (n, "".join(chars))
-    return (i + 1, None)
+            value = int(src[j + 2 : k], 16)
+            # Keep the low bytes; UI strings use these as UTF-8 units.
+            width = max(1, (value.bit_length() + 7) // 8)
+            out.extend(value.to_bytes(width, "big"))
+            j = k
+            continue
+        if esc in "01234567":
+            k = j + 1
+            while k < n and k < j + 4 and src[k] in "01234567":
+                k += 1
+            out.append(int(src[j + 1 : k], 8) & 0xFF)
+            j = k
+            continue
+        if esc in "uU":
+            width = 4 if esc == "u" else 8
+            hexpart = src[j + 2 : j + 2 + width]
+            if len(hexpart) == width and re.fullmatch(r"[0-9A-Fa-f]+", hexpart):
+                out.extend(chr(int(hexpart, 16)).encode("utf-8"))
+                j += 2 + width
+                continue
+        out.extend(esc.encode("utf-8"))
+        j += 2
+    return n, out.decode("utf-8", errors="replace")
 
 
-def extract_cpp_strings(src: str) -> list[str]:
-    strings: list[str] = []
+def _skip_char_literal(src: str, i: int) -> int:
+    n = len(src)
+    j = i + 1
+    while j < n:
+        if src[j] == "\\":
+            j += 2
+            continue
+        if src[j] == "'":
+            return j + 1
+        j += 1
+    return n
+
+
+def extract_cpp_strings_with_spans(src: str) -> list[tuple[int, int, str]]:
+    """Return (start, end, decoded) for each string literal, skipping comments and chars."""
+    found: list[tuple[int, int, str]] = []
     i = 0
     n = len(src)
     pending: str | None = None
+    pending_start = 0
     while i < n:
         ch = src[i]
-        if ch in "\"RruUL/" or src.startswith(("u8\"",), i):
-            next_i, literal = _skip_cpp_comment_or_string(src, i)
-            if literal is not None:
-                if pending is None:
-                    pending = literal
-                else:
-                    pending += literal
-                i = next_i
-                # Adjacent concatenation: "foo" "bar"
-                k = i
-                while k < n and src[k] in " \t\r\n":
-                    k += 1
-                if k < n and (src[k] == '"' or src.startswith(("u8\"", "U\"", "u\"", "L\"", "R\""), k)):
-                    i = k
-                    continue
-                strings.append(pending)
+        nxt = src[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            nl = src.find("\n", i)
+            i = n if nl < 0 else nl
+            continue
+        if ch == "/" and nxt == "*":
+            end = src.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+            continue
+        # Digit separators such as 1'000 are not character literals.
+        if ch == "'" and i > 0 and src[i - 1].isdigit() and nxt.isdigit():
+            i += 1
+            continue
+        # Character literal, including prefixes L'x' u'x' U'x' u8'x'.
+        char_at = i
+        if ch == "u" and src.startswith("u8'", i):
+            char_at = i + 2
+        elif ch in "LuU" and nxt == "'":
+            char_at = i + 1
+        if (char_at < n and src[char_at] == "'") and (
+            char_at == i or ch in "LuU" or (ch == "u" and src.startswith("u8'", i))
+        ):
+            if pending is not None:
+                found.append((pending_start, i, pending))
                 pending = None
+            i = _skip_char_literal(src, char_at)
+            continue
+        raw_at = i
+        if ch == "u" and src.startswith('u8R"', i):
+            raw_at = i + 2
+        elif ch in "LuU" and src.startswith('R"', i + 1):
+            raw_at = i + 1
+        if raw_at < n and src.startswith('R"', raw_at):
+            delim_end = src.find("(", raw_at + 2)
+            if delim_end < 0:
+                break
+            delim = src[raw_at + 2 : delim_end]
+            closer = ")" + delim + '"'
+            end = src.find(closer, delim_end + 1)
+            body = src[delim_end + 1 : n if end < 0 else end]
+            lit_end = n if end < 0 else end + len(closer)
+            if pending is None:
+                pending = body
+                pending_start = i
+            else:
+                pending += body
+            i = lit_end
+            k = i
+            while k < n and src[k] in " \t\r\n":
+                k += 1
+            if k < n and _starts_string(src, k):
+                i = k
                 continue
-            if next_i != i + 1 or ch == "/":
-                i = next_i
+            found.append((pending_start, i, pending))
+            pending = None
+            continue
+        str_at = i
+        if ch == "u" and src.startswith('u8"', i):
+            str_at = i + 2
+        elif ch in "LuU" and nxt == '"':
+            str_at = i + 1
+        if str_at < n and src[str_at] == '"' and (
+            str_at == i or ch in "LuU" or (ch == "u" and src.startswith('u8"', i))
+        ):
+            end, body = _decode_cpp_string(src, str_at + 1)
+            if pending is None:
+                pending = body
+                pending_start = i
+            else:
+                pending += body
+            i = end
+            k = i
+            while k < n and src[k] in " \t\r\n":
+                k += 1
+            if k < n and _starts_string(src, k):
+                i = k
                 continue
+            found.append((pending_start, i, pending))
+            pending = None
+            continue
         if pending is not None:
-            strings.append(pending)
+            found.append((pending_start, i, pending))
             pending = None
         i += 1
     if pending is not None:
-        strings.append(pending)
-    return strings
+        found.append((pending_start, n, pending))
+    return found
+
+
+def _starts_string(src: str, i: int) -> bool:
+    if src[i] == '"':
+        return True
+    if src.startswith(('u8"', 'u8R"', 'R"'), i):
+        return True
+    return src[i] in "LuU" and i + 1 < len(src) and src[i + 1] in "\"R"
+
+
+def _call_context(src: str, start: int) -> str:
+    window = src[max(0, start - 80) : start]
+    return window
+
+
+def _is_excluded_occurrence(src: str, start: int) -> bool:
+    window = _call_context(src, start)
+    if re.search(r"setObjectName\s*\(\s*(?:QStringLiteral\s*\(\s*)?$", window):
+        return True
+    if re.search(
+        r"(?:settings|sets)\s*(?:\.|->)\s*(?:setValue|value|contains)\s*\(\s*(?:QStringLiteral\s*\(\s*)?$",
+        window,
+    ):
+        return True
+    if re.search(r"QLatin1String\s*\(\s*$", window) and src[start:].startswith(
+        ('"true"', '"false"', '"yes"', '"no"', '"1"', '"0"')
+    ):
+        return True
+    return False
+
+
+def strip_comments_keep_strings(src: str) -> str:
+    """Replace comments with spaces so menu regexes do not see commented-out calls."""
+    out: list[str] = []
+    i = 0
+    n = len(src)
+    while i < n:
+        if src[i] == "/" and i + 1 < n and src[i + 1] == "/":
+            nl = src.find("\n", i)
+            end = n if nl < 0 else nl
+            out.append(" " * (end - i))
+            i = end
+            continue
+        if src[i] == "/" and i + 1 < n and src[i + 1] == "*":
+            end = src.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+            out.append("".join("\n" if ch == "\n" else " " for ch in src[i:end]))
+            i = end
+            continue
+        out.append(src[i])
+        i += 1
+    return "".join(out)
 
 
 def extract_ui_xml_strings(src: str) -> list[str]:
     return [html.unescape(m) for m in re.findall(r"<string[^>]*>([^<]*)</string>", src)]
 
 
+def _decode_menu_title(raw: str) -> str:
+    # Menu titles in this tree are ordinary escaped string literals.
+    return _decode_cpp_string('"' + raw + '"', 1)[1]
+
+
+def collect_menu_children(sources: list[str]) -> dict[str, set[str]]:
+    children: dict[str, set[str]] = {}
+    for src in sources:
+        if "addMenu(" not in src and "addAction(" not in src:
+            continue
+        text = strip_comments_keep_strings(src)
+        var_title: dict[str, str] = {}
+        for match in MENU_ASSIGN_RE.finditer(text):
+            title = normalize_ui_name(_decode_menu_title(match.group("title")), code=True)
+            var_title[match.group(1)] = title
+            parent_var = match.group("parent")
+            if parent_var and parent_var in var_title:
+                children.setdefault(var_title[parent_var], set()).add(title)
+        for match in MENU_ADD_RE.finditer(text):
+            var = match.group("var")
+            if var not in var_title:
+                continue
+            title = normalize_ui_name(_decode_menu_title(match.group("title")), code=True)
+            children.setdefault(var_title[var], set()).add(title)
+            if match.group("kind") == "addMenu":
+                # Title is recorded; the returned menu may be assigned separately.
+                pass
+    return children
+
+
 def collect_code_strings(src_root: Path) -> CodeIndex:
-    raw: set[str] = set(QT_STANDARD_BUTTONS)
+    kept: set[str] = set(QT_STANDARD_BUTTONS)
+    sources: list[str] = []
     for path in sorted(src_root.rglob("*")):
         if path.suffix.lower() not in SOURCE_SUFFIXES or not path.is_file():
             continue
         text = path.read_text(encoding="utf-8")
+        sources.append(text)
         if path.suffix.lower() == ".ui":
-            raw.update(extract_ui_xml_strings(text))
-        else:
-            raw.update(extract_cpp_strings(text))
-    ui_exact: set[str] = set()
-    message_exact: set[str] = set()
-    ui_patterns: list[re.Pattern[str]] = []
-    message_patterns: list[re.Pattern[str]] = []
-    for item in raw:
+            kept.update(extract_ui_xml_strings(text))
+            continue
+        seen_ui: set[str] = set()
+        seen_excluded: set[str] = set()
+        for start, _end, literal in extract_cpp_strings_with_spans(text):
+            if _is_excluded_occurrence(text, start):
+                seen_excluded.add(literal)
+            else:
+                seen_ui.add(literal)
+        kept.update(seen_ui)
+        # Drop a string only when every occurrence was a non-UI use.
+        for literal in seen_excluded - seen_ui:
+            kept.discard(literal)
+
+    index = CodeIndex(menu_children=collect_menu_children(sources))
+    for item in kept:
         if not item or not item.strip() or not has_literal_text(item):
             continue
-        ui_exact.add(normalize_ui_name(item))
-        message_exact.add(normalize_message(item))
+        index.ui_exact.add(normalize_ui_name(item, code=True))
+        index.message_exact.add(normalize_message(item, code=True))
         if QT_PLACEHOLDER_RE.search(item):
-            ui_patterns.append(code_to_regex(item, strip_ellipsis=True))
-            message_patterns.append(code_to_regex(item, strip_ellipsis=False))
-    return CodeIndex(ui_exact, message_exact, ui_patterns, message_patterns)
+            index.ui_patterns.append(code_to_regex(item, strip_ellipsis=True))
+            index.message_patterns.append(code_to_regex(item, strip_ellipsis=False))
+    return index
 
 
 def _line_of(text: str, index: int) -> int:
@@ -334,9 +500,10 @@ def extract_doc_names(path: Path, text: str) -> list[DocName]:
         body = collapse_ws(html.unescape(match.group(1).replace("\\|", "|")))
         if body:
             names.append(DocName(path, _line_of(text, match.start()), body, "name"))
-    # Quoted messages: search the original text so quotes inside code spans
-    # stay ignored by masking, but keep line numbers from the source.
-    quote_src = _mask_fences_and_code(text)
+    quote_src = BOLD_RE.sub(
+        lambda match: re.sub(r"[^\n]", " ", match.group(0)),
+        _mask_fences_and_code(text),
+    )
     for match in QUOTE_RE.finditer(quote_src):
         body = collapse_ws(html.unescape(match.group(1)))
         if body:
@@ -345,8 +512,32 @@ def extract_doc_names(path: Path, text: str) -> list[DocName]:
 
 
 def split_path(name: str) -> list[str]:
-    parts = [p.strip() for p in PATH_SPLIT_RE.split(name) if p.strip()]
-    return parts or [name]
+    held: list[str] = []
+
+    def hold(match: re.Match[str]) -> str:
+        held.append(match.group(0))
+        return f"\x00{len(held) - 1}\x00"
+
+    masked = re.sub(r"<[^>]+>", hold, name)
+    parts = [p.strip() for p in PATH_SPLIT_RE.split(masked) if p.strip()]
+    restored: list[str] = []
+    for part in parts or [masked]:
+        for index, value in enumerate(held):
+            part = part.replace(f"\x00{index}\x00", value)
+        restored.append(part)
+    return restored
+
+
+def capture_allowed(part: str, index: CodeIndex, *, message: bool) -> bool:
+    if not part:
+        return False
+    if PLACEHOLDER_RE.fullmatch(part):
+        return True
+    if NUMBER_RE.fullmatch(part):
+        return True
+    exact = index.message_exact if message else index.ui_exact
+    normalized = normalize_message(part, code=False) if message else normalize_ui_name(part, code=False)
+    return normalized in exact or part in exact
 
 
 def matches_code(probe: str, index: CodeIndex, *, message: bool) -> bool:
@@ -356,22 +547,41 @@ def matches_code(probe: str, index: CodeIndex, *, message: bool) -> bool:
     if probe in exact:
         return True
     patterns = index.message_patterns if message else index.ui_patterns
-    return any(pattern.fullmatch(probe) for pattern in patterns)
+    for pattern in patterns:
+        matched = pattern.fullmatch(probe)
+        if matched and all(capture_allowed(group, index, message=message) for group in matched.groups()):
+            return True
+    return False
+
+
+def path_nesting_ok(parts: list[str], index: CodeIndex) -> bool:
+    normalized = [normalize_ui_name(part, code=False) for part in parts]
+    for parent, child in zip(normalized, normalized[1:]):
+        known = index.menu_children.get(parent)
+        if known and child not in known:
+            return False
+    return True
 
 
 def name_found(entry: DocName, index: CodeIndex, allowlist: dict[str, str]) -> bool:
     message = entry.kind == "message"
-    whole = normalize_message(entry.text) if message else normalize_ui_name(entry.text)
+    whole = (
+        normalize_message(entry.text, code=False) if message else normalize_ui_name(entry.text, code=False)
+    )
     if whole in allowlist or entry.text in allowlist:
         return True
     parts = [entry.text] if message else split_path(entry.text)
     for part in parts:
-        key = normalize_message(part) if message else normalize_ui_name(part)
+        key = (
+            normalize_message(part, code=False) if message else normalize_ui_name(part, code=False)
+        )
         if key in allowlist:
             continue
-        probe = doc_probe(part, message=message)
+        probe = key
         if not matches_code(probe, index, message=message):
             return False
+    if not message and len(parts) > 1 and not path_nesting_ok(parts, index):
+        return False
     return True
 
 
