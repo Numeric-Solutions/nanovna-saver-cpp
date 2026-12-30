@@ -6,8 +6,9 @@
 """Drop CodeQL SARIF results whose primary location is vendored or generated.
 
 C/C++ manual builds ignore CodeQL paths-ignore, so this filter is the
-exclusion step that actually keeps PocketFFT, CMake/Qt build trees, and
-moc/uic/rcc outputs out of uploaded alerts.
+exclusion step that actually keeps PocketFFT and CMake/Qt build trees
+(including generated moc/uic/rcc outputs under those trees) out of
+uploaded alerts.
 """
 
 from __future__ import annotations
@@ -24,8 +25,6 @@ IGNORE_PREFIXES = (
     "cpp/build-debug/",
     "cpp/build-sanitize/",
 )
-
-GENERATED_NAME_PREFIXES = ("moc_", "qrc_", "ui_", "mocs_compilation")
 
 
 def normalize_uri(uri: str) -> str:
@@ -50,9 +49,6 @@ def is_ignored(uri: str) -> bool:
     posix = PurePosixPath(path)
     parts = posix.parts
     if "_autogen" in parts or any(part.endswith("_autogen") for part in parts):
-        return True
-    name = posix.name
-    if name.startswith(GENERATED_NAME_PREFIXES):
         return True
     for prefix in IGNORE_PREFIXES:
         if path == prefix.rstrip("/") or path.startswith(prefix):

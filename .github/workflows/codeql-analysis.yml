@@ -16,9 +16,9 @@ on:
 
 jobs:
   analyze:
-    name: Analyze
+    name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     permissions:
       actions: read
       contents: read
@@ -114,7 +114,9 @@ jobs:
     - name: Build C++ Release
       if: matrix.build-mode == 'manual'
       working-directory: cpp
-      run: cmake --build build --parallel 2
+      env:
+        CCACHE_DISABLE: "1"
+      run: cmake --build build --clean-first --parallel 2
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v4
