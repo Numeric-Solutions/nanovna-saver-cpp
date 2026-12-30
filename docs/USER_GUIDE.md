@@ -132,8 +132,9 @@ Then:
 
 - **Apply** — compute and apply calibration (stop the sweep first)
 - **Reset** — clear captured standards and calibration (stop the sweep first).
-  Reset is refused while a sweep is running so the status bar and saved
-  data cannot disagree about whether calibration is applied.
+  Reset is refused while a sweep is running, or while a stopped sweep is
+  still finishing, so the status bar and saved data cannot disagree about
+  whether calibration is applied.
 - **Save .cal** / **Load .cal** — calibration files; `.cal` is appended
   whenever the filename does not already end in `.cal`
 

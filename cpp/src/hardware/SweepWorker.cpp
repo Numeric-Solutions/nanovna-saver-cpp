@@ -270,6 +270,12 @@ int SweepWorker::startGeneration() const
     return expected_start_generation_.load();
 }
 
+int SweepWorker::dataGeneration() const
+{
+    QMutexLocker lock(&mutex_);
+    return data_generation_;
+}
+
 SweepWorker::State SweepWorker::state() const
 {
     return state_.load();
@@ -411,6 +417,7 @@ void SweepWorker::initData(const SweepSettings &sweep)
     has_completed_pass_ = false;
     completed_pass_ = {};
     completed_pass_generation_ = 0;
+    data_generation_ = expected_start_generation_.load();
 }
 
 void SweepWorker::clearCompletedPass()

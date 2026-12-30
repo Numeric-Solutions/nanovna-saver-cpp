@@ -112,6 +112,17 @@ void VnaController::ensureThread()
         if (completed) {
             progress_ = 100.0;
         }
+        // A start that fails before measuring never calls initData(), so the
+        // worker still holds the previous sweep. Copying that snapshot would
+        // put old corrected data back on the chart after Reset, or replace a
+        // loaded file. Skip the copy unless this start actually initialized.
+        if (SweepWorker *worker_sweep = sweepWorker();
+            worker_sweep != nullptr
+            && worker_sweep->dataGeneration() != pending_start_generation_) {
+            accept_worker_data_ = false;
+            emit sweepFinished();
+            return;
+        }
         // Live charts still receive the latest snapshot. Only a sweep that
         // finished without cancel or error is stored as a completed raw sweep.
         copySweepData(completed);
@@ -230,6 +241,9 @@ void VnaController::flushSweepUpdates()
     if (SweepWorker *sweep = sweepWorker()) {
         const int worker_generation = sweep->startGeneration();
         if (worker_generation != 0 && worker_generation != pending_start_generation_) {
+            return;
+        }
+        if (sweep->dataGeneration() != pending_start_generation_) {
             return;
         }
     }
@@ -821,11 +835,14 @@ bool VnaController::applyCalibration(QString *error)
             working_cal_.cal_element.load_state = QStringLiteral("IDEAL");
         }
         working_cal_.calcCorrections();
+        // Drain any queued finish before switching calibration so a
+        // sweepFinished handler still sees the previous status with the
+        // matching live data.
+        stopSweepAndDrain();
+        accept_worker_data_ = false;
         active_cal_ = std::make_shared<Calibration>(working_cal_);
         sweep_.setCalibration(active_cal_);
         pushSweepSettings();
-        stopSweepAndDrain();
-        accept_worker_data_ = false;
         applyCalibrationToStoredSweep();
         emit calibrationChanged();
         emit statusMessage(calibrationSummary());
@@ -845,22 +862,26 @@ bool VnaController::resetCalibration(QString *error)
     // worker. Resetting now would mark the session Uncalibrated while later
     // Continuous passes, or a finish still queued after Stop, stay corrected.
     if (isSweeping()) {
-        const QString message = QStringLiteral("Stop the sweep before resetting calibration");
+        // After Stop, pending_start_ is already false while the worker may
+        // still be winding down. Asking the user to stop again is misleading.
+        const QString message = pending_start_
+            ? QStringLiteral("Stop the sweep before resetting calibration")
+            : QStringLiteral("The sweep is still stopping. Try Reset again when it finishes.");
         if (error != nullptr) {
             *error = message;
         }
         emit errorOccurred(message);
         return false;
     }
+    // Stop may already have returned while the finish is still posted.
+    // Drain that finish, and ignore further worker copies, before changing
+    // calibration so sweepFinished handlers see a matching status and trace.
+    stopSweepAndDrain();
+    accept_worker_data_ = false;
     working_cal_ = Calibration{};
     active_cal_.reset();
     sweep_.setCalibration(nullptr);
     pushSweepSettings();
-    // Stop may already have returned while the finish is still posted.
-    // Drain that finish first, then ignore further worker copies so the
-    // uncorrected snapshot cannot be replaced by the calibrated one.
-    stopSweepAndDrain();
-    accept_worker_data_ = false;
     applyCalibrationToStoredSweep();
     emit calibrationChanged();
     emit statusMessage(QStringLiteral("Calibration reset"));
@@ -912,12 +933,13 @@ bool VnaController::loadCalibration(const QString &path, QString *error)
             loaded.cal_element.load_state = QStringLiteral("IDEAL");
         }
         loaded.calcCorrections();
+        // Same drain-before-switch order as Apply and Reset.
+        stopSweepAndDrain();
+        accept_worker_data_ = false;
         working_cal_ = loaded;
         active_cal_ = std::make_shared<Calibration>(working_cal_);
         sweep_.setCalibration(active_cal_);
         pushSweepSettings();
-        stopSweepAndDrain();
-        accept_worker_data_ = false;
         applyCalibrationToStoredSweep();
         emit calibrationChanged();
         emit statusMessage(calibrationSummary());

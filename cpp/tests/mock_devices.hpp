@@ -90,12 +90,21 @@ public:
     std::int64_t start_hz = 1000000;
     std::int64_t stop_hz = 11000000;
     QByteArray last_command;
+    nanovna::MockTransport *transport = nullptr;
 
-    void attach(nanovna::MockTransport &transport)
+    void attach(nanovna::MockTransport &port)
     {
-        transport.setWriteHook([this](nanovna::MockTransport &port, const QByteArray &data) {
-            handle(port, data);
+        transport = &port;
+        port.setWriteHook([this](nanovna::MockTransport &device_port, const QByteArray &data) {
+            handle(device_port, data);
         });
+    }
+
+    void closePort()
+    {
+        if (transport != nullptr) {
+            transport->close();
+        }
     }
 
     void handle(nanovna::MockTransport &port, const QByteArray &data)

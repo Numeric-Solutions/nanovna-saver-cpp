@@ -122,9 +122,6 @@ function(nanovna_add_session_test target)
 endfunction()
 
 nanovna_add_session_test(test_vna_controller test_vna_controller.cpp)
-# ReplayVNA demo sweeps delay ~80 ms per hardware call, so the 300-sweep
-# sweepUpdated regression needs more than the default 60 s session timeout.
-set_tests_properties(test_vna_controller PROPERTIES TIMEOUT 180)
 nanovna_add_session_test(test_ui_models test_ui_models.cpp)
 nanovna_add_session_test(test_marker_style test_marker_style.cpp)
 

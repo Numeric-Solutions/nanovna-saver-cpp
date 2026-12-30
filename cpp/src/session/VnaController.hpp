@@ -175,6 +175,9 @@ signals:
     // from inside startSweep() for the sweep that was just cancelled. Handlers
     // that act on a completed measurement should check hasCompletedRawSweep()
     // and isSweeping() rather than assuming the just-started sweep finished.
+    // Two cases emit no sweepFinished for the interrupted start: Stop then
+    // Start before the old finish is handled (the stale finish is dropped),
+    // and a start cancelled before the worker picks it up.
     void sweepFinished();
     void progressChanged(double percent);
     void freezeChanged(bool frozen);

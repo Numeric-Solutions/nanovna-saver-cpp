@@ -213,6 +213,9 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
     connect(load, &QPushButton::clicked, this, &CalibrationDialog::loadCal);
     if (controller_ != nullptr) {
         connect(controller_, &VnaController::calibrationChanged, this, &CalibrationDialog::refresh);
+        connect(controller_, &VnaController::sweepFinished, this, [this]() {
+            error_label_->clear();
+        });
     }
     refresh();
     syncFieldsFromCalibration();
