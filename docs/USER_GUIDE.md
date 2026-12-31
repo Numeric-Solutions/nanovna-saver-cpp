@@ -143,10 +143,12 @@ Then:
   Try again when it finishes.” That keeps the status bar and saved data
   from disagreeing about whether calibration is applied.
 - **Save .cal** / **Load .cal** — calibration files; `.cal` is appended
-  whenever the filename does not already end in `.cal`. A failed save
-  shows an error and leaves the existing file unchanged. Saving needs
-  write access to the folder, because the file is written through a
-  temporary file; a `.cal` in a read-only folder cannot be overwritten.
+  whenever the filename does not already end in `.cal`. A successful
+  **Save .cal** applies the typed standard parameters. **Cancel** and a
+  failed save leave the calibration unchanged. A failed save shows an
+  error and leaves the existing file unchanged. Saving needs write access
+  to the folder, because the file is written through a temporary file; a
+  `.cal` in a read-only folder cannot be overwritten.
   While a sweep is running, Load reports “Stop the sweep first”. After
   Stop, while the sweep is still stopping, Load reports “The sweep is
   still stopping. Try again when it finishes.”
