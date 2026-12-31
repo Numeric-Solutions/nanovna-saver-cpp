@@ -95,6 +95,7 @@ private:
                                                      bool incoming_auto, double incoming_min,
                                                      double incoming_max);
     void syncRangeEnabled();
+    void syncRangeAvailability();
     void emitPreview();
     void onChartChanged(int index);
     void onAutoXToggled(bool checked);

@@ -485,9 +485,14 @@ an axis in the dialog and then drag, zoom, or reset it on the chart,
 **Cancel** keeps the chart's range. Reopening **Axis Settings…** shows the
 current chart limits. Changing the layout, from **View** or **Display settings…**,
 rebuilds the charts and returns every axis to auto range, including manual
-ranges and unapplied range edits. If **Axis Settings…** is open, **Cancel**
-returns to those rebuilt ranges, even if you edit an axis again afterwards.
-Axis *style* (gridlines, ticks, font) persists; per-chart ranges are live view
+ranges and unapplied range edits. A plot-type change in **Display settings…**
+or on a chart **Plot Type** menu also rebuilds that pane and resets every axis
+to auto range. A theme change does not reset axis ranges. If **Axis Settings…**
+is open, **Cancel** returns to those rebuilt ranges, even if you edit an axis
+again afterwards. When no Cartesian chart is visible, for example **Layout 1×1**
+showing only **Smith**, the **Chart** list is empty and the range tabs and
+**Auto Range** controls stay disabled until a Cartesian chart returns. Axis
+*style* (gridlines, ticks, font) persists; per-chart ranges are live view
 state.
 
 ### Themes, display, and persistence

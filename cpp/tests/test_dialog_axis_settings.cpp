@@ -34,6 +34,7 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTabWidget>
 #include <QVariant>
 #include <QtTest>
 
@@ -114,6 +115,7 @@ using nanovna::scenario::styleOnlyAxisPreviewEdit;
 using nanovna::scenario::switchToLightTheme;
 using nanovna::scenario::tickAxisAutoRangeX;
 using nanovna::scenario::tickAxisAutoRangeY;
+using nanovna::scenario::triggerViewAction;
 using nanovna::scenario::typedRightYRangePreviewEdit;
 using nanovna::scenario::typedXRangePreviewEdit;
 using nanovna::scenario::typedYRangePreviewEdit;
@@ -193,6 +195,8 @@ private slots:
     void l1ReopenAfterDialogCloseAndLiveSweepShowsCurrentYLimits();
     void l1ReopenAfterCancelAndReplaySweepShowsCurrentYLimits();
     void l1ReopenAfterOkAndLiveSweepShowsCurrentYLimits();
+    void l1ReopenAfterCancelAndLiveSweepShowsCurrentXLimits();
+    void emptyCartesianChartListDisablesRangeControls();
     void l2LayoutChangeThenCancelKeepsRebuiltChartRange();
     void l2LayoutChangeThenWindowCloseKeepsRebuiltChartRange();
     void l2LayoutChangeThenRetypeYThenCancelKeepsRebuiltChartRange();
@@ -2288,6 +2292,204 @@ void TestDialogAxisSettings::l1ReopenAfterOkAndLiveSweepShowsCurrentYLimits()
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
+QString typeManualXOnAutoLogMag(MainWindow &window)
+{
+    return applyAxisPreviewEdit(window, visibleAxisSettingsDialog(window), typedXRangePreviewEdit());
+}
+
+QString requireLogMagAutoX(MainWindow &window, const QString &when)
+{
+    ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
+    if (chart == nullptr) {
+        return QStringLiteral("logmag pane missing %1").arg(when);
+    }
+    if (!chart->viewport().autoRangeX()) {
+        return QStringLiteral("logmag X was not auto range %1").arg(when);
+    }
+    return {};
+}
+
+QString requireLogMagXLimitsChanged(MainWindow &window, double old_min, double old_max, const QString &when)
+{
+    ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
+    if (chart == nullptr) {
+        return QStringLiteral("logmag pane missing %1").arg(when);
+    }
+    if (chart->viewport().xMin() == old_min && chart->viewport().xMax() == old_max) {
+        return QStringLiteral("logmag auto X limits did not change %1").arg(when);
+    }
+    return {};
+}
+
+QString reopenAndUntickAutoXUsesCurrentLimits(MainWindow &window)
+{
+    ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
+    if (chart == nullptr) {
+        return QStringLiteral("logmag pane missing before reopen");
+    }
+    const double current_min = chart->viewport().xMin();
+    const double current_max = chart->viewport().xMax();
+    QString error = openAxisSettingsFromView(window);
+    if (!error.isEmpty()) {
+        return error;
+    }
+    error = requireAxisDialogMatchesChart(window, kAxisPaneLogMag);
+    if (!error.isEmpty()) {
+        return error;
+    }
+    auto *dialog = visibleAxisSettingsDialog(window);
+    error = selectAxisTab(dialog, 0, QStringLiteral("X-Axis"));
+    if (!error.isEmpty()) {
+        return error;
+    }
+    error = nanovna::scenario::setCheckBox(dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX")),
+                                           false, QStringLiteral("axisAutoRangeX"));
+    if (!error.isEmpty()) {
+        return error;
+    }
+    chart = window.chartPane(kAxisPaneLogMag);
+    if (chart == nullptr) {
+        return QStringLiteral("logmag pane missing after unticking Auto Range X");
+    }
+    const auto close_enough = [](double actual, double expected) {
+        const double scale = std::max(1.0, std::abs(expected));
+        return std::abs(actual - expected) <= 1e-9 * scale;
+    };
+    if (chart->viewport().autoRangeX() || !close_enough(chart->viewport().xMin(), current_min)
+        || !close_enough(chart->viewport().xMax(), current_max)) {
+        return QStringLiteral("unticking Auto Range X did not start from the current auto-fit X limits: "
+                              "chart %1..%2 expected %3..%4")
+            .arg(QString::number(chart->viewport().xMin(), 'g', 17),
+                 QString::number(chart->viewport().xMax(), 'g', 17), QString::number(current_min, 'g', 17),
+                 QString::number(current_max, 'g', 17));
+    }
+    return requireAxisDialogMatchesChart(window, kAxisPaneLogMag);
+}
+
+void TestDialogAxisSettings::l1ReopenAfterCancelAndLiveSweepShowsCurrentXLimits()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisScenarioState(*window);
+    }
+    ChartWidget *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    double old_min = 0.0;
+    double old_max = 0.0;
+    if (error.isEmpty() && chart == nullptr) {
+        error = QStringLiteral("logmag pane missing");
+    }
+    if (error.isEmpty()) {
+        error = requireLogMagAutoX(*window, QStringLiteral("after seed"));
+    }
+    if (error.isEmpty()) {
+        old_min = chart->viewport().xMin();
+        old_max = chart->viewport().xMax();
+        error = openAxisSettingsFromView(*window);
+    }
+    if (error.isEmpty()) {
+        error = typeManualXOnAutoLogMag(*window);
+    }
+    if (error.isEmpty()) {
+        error = closeAxisSettingsDialog(visibleAxisSettingsDialog(*window),
+                                        AxisSettingsClosePath::CancelButton);
+    }
+    if (error.isEmpty()) {
+        error = requireLogMagAutoX(*window, QStringLiteral("after Cancel"));
+    }
+    if (error.isEmpty()) {
+        error = injectShiftedLiveSweep(*window);
+    }
+    if (error.isEmpty()) {
+        error = requireLogMagAutoX(*window, QStringLiteral("after shifted sweep"));
+    }
+    if (error.isEmpty()) {
+        error = requireLogMagXLimitsChanged(*window, old_min, old_max, QStringLiteral("after shifted sweep"));
+    }
+    if (error.isEmpty()) {
+        error = reopenAndUntickAutoXUsesCurrentLimits(*window);
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+QString requireAxisRangeControlsEnabled(AxisSettingsDialog *dialog, bool enabled, const QString &when)
+{
+    if (dialog == nullptr) {
+        return QStringLiteral("axis settings dialog missing %1").arg(when);
+    }
+    auto *combo = dialog->findChild<QComboBox *>(QStringLiteral("axisChartCombo"));
+    auto *tabs = dialog->findChild<QTabWidget *>(QStringLiteral("axisSettingsTabs"));
+    auto *auto_x = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"));
+    auto *auto_y = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"));
+    auto *auto_right_y = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeRightY"));
+    auto *xmin = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin"));
+    auto *xmax = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax"));
+    auto *ymin = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin"));
+    auto *ymax = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax"));
+    if (combo == nullptr || tabs == nullptr || auto_x == nullptr || auto_y == nullptr || auto_right_y == nullptr
+        || xmin == nullptr || xmax == nullptr || ymin == nullptr || ymax == nullptr) {
+        return QStringLiteral("axis range controls missing %1").arg(when);
+    }
+    if (enabled) {
+        if (combo->count() <= 0) {
+            return QStringLiteral("Chart list was empty %1").arg(when);
+        }
+        if (!combo->isEnabled() || !tabs->isTabEnabled(0) || !tabs->isTabEnabled(1) || !auto_x->isEnabled()
+            || !auto_y->isEnabled()) {
+            return QStringLiteral("range controls stayed disabled %1").arg(when);
+        }
+        return {};
+    }
+    if (combo->count() != 0) {
+        return QStringLiteral("Chart list had %1 entries %2, expected 0").arg(combo->count()).arg(when);
+    }
+    if (combo->isEnabled() || tabs->isTabEnabled(0) || tabs->isTabEnabled(1) || tabs->isTabEnabled(2)
+        || auto_x->isEnabled() || auto_y->isEnabled() || auto_right_y->isEnabled() || xmin->isEnabled()
+        || xmax->isEnabled() || ymin->isEnabled() || ymax->isEnabled()) {
+        return QStringLiteral("range controls stayed enabled with an empty Chart list %1").arg(when);
+    }
+    if (!tabs->isTabEnabled(3)) {
+        return QStringLiteral("Style / Ticks tab was disabled %1").arg(when);
+    }
+    return {};
+}
+
+void TestDialogAxisSettings::emptyCartesianChartListDisablesRangeControls()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = triggerViewAction(*window, QStringLiteral("Layout 1×1"));
+    }
+    ChartWidget *smith = window ? window->chartPane(0) : nullptr;
+    if (error.isEmpty() && (smith == nullptr || smith->hasCartesianAxes())) {
+        error = QStringLiteral("Layout 1×1 did not leave a Smith-only pane");
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    if (error.isEmpty()) {
+        error = requireAxisRangeControlsEnabled(visibleAxisSettingsDialog(*window), false,
+                                                QStringLiteral("after Layout 1×1"));
+    }
+    if (error.isEmpty()) {
+        error = triggerViewAction(*window, QStringLiteral("Layout 2×2"));
+    }
+    if (error.isEmpty() && visibleAxisSettingsDialog(*window) == nullptr) {
+        error = QStringLiteral("axis settings dialog closed after charts returned");
+    }
+    if (error.isEmpty()) {
+        error = requireAxisRangeControlsEnabled(visibleAxisSettingsDialog(*window), true,
+                                                QStringLiteral("after Layout 2×2"));
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
 void TestDialogAxisSettings::l1ReopenAfterCancelAndReplaySweepShowsCurrentYLimits()
 {
     QString error;
@@ -2408,7 +2610,8 @@ QString requireExactLogMagY(MainWindow &window, bool auto_y, double y_min, doubl
     return {};
 }
 
-QString requirePaneYRestoreEmission(const QSignalSpy &spy, int pane_index, double y_min, double y_max)
+QString requirePaneYRestoreEmission(const QSignalSpy &spy, int pane_index, bool auto_y, double y_min,
+                                    double y_max)
 {
     for (int i = 0; i < spy.count(); ++i) {
         const QList<QVariant> args = spy.at(i);
@@ -2416,19 +2619,21 @@ QString requirePaneYRestoreEmission(const QSignalSpy &spy, int pane_index, doubl
             continue;
         }
         const ChartAxisRange range = args.at(2).value<ChartAxisRange>();
-        if (range.yMin == y_min && range.yMax == y_max) {
+        if (range.autoRangeY == auto_y && range.yMin == y_min && range.yMax == y_max) {
             return {};
         }
-        return QStringLiteral("dialog restore emission for pane %1 was Y %2..%3, expected %4..%5")
+        return QStringLiteral("dialog restore emission for pane %1 was Y auto=%2 %3..%4, expected auto=%5 %6..%7")
             .arg(pane_index)
-            .arg(QString::number(range.yMin, 'g', 17), QString::number(range.yMax, 'g', 17),
-                 QString::number(y_min, 'g', 17), QString::number(y_max, 'g', 17));
+            .arg(range.autoRangeY ? QStringLiteral("true") : QStringLiteral("false"),
+                 QString::number(range.yMin, 'g', 17), QString::number(range.yMax, 'g', 17),
+                 auto_y ? QStringLiteral("true") : QStringLiteral("false"), QString::number(y_min, 'g', 17),
+                 QString::number(y_max, 'g', 17));
     }
     return QStringLiteral("dialog did not emit a pane %1 restore with apply_range true").arg(pane_index);
 }
 
-QString requirePaneRightYRestoreEmission(const QSignalSpy &spy, int pane_index, double right_y_min,
-                                         double right_y_max)
+QString requirePaneRightYRestoreEmission(const QSignalSpy &spy, int pane_index, bool auto_right_y,
+                                         double right_y_min, double right_y_max)
 {
     for (int i = 0; i < spy.count(); ++i) {
         const QList<QVariant> args = spy.at(i);
@@ -2436,12 +2641,16 @@ QString requirePaneRightYRestoreEmission(const QSignalSpy &spy, int pane_index, 
             continue;
         }
         const ChartAxisRange range = args.at(2).value<ChartAxisRange>();
-        if (range.rightYMin == right_y_min && range.rightYMax == right_y_max) {
+        if (range.autoRangeRightY == auto_right_y && range.rightYMin == right_y_min
+            && range.rightYMax == right_y_max) {
             return {};
         }
-        return QStringLiteral("dialog restore emission for pane %1 was Right Y %2..%3, expected %4..%5")
+        return QStringLiteral(
+                   "dialog restore emission for pane %1 was Right Y auto=%2 %3..%4, expected auto=%5 %6..%7")
             .arg(pane_index)
-            .arg(QString::number(range.rightYMin, 'g', 17), QString::number(range.rightYMax, 'g', 17),
+            .arg(range.autoRangeRightY ? QStringLiteral("true") : QStringLiteral("false"),
+                 QString::number(range.rightYMin, 'g', 17), QString::number(range.rightYMax, 'g', 17),
+                 auto_right_y ? QStringLiteral("true") : QStringLiteral("false"),
                  QString::number(right_y_min, 'g', 17), QString::number(right_y_max, 'g', 17));
     }
     return QStringLiteral("dialog did not emit a pane %1 restore with apply_range true").arg(pane_index);
@@ -2695,7 +2904,7 @@ void TestDialogAxisSettings::l2LayoutChangeThenRetypeYCancelEmitsRebuiltSnapshot
         } else {
             error = closeAxisSettingsDialog(dialog, AxisSettingsClosePath::CancelButton);
             if (error.isEmpty()) {
-                error = requirePaneYRestoreEmission(spy, kAxisPaneLogMag, rebuilt_min, rebuilt_max);
+                error = requirePaneYRestoreEmission(spy, kAxisPaneLogMag, true, rebuilt_min, rebuilt_max);
             }
         }
     }
@@ -2717,12 +2926,14 @@ void TestDialogAxisSettings::l2OverlayChangeThenRetypeRightYCancelEmitsUpdatedSn
         error = setLogMagOverlay(*window, OverlaySignal::S11Swr, OverlayAxis::RightY);
     }
     ChartWidget *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    bool overlay_auto = true;
     double overlay_min = 0.0;
     double overlay_max = 0.0;
     if (error.isEmpty() && (chart == nullptr || !chart->hasRightYAxis())) {
         error = QStringLiteral("logmag Right Y missing after overlay change");
     }
     if (error.isEmpty()) {
+        overlay_auto = chart->viewport().autoRangeRightY();
         overlay_min = chart->viewport().rightYMin();
         overlay_max = chart->viewport().rightYMax();
         if (overlay_min == -80.0 && overlay_max == 80.0) {
@@ -2745,7 +2956,8 @@ void TestDialogAxisSettings::l2OverlayChangeThenRetypeRightYCancelEmitsUpdatedSn
         } else {
             error = closeAxisSettingsDialog(dialog, AxisSettingsClosePath::CancelButton);
             if (error.isEmpty()) {
-                error = requirePaneRightYRestoreEmission(spy, kAxisPaneLogMag, overlay_min, overlay_max);
+                error = requirePaneRightYRestoreEmission(spy, kAxisPaneLogMag, overlay_auto, overlay_min,
+                                                         overlay_max);
             }
         }
     }
@@ -2821,7 +3033,10 @@ QString runL3SmithToCartesianClose(AxisSettingsClosePath close_path)
             // The dialog's own Cancel emission still shows the snapshot it used.
             error = closeAxisSettingsDialog(dialog, close_path);
             if (error.isEmpty()) {
-                error = requirePaneYRestoreEmission(spy, kAxisPaneLogMag, -30.0, 0.0);
+                error = requirePaneYRestoreEmission(spy, kAxisPaneLogMag, false, -30.0, 0.0);
+            }
+            if (error.isEmpty()) {
+                error = requireExactLogMagY(*window, false, -30.0, 0.0, QStringLiteral("after close"));
             }
         }
     }
