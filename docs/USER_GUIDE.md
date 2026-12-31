@@ -506,9 +506,13 @@ showing only **Smith**, the **Chart** list is empty and the range tabs and
 the selected **Chart** changes because a layout or plot-type change rebuilds
 the panes, Minimum / Maximum and **Auto Range** reload from the newly
 selected chart. While **Auto Range** is on, a sweep or other
-same-pane refresh updates that axis's greyed Minimum / Maximum to the
-chart's current limits. Axes with **Auto Range** off keep their manual
-limits, including values typed in the dialog and not yet applied. Axis
+same-pane refresh, including a gridline or other style change, updates
+that axis's greyed Minimum / Maximum to the chart's current limits,
+even if the axis was edited earlier in the dialog. Unticking
+**Auto Range** starts from those current chart limits. **Cancel**
+still restores the range the axis had when the dialog opened. Axes
+with **Auto Range** off keep their manual limits, including values
+typed in the dialog and not yet applied. Axis
 *style* (gridlines, ticks, font) persists; per-chart ranges are live view
 state.
 

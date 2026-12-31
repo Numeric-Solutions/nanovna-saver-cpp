@@ -236,18 +236,27 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
         if (old != nullptr) {
             if (axisEdited(charts_[i].pane_index, true)) {
                 merged.autoRangeX = old->range.autoRangeX;
-                merged.xMin = old->range.xMin;
-                merged.xMax = old->range.xMax;
+                // Keep the dialog's manual limits only while Auto Range is
+                // off. Once Auto Range is on, the chart's live limits win so
+                // a later sweep or style refresh cannot revive the old span.
+                if (!(old->range.autoRangeX && live.autoRangeX)) {
+                    merged.xMin = old->range.xMin;
+                    merged.xMax = old->range.xMax;
+                }
             }
             if (axisEdited(charts_[i].pane_index, false)) {
                 merged.autoRangeY = old->range.autoRangeY;
-                merged.yMin = old->range.yMin;
-                merged.yMax = old->range.yMax;
+                if (!(old->range.autoRangeY && live.autoRangeY)) {
+                    merged.yMin = old->range.yMin;
+                    merged.yMax = old->range.yMax;
+                }
             }
             if (rightYEdited(charts_[i].pane_index)) {
                 merged.autoRangeRightY = old->range.autoRangeRightY;
-                merged.rightYMin = old->range.rightYMin;
-                merged.rightYMax = old->range.rightYMax;
+                if (!(old->range.autoRangeRightY && live.autoRangeRightY)) {
+                    merged.rightYMin = old->range.rightYMin;
+                    merged.rightYMax = old->range.rightYMax;
+                }
             }
         }
         charts_[i].range = merged;
@@ -273,6 +282,9 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
             loadRangeEditors(current_range_, true);
         } else if (preview_applying_) {
             loadRangeEditors(current_range_, false);
+            // Preview reloads the merged range. Auto Range fields still have
+            // to follow the chart's live limits, not a stale manual span.
+            reloadAutoRangeDisplayFields(selected_live);
         } else {
             loadRangeEditorsForExternalAxes(current_range_, current_x_external_, current_y_external_,
                                             current_right_y_external_);

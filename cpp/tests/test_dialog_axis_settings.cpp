@@ -211,6 +211,9 @@ private slots:
     void samePaneRefreshKeepsTypedUnappliedRange();
     void samePaneSweepUpdatesAutoRangeGreyedFields();
     void samePaneSweepKeepsTypedUnappliedManualRange();
+    void editedAutoRangeFollowsLiveLimitsAfterSweepAndStyle();
+    void editedAutoRangeYAndRightYFollowLiveLimits();
+    void neverEditedAxisRetickFollowsLiveLimits();
     void selectedChartReloadDoesNotMarkDraggedXEdited();
     void layoutOneByTwoRestoresTabAndChartLimits();
     void l2LayoutChangeThenCancelKeepsRebuiltChartRange();
@@ -3709,6 +3712,329 @@ void TestDialogAxisSettings::samePaneSweepUpdatesAutoRangeGreyedFields()
             || !chart->viewport().autoRangeX() || !chart->viewport().autoRangeY()
             || !chart->viewport().autoRangeRightY())) {
         error = QStringLiteral("Cancel after an Auto Range sweep did not keep the live auto limits");
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+QString requireAxisStep(AxisSettingsDialog *dialog, ChartWidget *chart, const QString &step,
+                        const QString &min_name, const QString &max_name, const QString &expected_min,
+                        const QString &expected_max, bool x_axis, bool right_y)
+{
+    QString error = requireAxisFieldText(dialog, min_name, expected_min);
+    error = error.isEmpty() ? requireAxisFieldText(dialog, max_name, expected_max) : error;
+    if (error.isEmpty() && chart == nullptr) {
+        error = QStringLiteral("logmag pane missing");
+    }
+    if (error.isEmpty()) {
+        const double live_min = right_y ? chart->viewport().rightYMin()
+                                        : (x_axis ? chart->viewport().xMin() : chart->viewport().yMin());
+        const double live_max = right_y ? chart->viewport().rightYMax()
+                                        : (x_axis ? chart->viewport().xMax() : chart->viewport().yMax());
+        const QString live_min_text = QString::number(live_min, 'g', 12);
+        const QString live_max_text = QString::number(live_max, 'g', 12);
+        if (live_min_text != expected_min || live_max_text != expected_max) {
+            error = QStringLiteral("chart limits were %1..%2").arg(live_min_text, live_max_text);
+        }
+        if (error.isEmpty() && x_axis) {
+            bool min_ok = false;
+            bool max_ok = false;
+            const double expected_min_value = expected_min.toDouble(&min_ok);
+            const double expected_max_value = expected_max.toDouble(&max_ok);
+            if (!min_ok || !max_ok || live_min != expected_min_value || live_max != expected_max_value) {
+                error = QStringLiteral("chart X limits were %1..%2")
+                            .arg(QString::number(live_min, 'g', 17), QString::number(live_max, 'g', 17));
+            }
+        }
+    }
+    if (!error.isEmpty()) {
+        return step + QStringLiteral(": ") + error;
+    }
+    return {};
+}
+
+void TestDialogAxisSettings::editedAutoRangeFollowsLiveLimitsAfterSweepAndStyle()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisAndAutoPhaseOverlay(*window);
+    }
+    if (error.isEmpty()) {
+        error = seedManualXRange(*window, kAxisPaneLogMag, 5.0e6, 25.0e6);
+    }
+    if (error.isEmpty()) {
+        error = seedManualYRange(*window, kAxisPaneLogMag, -8.0, -2.0);
+    }
+    if (error.isEmpty()) {
+        error = seedManualRightYRange(*window, kAxisPaneLogMag, -40.0, 40.0);
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    AxisSettingsDialog *dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    ChartWidget *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("manual X"), QStringLiteral("axisXMin"),
+                                QStringLiteral("axisXMax"), QStringLiteral("5000000"), QStringLiteral("25000000"),
+                                true, false);
+    }
+    if (error.isEmpty()) {
+        error = selectAxisTab(dialog, 0, QStringLiteral("X-Axis"));
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX")),
+                                               true, QStringLiteral("axisAutoRangeX"));
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("tick Auto Range X"), QStringLiteral("axisXMin"),
+                                QStringLiteral("axisXMax"), QStringLiteral("-450000"), QStringLiteral("31450000"),
+                                true, false);
+    }
+    if (error.isEmpty()) {
+        error = injectShiftedLiveSweep(*window);
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("sweep with Auto Range X"), QStringLiteral("axisXMin"),
+                                QStringLiteral("axisXMax"), QStringLiteral("-150000"), QStringLiteral("47150000"),
+                                true, false);
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(dialog->findChild<QCheckBox *>(QStringLiteral("axisShowVerticalGrid")),
+                                               false, QStringLiteral("axisShowVerticalGrid"));
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("gridline toggle"), QStringLiteral("axisXMin"),
+                                QStringLiteral("axisXMax"), QStringLiteral("-150000"), QStringLiteral("47150000"),
+                                true, false);
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX")),
+                                               false, QStringLiteral("axisAutoRangeX"));
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("untick Auto Range X"), QStringLiteral("axisXMin"),
+                                QStringLiteral("axisXMax"), QStringLiteral("-150000"), QStringLiteral("47150000"),
+                                true, false);
+    }
+    if (error.isEmpty()) {
+        error = clickAxisDialogButton(dialog, QStringLiteral("axisSettingsReset"));
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("Reset to Defaults"), QStringLiteral("axisXMin"),
+                                QStringLiteral("axisXMax"), QStringLiteral("-150000"), QStringLiteral("47150000"),
+                                true, false);
+    }
+    if (error.isEmpty()) {
+        error = closeAxisSettingsDialog(dialog, AxisSettingsClosePath::CancelButton);
+    }
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty() && chart != nullptr
+        && (chart->viewport().autoRangeX() || chart->viewport().xMin() != 5.0e6
+            || chart->viewport().xMax() != 25.0e6)) {
+        error = QStringLiteral("Cancel did not restore the pre-dialog manual X range 5000000..25000000");
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::editedAutoRangeYAndRightYFollowLiveLimits()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisAndAutoPhaseOverlay(*window);
+    }
+    if (error.isEmpty()) {
+        error = seedManualYRange(*window, kAxisPaneLogMag, -8.0, -2.0);
+    }
+    if (error.isEmpty()) {
+        error = seedManualRightYRange(*window, kAxisPaneLogMag, -40.0, 40.0);
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    AxisSettingsDialog *dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    ChartWidget *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = selectAxisTab(dialog, 1, QStringLiteral("Y-Axis"));
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY")),
+                                               true, QStringLiteral("axisAutoRangeY"));
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("tick Auto Range Y"), QStringLiteral("axisYMin"),
+                                QStringLiteral("axisYMax"), QStringLiteral("-13.4389662049"),
+                                QStringLiteral("-4.00830874411"), false, false);
+    }
+    if (error.isEmpty()) {
+        error = selectAxisTab(dialog, 2, QStringLiteral("Right Y-Axis"));
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(
+            dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeRightY")), true,
+            QStringLiteral("axisAutoRangeRightY"));
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("tick Auto Range Right Y"),
+                                QStringLiteral("axisRightYMin"), QStringLiteral("axisRightYMax"),
+                                QStringLiteral("-31.4715562948"), QStringLiteral("76.4715562948"),
+                                false, true);
+    }
+    if (error.isEmpty()) {
+        error = injectShiftedLiveSweep(*window);
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = selectAxisTab(dialog, 1, QStringLiteral("Y-Axis"));
+    }
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("sweep with Auto Range Y"), QStringLiteral("axisYMin"),
+                                QStringLiteral("axisYMax"), QStringLiteral("-26.0482500368"),
+                                QStringLiteral("-11.259189689"), false, false);
+    }
+    if (error.isEmpty()) {
+        error = selectAxisTab(dialog, 2, QStringLiteral("Right Y-Axis"));
+    }
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("sweep with Auto Range Right Y"),
+                                QStringLiteral("axisRightYMin"), QStringLiteral("axisRightYMax"),
+                                QStringLiteral("-22.1721928878"), QStringLiteral("60.0471765389"),
+                                false, true);
+    }
+    if (error.isEmpty()) {
+        error = selectAxisTab(dialog, 1, QStringLiteral("Y-Axis"));
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(
+            dialog->findChild<QCheckBox *>(QStringLiteral("axisShowHorizontalGrid")), true,
+            QStringLiteral("axisShowHorizontalGrid"));
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("gridline toggle Right Y"),
+                                QStringLiteral("axisRightYMin"), QStringLiteral("axisRightYMax"),
+                                QStringLiteral("-22.1721928878"), QStringLiteral("60.0471765389"),
+                                false, true);
+    }
+    if (error.isEmpty()) {
+        error = selectAxisTab(dialog, 1, QStringLiteral("Y-Axis"));
+    }
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("gridline toggle Y"), QStringLiteral("axisYMin"),
+                                QStringLiteral("axisYMax"), QStringLiteral("-26.0482500368"),
+                                QStringLiteral("-11.259189689"), false, false);
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY")),
+                                               false, QStringLiteral("axisAutoRangeY"));
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("untick Auto Range Y"), QStringLiteral("axisYMin"),
+                                QStringLiteral("axisYMax"), QStringLiteral("-26.0482500368"),
+                                QStringLiteral("-11.259189689"), false, false);
+    }
+    if (error.isEmpty()) {
+        error = selectAxisTab(dialog, 2, QStringLiteral("Right Y-Axis"));
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(
+            dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeRightY")), false,
+            QStringLiteral("axisAutoRangeRightY"));
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("untick Auto Range Right Y"),
+                                QStringLiteral("axisRightYMin"), QStringLiteral("axisRightYMax"),
+                                QStringLiteral("-22.1721928878"), QStringLiteral("60.0471765389"),
+                                false, true);
+    }
+    if (error.isEmpty()) {
+        error = closeAxisSettingsDialog(dialog, AxisSettingsClosePath::CancelButton);
+    }
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty() && chart != nullptr
+        && (chart->viewport().autoRangeY() || chart->viewport().yMin() != -8.0 || chart->viewport().yMax() != -2.0
+            || chart->viewport().autoRangeRightY() || chart->viewport().rightYMin() != -40.0
+            || chart->viewport().rightYMax() != 40.0)) {
+        error = QStringLiteral("Cancel did not restore the pre-dialog manual Y and Right Y ranges");
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::neverEditedAxisRetickFollowsLiveLimits()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisAndAutoPhaseOverlay(*window);
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    AxisSettingsDialog *dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    ChartWidget *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("never-edited Auto Range X"),
+                                QStringLiteral("axisXMin"), QStringLiteral("axisXMax"), QStringLiteral("-450000"),
+                                QStringLiteral("31450000"), true, false);
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX")),
+                                               false, QStringLiteral("axisAutoRangeX"));
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("untick never-edited X"), QStringLiteral("axisXMin"),
+                                QStringLiteral("axisXMax"), QStringLiteral("-450000"), QStringLiteral("31450000"),
+                                true, false);
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX")),
+                                               true, QStringLiteral("axisAutoRangeX"));
+    }
+    if (error.isEmpty()) {
+        error = injectShiftedLiveSweep(*window);
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("retick then sweep"), QStringLiteral("axisXMin"),
+                                QStringLiteral("axisXMax"), QStringLiteral("-150000"), QStringLiteral("47150000"),
+                                true, false);
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(dialog->findChild<QCheckBox *>(QStringLiteral("axisShowVerticalGrid")),
+                                               false, QStringLiteral("axisShowVerticalGrid"));
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = requireAxisStep(dialog, chart, QStringLiteral("retick gridline toggle"), QStringLiteral("axisXMin"),
+                                QStringLiteral("axisXMax"), QStringLiteral("-150000"), QStringLiteral("47150000"),
+                                true, false);
     }
     closeAndDestroy(window);
     QVERIFY2(error.isEmpty(), qPrintable(error));
