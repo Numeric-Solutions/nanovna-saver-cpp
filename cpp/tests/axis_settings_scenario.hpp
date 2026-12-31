@@ -56,6 +56,9 @@
 #include <QTabWidget>
 #include <QWheelEvent>
 
+#include <algorithm>
+#include <cmath>
+
 namespace nanovna::scenario {
 
 inline constexpr int kAxisPaneLogMag = 1;
@@ -909,6 +912,79 @@ inline QString setLogMagOverlay(MainWindow &window, OverlaySignal signal, Overla
     }
     if (chart->overlaySettings().signal != signal) {
         return QStringLiteral("overlay signal did not stick");
+    }
+    return {};
+}
+
+inline QString requireAxisDialogMatchesChart(MainWindow &window, int pane_index)
+{
+    auto *dialog = visibleAxisSettingsDialog(window);
+    if (dialog == nullptr) {
+        return QStringLiteral("axis dialog missing while checking unit refresh");
+    }
+    if (dialog->currentPaneIndex() != pane_index) {
+        const QString selected = selectAxisChartPane(dialog, pane_index);
+        if (!selected.isEmpty()) {
+            return selected;
+        }
+    }
+    ChartWidget *chart = window.chartPane(pane_index);
+    if (chart == nullptr) {
+        return QStringLiteral("chart pane %1 missing while checking unit refresh").arg(pane_index);
+    }
+    const ChartAxisRange range = chart->cartesianAxisRange();
+    auto *auto_x = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"));
+    auto *auto_y = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"));
+    auto *xmin = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin"));
+    auto *xmax = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax"));
+    auto *ymin = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin"));
+    auto *ymax = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax"));
+    if (auto_x == nullptr || auto_y == nullptr || xmin == nullptr || xmax == nullptr || ymin == nullptr
+        || ymax == nullptr) {
+        return QStringLiteral("axis dialog range editors missing after unit change");
+    }
+    if (auto_x->isChecked() != range.autoRangeX || auto_y->isChecked() != range.autoRangeY) {
+        return QStringLiteral("axis dialog auto-range checkboxes did not refresh after unit change");
+    }
+    const auto matches = [](QLineEdit *edit, double value) {
+        double parsed = 0.0;
+        if (!AxisSettingsDialog::parseAxisNumber(edit->text(), &parsed)) {
+            return false;
+        }
+        const double scale = std::max(1.0, std::abs(value));
+        return std::abs(parsed - value) <= 1e-9 * scale;
+    };
+    if (!matches(xmin, range.xMin) || !matches(xmax, range.xMax) || !matches(ymin, range.yMin)
+        || !matches(ymax, range.yMax)) {
+        return QStringLiteral("axis dialog range editors did not refresh to the new unit: "
+                              "dialog %1..%2 / %3..%4 chart %5..%6 / %7..%8")
+            .arg(xmin->text(), xmax->text(), ymin->text(), ymax->text(),
+                 QString::number(range.xMin, 'g', 17), QString::number(range.xMax, 'g', 17),
+                 QString::number(range.yMin, 'g', 17), QString::number(range.yMax, 'g', 17));
+    }
+    return {};
+}
+
+inline QString seedManualRightYRange(MainWindow &window, int pane_index, double right_y_min,
+                                     double right_y_max)
+{
+    ChartWidget *chart = window.chartPane(pane_index);
+    if (chart == nullptr) {
+        return QStringLiteral("chart pane %1 missing").arg(pane_index);
+    }
+    if (!chart->hasRightYAxis()) {
+        return QStringLiteral("chart pane %1 has no Right Y axis").arg(pane_index);
+    }
+    ChartAxisRange range = chart->cartesianAxisRange();
+    range.autoRangeRightY = false;
+    range.rightYMin = right_y_min;
+    range.rightYMax = right_y_max;
+    range.hasRightY = true;
+    chart->applyCartesianAxisRange(range);
+    QApplication::processEvents();
+    if (chart->viewport().autoRangeRightY() || chart->viewport().rightYMin() != right_y_min
+        || chart->viewport().rightYMax() != right_y_max) {
+        return QStringLiteral("manual Right Y range did not stick on pane %1").arg(pane_index);
     }
     return {};
 }

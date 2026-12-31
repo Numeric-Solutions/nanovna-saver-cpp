@@ -82,11 +82,13 @@ using nanovna::scenario::openAxisSettingsFromChartMenu;
 using nanovna::scenario::openAxisSettingsFromView;
 using nanovna::scenario::originalsMatchSeededAxisStyle;
 using nanovna::scenario::popOutLogMagPane;
+using nanovna::scenario::requireAxisDialogMatchesChart;
 using nanovna::scenario::requireTypedAxisNumber;
 using nanovna::scenario::resetAllZoomsFromView;
 using nanovna::scenario::resetLogMagZoomFromMenu;
 using nanovna::scenario::runCancelScenario;
 using nanovna::scenario::seedAxisScenarioState;
+using nanovna::scenario::seedManualRightYRange;
 using nanovna::scenario::seedManualYRange;
 using nanovna::scenario::seededAxisScenarioStyle;
 using nanovna::scenario::selectAxisChartPane;
@@ -126,6 +128,7 @@ private slots:
     void s4ResetAllZoomsThenCancelKeepsAutoRange();
     void s5aThemeChangeThenCancelKeepsTheme();
     void s5bPlotTypeChangeThenCancelKeepsPlotType();
+    void s1CancelRestoresEditedRangesOnTwoPanes();
     void s5cYUnitsChangeThenCancelKeepsNewUnitRange();
     void s5cXUnitsChangeThenCancelKeepsNewUnitRange();
     void s5dOverlayChangeThenCancelKeepsNewRightY();
@@ -134,6 +137,7 @@ private slots:
     void s7WindowCloseDuringPreviewRestoresCommitted();
     void s7PopOutWindowCloseDuringPreviewRestoresCommitted();
     void s7CloseAfterAutoYAndSweepRestoresManualY();
+    void s7CloseAfterOverlayChangeRestoresNewRightY();
     void s8OkCommitsEditedValues();
     void s9ApplyThenEditThenCancelKeepsAppliedState();
 };
@@ -155,7 +159,11 @@ QString seedAxisAndPhaseOverlay(MainWindow &window)
     if (!error.isEmpty()) {
         return error;
     }
-    return setLogMagOverlay(window, OverlaySignal::S11Phase, OverlayAxis::RightY);
+    error = setLogMagOverlay(window, OverlaySignal::S11Phase, OverlayAxis::RightY);
+    if (!error.isEmpty()) {
+        return error;
+    }
+    return seedManualRightYRange(window, kAxisPaneLogMag, -80.0, 80.0);
 }
 
 QString runAxisCancel(const std::function<QString(MainWindow &)> &seed,
@@ -178,7 +186,8 @@ QString runAxisCancel(const std::function<QString(MainWindow &)> &seed,
 
 QString compareCloseDuringPreview(const std::function<QString(MainWindow &)> &seed,
                                   const std::function<QString(MainWindow &)> &common,
-                                  const std::function<QString(MainWindow &)> &during_preview)
+                                  const std::function<QString(MainWindow &)> &during_preview,
+                                  const AxisPreviewEdit &edit = styleOnlyAxisPreviewEdit())
 {
     QString error;
     SnapshotPair control;
@@ -219,7 +228,7 @@ QString compareCloseDuringPreview(const std::function<QString(MainWindow &)> &se
             error = openAxisSettingsFromView(*window);
         }
         if (error.isEmpty()) {
-            error = applyAxisPreviewEdit(*window, visibleAxisSettingsDialog(*window), styleOnlyAxisPreviewEdit());
+            error = applyAxisPreviewEdit(*window, visibleAxisSettingsDialog(*window), edit);
         }
         if (error.isEmpty() && during_preview) {
             error = during_preview(*window);
@@ -538,13 +547,41 @@ void TestDialogAxisSettings::s5bPlotTypeChangeThenCancelKeepsPlotType()
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
+void TestDialogAxisSettings::s1CancelRestoresEditedRangesOnTwoPanes()
+{
+    const QString error = runCancelScenario(
+        [](MainWindow &window) { return seedAxisScenarioState(window); }, {},
+        [](MainWindow &window) { return openAxisSettingsFromView(window); },
+        [](MainWindow &window) {
+            QString edit_error =
+                applyAxisPreviewEdit(window, visibleAxisSettingsDialog(window), defaultAxisPreviewEdit());
+            if (!edit_error.isEmpty()) {
+                return edit_error;
+            }
+            AxisPreviewEdit tdr;
+            tdr.pane_index = kAxisPaneTdr;
+            tdr.uncheck_auto_x = 1;
+            tdr.x_min = QStringLiteral("1 m");
+            tdr.x_max = QStringLiteral("8 m");
+            return applyAxisPreviewEdit(window, visibleAxisSettingsDialog(window), tdr);
+        },
+        {},
+        [](MainWindow &window) {
+            return closeAxisSettingsDialog(visibleAxisSettingsDialog(window),
+                                           AxisSettingsClosePath::CancelButton);
+        },
+        axisSnapshotHook());
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
 void TestDialogAxisSettings::s5cYUnitsChangeThenCancelKeepsNewUnitRange()
 {
     const QString error =
         runAxisCancel([](MainWindow &window) { return seedAxisAndManualY(window); },
                       [](MainWindow &window) { return changeLogMagYUnitsToLinear(window); },
                       [](MainWindow &window) { return openAxisSettingsFromView(window); },
-                      manualYRangePreviewEdit(), AxisSettingsClosePath::CancelButton);
+                      manualYRangePreviewEdit(), AxisSettingsClosePath::CancelButton,
+                      [](MainWindow &window) { return requireAxisDialogMatchesChart(window, kAxisPaneLogMag); });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -559,14 +596,14 @@ void TestDialogAxisSettings::s5cXUnitsChangeThenCancelKeepsNewUnitRange()
         runAxisCancel([](MainWindow &window) { return seedAxisScenarioState(window); },
                       [](MainWindow &window) { return changeTdrXUnitsToFeet(window); },
                       [](MainWindow &window) { return openAxisSettingsFromView(window); }, edit,
-                      AxisSettingsClosePath::CancelButton);
+                      AxisSettingsClosePath::CancelButton,
+                      [](MainWindow &window) { return requireAxisDialogMatchesChart(window, kAxisPaneTdr); });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogAxisSettings::s5dOverlayChangeThenCancelKeepsNewRightY()
 {
     AxisPreviewEdit edit = defaultAxisPreviewEdit();
-    edit.uncheck_auto_right_y = 1;
     edit.right_y_min = QStringLiteral("-10");
     edit.right_y_max = QStringLiteral("10");
     const QString error = runAxisCancel(
@@ -729,6 +766,20 @@ void TestDialogAxisSettings::s7CloseAfterAutoYAndSweepRestoresManualY()
         [](MainWindow &window) { return seedAxisAndManualY(window); },
         [](MainWindow &window) { return injectShiftedLiveSweep(window); },
         [](MainWindow &window) { return tickAxisAutoRangeY(window); });
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::s7CloseAfterOverlayChangeRestoresNewRightY()
+{
+    AxisPreviewEdit edit = defaultAxisPreviewEdit();
+    edit.right_y_min = QStringLiteral("-10");
+    edit.right_y_max = QStringLiteral("10");
+    const QString error = compareCloseDuringPreview(
+        [](MainWindow &window) { return seedAxisAndPhaseOverlay(window); },
+        [](MainWindow &window) {
+            return setLogMagOverlay(window, OverlaySignal::S11Swr, OverlayAxis::RightY);
+        },
+        {}, edit);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
