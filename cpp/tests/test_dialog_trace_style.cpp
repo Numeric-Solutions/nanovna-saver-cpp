@@ -53,6 +53,7 @@ using nanovna::scenario::clearProcessSettings;
 using nanovna::scenario::clickDialogButton;
 using nanovna::scenario::closeAndDestroy;
 using nanovna::scenario::closeTraceStyleDialog;
+using nanovna::scenario::hidePrimaryTraceFromContextMenu;
 using nanovna::scenario::diffUiSnapshots;
 using nanovna::scenario::diffUiSnapshotsPair;
 using nanovna::scenario::diffUiSnapshotsPrefix;
@@ -100,6 +101,8 @@ private slots:
     void s3ResetThenCancelRestoresControlState();
     void s8OkCommitsEditedValues();
     void s9ApplyThenEditThenCancelKeepsAppliedState();
+    void cancelScenarioRejectsMissingSteps();
+    void s4HideQuickEditDuringPreviewKeepsHideAndRestoresPreview();
 };
 
 namespace {
@@ -693,6 +696,10 @@ void TestDialogTraceStyle::s9ApplyThenEditThenCancelKeepsAppliedState()
     clearProcessSettings();
 
     auto window = makeScenarioWindow(&error);
+    if (!error.isEmpty()) {
+        closeAndDestroy(window);
+        QVERIFY2(false, qPrintable(error));
+    }
     if (error.isEmpty()) {
         error = seedDistinctScenarioState(*window);
     }
@@ -726,6 +733,42 @@ void TestDialogTraceStyle::s9ApplyThenEditThenCancelKeepsAppliedState()
         error = diffUiSnapshotsPair(expected.live, actual.live, expected.restored, actual.restored,
                                     QStringLiteral("Apply then Cancel"));
     }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogTraceStyle::cancelScenarioRejectsMissingSteps()
+{
+    const auto seed = [](MainWindow &window) { return seedDistinctScenarioState(window); };
+    const auto open = [](MainWindow &window) { return openTraceStyleFromView(window); };
+    const auto edit = [](MainWindow &) { return QString(); };
+    const auto close = [](MainWindow &window) {
+        return closeTraceStyleDialog(visibleTraceStyleDialog(window), TraceStyleClosePath::CancelButton);
+    };
+    const QString missing_open = runCancelScenario(seed, {}, {}, edit, {}, close);
+    QVERIFY2(missing_open.contains(QStringLiteral("missing the open step")), qPrintable(missing_open));
+    const QString missing_edit = runCancelScenario(seed, {}, open, {}, {}, close);
+    QVERIFY2(missing_edit.contains(QStringLiteral("missing the edit step")), qPrintable(missing_edit));
+    const QString missing_close = runCancelScenario(seed, {}, open, edit, {}, {});
+    QVERIFY2(missing_close.contains(QStringLiteral("missing the close step")), qPrintable(missing_close));
+}
+
+void TestDialogTraceStyle::s4HideQuickEditDuringPreviewKeepsHideAndRestoresPreview()
+{
+    TraceStyleEdit edit;
+    edit.line_width = QStringLiteral("4.5");
+    edit.line_style = static_cast<int>(LineStyle::Dotted);
+    const QString error = runCancelScenario(
+        [](MainWindow &window) { return seedDistinctScenarioState(window); },
+        [](MainWindow &window) { return hidePrimaryTraceFromContextMenu(window, 1); },
+        [](MainWindow &window) { return openTraceStyleFromView(window); },
+        [&edit](MainWindow &window) {
+            TraceStyleSet expected = seededTraceStyles();
+            return applyTraceStyleEdit(window, visibleTraceStyleDialog(window), edit, &expected);
+        },
+        {},
+        [](MainWindow &window) {
+            return closeTraceStyleDialog(visibleTraceStyleDialog(window), TraceStyleClosePath::CancelButton);
+        });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 

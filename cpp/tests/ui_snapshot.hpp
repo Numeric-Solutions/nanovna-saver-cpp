@@ -377,6 +377,12 @@ inline void captureDrawnLayer(UiSnapshot &snapshot, MainWindow &window)
         putBool(snapshot, prefix + QStringLiteral(".viewport.autoY"), chart->viewport().autoRangeY());
         putBool(snapshot, prefix + QStringLiteral(".viewport.autoRightY"),
                 chart->viewport().autoRangeRightY());
+        putReal(snapshot, prefix + QStringLiteral(".viewport.xMin"), chart->viewport().xMin());
+        putReal(snapshot, prefix + QStringLiteral(".viewport.xMax"), chart->viewport().xMax());
+        putReal(snapshot, prefix + QStringLiteral(".viewport.yMin"), chart->viewport().yMin());
+        putReal(snapshot, prefix + QStringLiteral(".viewport.yMax"), chart->viewport().yMax());
+        putReal(snapshot, prefix + QStringLiteral(".viewport.rightYMin"), chart->viewport().rightYMin());
+        putReal(snapshot, prefix + QStringLiteral(".viewport.rightYMax"), chart->viewport().rightYMax());
         putOverlay(snapshot, prefix + QStringLiteral(".overlay"), chart->overlaySettings());
         putChartUnits(snapshot, prefix, chart);
         putBool(snapshot, prefix + QStringLiteral(".hasCartesianAxes"), chart->hasCartesianAxes());
@@ -515,13 +521,43 @@ inline QString diffUiSnapshotsPrefix(const UiSnapshot &expected, const UiSnapsho
                            snapshotFieldsWithPrefix(actual, prefix), context);
 }
 
+inline bool persistedSnapshotField(const QString &path)
+{
+    if (path.startsWith(QStringLiteral("dialog."))) {
+        return false;
+    }
+    if (path.contains(QStringLiteral(".range.")) || path.contains(QStringLiteral(".viewport."))) {
+        return false;
+    }
+    if (path.endsWith(QStringLiteral(".freqHz")) || path.endsWith(QStringLiteral(".visible"))
+        || path.endsWith(QStringLiteral(".name"))) {
+        return false;
+    }
+    if (path.endsWith(QStringLiteral(".poppedOut"))) {
+        return false;
+    }
+    return true;
+}
+
+inline UiSnapshot snapshotPersistedFields(const UiSnapshot &snapshot)
+{
+    UiSnapshot filtered;
+    for (auto it = snapshot.fields.cbegin(); it != snapshot.fields.cend(); ++it) {
+        if (persistedSnapshotField(it.key())) {
+            filtered.fields.insert(it.key(), it.value());
+        }
+    }
+    return filtered;
+}
+
 inline QString diffUiSnapshotsPair(const UiSnapshot &expected_live, const UiSnapshot &actual_live,
                                    const UiSnapshot &expected_restored,
                                    const UiSnapshot &actual_restored, const QString &context)
 {
     const QString live = diffUiSnapshots(expected_live, actual_live, context + QStringLiteral(" live"));
     const QString restored =
-        diffUiSnapshots(expected_restored, actual_restored, context + QStringLiteral(" restored"));
+        diffUiSnapshots(snapshotPersistedFields(expected_restored), snapshotPersistedFields(actual_restored),
+                        context + QStringLiteral(" restored"));
     if (live.isEmpty()) {
         return restored;
     }

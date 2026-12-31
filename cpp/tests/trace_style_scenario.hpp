@@ -115,6 +115,21 @@ inline QString saveLayoutTwoByTwo(MainWindow &window)
     return triggerViewAction(window, QStringLiteral("Layout 2×2"));
 }
 
+inline QString hidePrimaryTraceFromContextMenu(MainWindow &window, int pane_index = 1)
+{
+    ChartWidget *chart = window.chartPane(pane_index);
+    if (chart == nullptr) {
+        return QStringLiteral("chart pane %1 missing").arg(pane_index);
+    }
+    QMenu menu;
+    chart->fillTraceContextMenu(&menu, TraceStyleSlot::Primary);
+    QAction *hide = menu.findChild<QAction *>(QStringLiteral("traceContextHide"));
+    if (hide == nullptr) {
+        hide = findMenuAction(&menu, QStringLiteral("Hide %1").arg(chart->traceContextTitle(TraceStyleSlot::Primary)));
+    }
+    return triggerEnabledAction(hide, QStringLiteral("trace Hide"));
+}
+
 inline QString selectTraceListRow(TraceStyleDialog *dialog, TraceStyleSlot slot)
 {
     if (dialog == nullptr) {
