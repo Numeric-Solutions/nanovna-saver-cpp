@@ -144,7 +144,8 @@ Then:
   from disagreeing about whether calibration is applied.
 - **Save .cal** / **Load .cal** — calibration files; `.cal` is appended
   whenever the filename does not already end in `.cal`. A successful
-  **Save .cal** applies the typed standard parameters. **Cancel** and a
+  **Save .cal** updates the working calibration with the typed standard
+  parameters; press **Apply** to correct sweeps. **Cancel** and a
   failed save leave the calibration unchanged. A failed save shows an
   error and leaves the existing file unchanged. Saving needs write access
   to the folder, because the file is written through a temporary file; a

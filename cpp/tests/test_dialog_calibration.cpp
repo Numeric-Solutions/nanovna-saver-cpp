@@ -40,6 +40,7 @@
 #include <QToolBar>
 #include <QtTest>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <utility>
@@ -118,8 +119,6 @@ const QByteArray kLiteralCalFile =
                       "1000000 -1 0 1 0 0 0\n"
                       "2000000 -1 0 1 0 0 0\n");
 
-const QString kCancelCwdFileName = QStringLiteral("save-cal-cancel-cwd.cal");
-
 QByteArray normalizedNewlines(QByteArray bytes)
 {
     bytes.replace("\r\n", "\n");
@@ -178,24 +177,23 @@ private:
     bool armed_ = false;
 };
 
-class RemoveFile
+class RestoreCurrentDir
 {
 public:
-    explicit RemoveFile(QString path)
-        : path_(std::move(path))
+    RestoreCurrentDir()
+        : previous_(QDir::currentPath())
     {
-        QFile::remove(path_);
     }
 
-    ~RemoveFile() { QFile::remove(path_); }
+    ~RestoreCurrentDir() { QDir::setCurrent(previous_); }
 
-    RemoveFile(const RemoveFile &) = delete;
-    RemoveFile &operator=(const RemoveFile &) = delete;
+    RestoreCurrentDir(const RestoreCurrentDir &) = delete;
+    RestoreCurrentDir &operator=(const RestoreCurrentDir &) = delete;
 
-    [[nodiscard]] const QString &path() const { return path_; }
+    bool enter(const QString &path) { return QDir::setCurrent(path); }
 
 private:
-    QString path_;
+    QString previous_;
 };
 
 QString realText(double value)
@@ -221,14 +219,16 @@ QString requireReal(double actual, double expected, const QString &name)
 
 QString requireNearReal(double actual, double expected, const QString &name)
 {
-    // Calculated terms can differ by a few ULPs across compilers and libm.
-    // 1e-12 is far below the gap between these PARAMS terms and the ideal
-    // terms produced by saving before the typed parameters are applied.
+    // Same error-term tolerance as test_calibration.cpp: 1e-12 absolute and
+    // 1e-10 relative. That is the documented calibration tolerance, and it
+    // still rejects the ideal terms from saving before applying parameters.
     constexpr double kAbsTol = 1e-12;
+    constexpr double kRelTol = 1e-10;
     if (std::isnan(actual) || std::isnan(expected)) {
         return requireReal(actual, expected, name);
     }
-    if (std::abs(actual - expected) <= kAbsTol) {
+    const double diff = std::abs(actual - expected);
+    if (diff <= kAbsTol || diff <= kRelTol * std::max(std::abs(actual), std::abs(expected))) {
         return {};
     }
     return QStringLiteral("%1: expected %2 got %3").arg(name, realText(expected), realText(actual));
@@ -563,7 +563,7 @@ QString setSaveDialogFileName(QFileDialog *file_dialog, const QString &directory
     return {};
 }
 
-QString answerOverwritePrompt(bool overwrite)
+QString answerOverwritePrompt()
 {
     auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
     if (box == nullptr) {
@@ -572,12 +572,11 @@ QString answerOverwritePrompt(bool overwrite)
     if (!box->text().contains(QStringLiteral("already exists. Overwrite?"))) {
         return QStringLiteral("overwrite prompt text was %1").arg(box->text());
     }
-    QAbstractButton *button = box->button(overwrite ? QMessageBox::Yes : QMessageBox::No);
+    QAbstractButton *button = box->button(QMessageBox::No);
     if (button == nullptr) {
         box->reject();
         QApplication::processEvents();
-        return overwrite ? QStringLiteral("overwrite prompt has no Yes button")
-                         : QStringLiteral("overwrite prompt has no No button");
+        return QStringLiteral("overwrite prompt has no No button");
     }
     button->click();
     QApplication::processEvents();
@@ -612,7 +611,7 @@ QString clickSaveCal(CalibrationDialog &dialog, SaveDialogAction action, const Q
             prompt_error = QStringLiteral("overwrite prompt did not open");
             return;
         }
-        prompt_error = answerOverwritePrompt(false);
+        prompt_error = answerOverwritePrompt();
     });
     ModalScenarioWatch watch;
     watch.start([&]() -> QString {
@@ -786,8 +785,13 @@ void TestDialogCalibration::saveCalCancelLeavesWorkingCalibrationUnchanged()
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    RemoveFile cwd_file(QDir::current().filePath(kCancelCwdFileName));
-    error = clickSaveCal(*dialog, SaveDialogAction::Cancel, dir.path(), kCancelCwdFileName);
+    QTemporaryDir cwd;
+    QVERIFY(cwd.isValid());
+    RestoreCurrentDir restore_cwd;
+    QVERIFY2(restore_cwd.enter(cwd.path()), "could not enter an empty temporary working directory");
+    QVERIFY2(QDir(cwd.path()).entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot).isEmpty(),
+             "temporary working directory was not empty");
+    error = clickSaveCal(*dialog, SaveDialogAction::Cancel, dir.path(), QStringLiteral("cancelled.cal"));
     QVERIFY2(error.isEmpty(), qPrintable(error));
 
     QCOMPARE(workingCalibrationFingerprint(controller->workingCalibration()), before_cal);
@@ -803,8 +807,8 @@ void TestDialogCalibration::saveCalCancelLeavesWorkingCalibrationUnchanged()
     QVERIFY2(error.isEmpty(), qPrintable(error));
     QVERIFY2(QDir(dir.path()).entryList(QDir::Files | QDir::NoDotAndDotDot).isEmpty(),
              "cancelled Save .cal wrote a file");
-    QVERIFY(!QFile::exists(dir.filePath(kCancelCwdFileName)));
-    QVERIFY2(!QFile::exists(cwd_file.path()), "cancelled Save .cal wrote a file in the working directory");
+    QVERIFY2(QDir(cwd.path()).entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot).isEmpty(),
+             "cancelled Save .cal wrote a file in the working directory");
 
     closeAndDestroy(window);
 }
