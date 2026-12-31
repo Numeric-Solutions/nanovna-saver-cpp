@@ -140,8 +140,9 @@ Then:
   stay in the dialog, so **Apply** after **Stop** uses those values.
   After Stop, while the sweep is still stopping, Apply reports “The
   sweep is still stopping. Try again when it finishes.”
-- **Reset** — clear captured standards and calibration, and restore the
-  default short delay of -34.2 ps. While a sweep is
+- **Reset** — clear captured standards and calibration, and restore all
+  standard parameters, including the default short delay of -34.2 ps
+  and the default open delay of 0 ps. While a sweep is
   running, Reset reports “Stop the sweep first”. After Stop, while the
   sweep is still stopping, Reset reports “The sweep is still stopping.
   Try again when it finishes.” That keeps the status bar and saved data
@@ -154,8 +155,8 @@ Then:
   error and leaves the existing file unchanged. Saving needs write access
   to the folder, because the file is written through a temporary file; a
   `.cal` in a read-only folder cannot be overwritten. The `.cal` file
-  stores the measured standards. Loading keeps the current standard
-  delays, including the -34.2 ps Reset default.
+  stores the measured standards. Loading keeps the current L/C/R values,
+  delays, and ideal flags, including the -34.2 ps Reset default.
   While a sweep is running, Load reports “Stop the sweep first”. After
   Stop, while the sweep is still stopping, Load reports “The sweep is
   still stopping. Try again when it finishes.”

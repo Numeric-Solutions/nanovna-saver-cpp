@@ -423,9 +423,10 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   save of the typed parameters, failed write, declined overwrite,
   incomplete standards, refused Apply during a Continuous sweep, refused
   Apply while the sweep is still stopping, a Stop/Apply loop that never
-  applies the previous parameters, Reset of the -34.2 ps short delay,
-  `.cal` load of files that do not store that delay, and empty-directory
-  checks that include hidden files
+  applies the previous parameters, Reset of the -34.2 ps short delay
+  and the 0 ps open delay, `.cal` load of files that do not store
+  those delays, and empty-directory checks that include hidden files
+  and directories
 - `test_help_about` — Help → About rich text and links, Help → User Guide
   action wiring, and URL open without spawning a browser
 - `test_menu_tooltips` — menu action tooltips on the menu bar and chart

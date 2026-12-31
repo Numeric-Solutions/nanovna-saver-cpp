@@ -43,7 +43,6 @@ VnaController::VnaController(QObject *parent)
     working_cal_.cal_element.short_state = QStringLiteral("IDEAL");
     working_cal_.cal_element.open_state = QStringLiteral("IDEAL");
     working_cal_.cal_element.load_state = QStringLiteral("IDEAL");
-    working_cal_.cal_element.short_length = -34.2e-12;
     markers_.addMarker(10000000, {}, QStringLiteral("M1"));
     markers_.addMarker(20000000, {}, QStringLiteral("M2"));
     ensureThread();
