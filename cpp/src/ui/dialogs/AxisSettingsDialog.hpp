@@ -54,6 +54,7 @@ public:
     void refreshCharts(const QVector<AxisDialogChart> &charts);
     void focusChartAndAxis(int pane_index, int axis);
     void beginEdit();
+    void endEdit();
     void clearRangeEdited(int pane_index);
     void retakePaneSnapshot(int pane_index, const ChartAxisRange &range);
     void refreshRightYAvailability(int pane_index, const ChartAxisRange &range);
@@ -110,7 +111,7 @@ private:
     AxisStyleSettings original_style_{};
     AxisStyleSettings current_style_{};
     QVector<AxisDialogChart> charts_;
-    QVector<ChartAxisRange> original_ranges_;
+    QHash<int, ChartAxisRange> original_ranges_;
     QHash<int, bool> x_edited_;
     QHash<int, bool> y_edited_;
     QHash<int, bool> right_y_edited_;

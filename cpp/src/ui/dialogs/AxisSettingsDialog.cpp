@@ -167,7 +167,7 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
         original_style_ = current_style_;
         original_ranges_.clear();
         for (const AxisDialogChart &chart : charts_) {
-            original_ranges_.push_back(chart.range);
+            original_ranges_.insert(chart.pane_index, chart.range);
         }
         clearEditedFlags();
         emit settingsCommitted(current_style_);
@@ -307,15 +307,18 @@ void AxisSettingsDialog::beginEdit()
     original_ranges_.clear();
     original_ranges_.reserve(charts_.size());
     for (const AxisDialogChart &chart : charts_) {
-        original_ranges_.push_back(chart.range);
+        original_ranges_.insert(chart.pane_index, chart.range);
     }
-    x_edited_.clear();
-    y_edited_.clear();
-    right_y_edited_.clear();
+    clearEditedFlags();
     last_live_ranges_.clear();
     for (const AxisDialogChart &chart : charts_) {
         last_live_ranges_.insert(chart.pane_index, chart.range);
     }
+}
+
+void AxisSettingsDialog::endEdit()
+{
+    clearEditedFlags();
 }
 
 void AxisSettingsDialog::clearRangeEdited(int pane_index)
@@ -336,12 +339,10 @@ void AxisSettingsDialog::retakePaneSnapshot(int pane_index, const ChartAxisRange
 {
     clearRangeEdited(pane_index);
     last_live_ranges_.insert(pane_index, range);
+    original_ranges_.insert(pane_index, range);
     for (int i = 0; i < charts_.size(); ++i) {
         if (charts_[i].pane_index == pane_index) {
             charts_[i].range = range;
-            if (i < original_ranges_.size()) {
-                original_ranges_[i] = range;
-            }
             break;
         }
     }
@@ -360,12 +361,12 @@ void AxisSettingsDialog::refreshRightYAvailability(int pane_index, const ChartAx
             charts_[i].range.autoRangeRightY = range.autoRangeRightY;
             charts_[i].range.rightYMin = range.rightYMin;
             charts_[i].range.rightYMax = range.rightYMax;
-            if (i < original_ranges_.size()) {
-                original_ranges_[i].hasRightY = range.hasRightY;
-                original_ranges_[i].autoRangeRightY = range.autoRangeRightY;
-                original_ranges_[i].rightYMin = range.rightYMin;
-                original_ranges_[i].rightYMax = range.rightYMax;
-            }
+            ChartAxisRange snapshot = original_ranges_.value(pane_index);
+            snapshot.hasRightY = range.hasRightY;
+            snapshot.autoRangeRightY = range.autoRangeRightY;
+            snapshot.rightYMin = range.rightYMin;
+            snapshot.rightYMax = range.rightYMax;
+            original_ranges_.insert(pane_index, snapshot);
             break;
         }
     }
@@ -546,7 +547,7 @@ void AxisSettingsDialog::resetToDefaults()
 void AxisSettingsDialog::revertAndReject()
 {
     setStyle(original_style_);
-    for (int i = 0; i < charts_.size() && i < original_ranges_.size(); ++i) {
+    for (int i = 0; i < charts_.size(); ++i) {
         const int pane_index = charts_[i].pane_index;
         const bool restore_x = axisEdited(pane_index, true);
         const bool restore_y = axisEdited(pane_index, false);
@@ -554,9 +555,12 @@ void AxisSettingsDialog::revertAndReject()
         if (!restore_x && !restore_y && !restore_right_y) {
             continue;
         }
+        if (!original_ranges_.contains(pane_index)) {
+            continue;
+        }
         const ChartAxisRange live = last_live_ranges_.value(pane_index, charts_[i].range);
-        const ChartAxisRange restored =
-            restoreEditedChartAxes(live, original_ranges_[i], restore_x, restore_y, restore_right_y);
+        const ChartAxisRange restored = restoreEditedChartAxes(
+            live, original_ranges_.value(pane_index), restore_x, restore_y, restore_right_y);
         charts_[i].range = restored;
         preview_applying_ = true;
         emit previewChanged(original_style_, pane_index, restored, true);
