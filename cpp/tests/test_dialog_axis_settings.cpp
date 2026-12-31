@@ -206,9 +206,10 @@ private slots:
     void selectedChartChangeReloadsRightYAndAutoRange();
     void selectedChartChangeThenTypeYCancelRestoresEditedAxis();
     void layoutOneByTwoThenTypeYCancelKeepsRebuiltRange();
-    void selectedChartChangeViaPopOutDockReloadsIfSelectionMoves();
-    void selectedChartChangeViaOverlayReloadsIfSelectionMoves();
+    void poppedOutPaneSmithChangeShowsRemainingChartLimits();
+    void overlayChangeKeepsSelectedPaneAndRightYFields();
     void samePaneRefreshKeepsTypedUnappliedRange();
+    void selectedChartReloadDoesNotMarkDraggedXEdited();
     void layoutOneByTwoRestoresTabAndChartLimits();
     void l2LayoutChangeThenCancelKeepsRebuiltChartRange();
     void l2LayoutChangeThenWindowCloseKeepsRebuiltChartRange();
@@ -3295,23 +3296,6 @@ void TestDialogAxisSettings::l3SmithToCartesianThenDialogCloseRestoresByPane()
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
-QString requireDialogMatchesSelectedChart(MainWindow &window, const QString &when)
-{
-    auto *dialog = visibleAxisSettingsDialog(window);
-    if (dialog == nullptr) {
-        return QStringLiteral("axis settings dialog missing %1").arg(when);
-    }
-    const int pane = dialog->currentPaneIndex();
-    if (pane < 0) {
-        return QStringLiteral("axis settings dialog has no selected chart %1").arg(when);
-    }
-    const QString match = requireAxisDialogMatchesChart(window, pane);
-    if (!match.isEmpty()) {
-        return QStringLiteral("%1: %2").arg(when, match);
-    }
-    return {};
-}
-
 void TestDialogAxisSettings::selectedChartChangeReloadsRightYAndAutoRange()
 {
     QString error;
@@ -3437,7 +3421,50 @@ void TestDialogAxisSettings::layoutOneByTwoThenTypeYCancelKeepsRebuiltRange()
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
-void TestDialogAxisSettings::selectedChartChangeViaPopOutDockReloadsIfSelectionMoves()
+void TestDialogAxisSettings::poppedOutPaneSmithChangeShowsRemainingChartLimits()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    AxisSettingsDialog *dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    if (error.isEmpty()) {
+        error = selectAxisChartPane(dialog, kAxisPaneTdr);
+    }
+    if (error.isEmpty() && window) {
+        window->popOutChartPane(kAxisPaneTdr);
+        QApplication::processEvents();
+        if (!window->isChartPanePoppedOut(kAxisPaneTdr)) {
+            error = QStringLiteral("pane 3 did not pop out");
+        }
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::prepareCartesianPane(*window, kAxisPaneTdr);
+    }
+    if (error.isEmpty()) {
+        error = changeTdrPlotTypeToSmith(*window);
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    ChartWidget *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty() && (dialog == nullptr || chart == nullptr || !chart->hasCartesianAxes())) {
+        error = QStringLiteral("popped-out pane 3 Smith change did not leave a Cartesian pane 1");
+    }
+    if (error.isEmpty() && dialog->currentPaneIndex() != kAxisPaneLogMag) {
+        error = QStringLiteral("selected chart did not change to pane %1 after popped-out pane 3 became Smith")
+                    .arg(kAxisPaneLogMag);
+    }
+    if (error.isEmpty()) {
+        error = requireAxisDialogMatchesChart(*window, kAxisPaneLogMag);
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::overlayChangeKeepsSelectedPaneAndRightYFields()
 {
     QString error;
     auto window = makeScenarioWindow();
@@ -3451,96 +3478,88 @@ void TestDialogAxisSettings::selectedChartChangeViaPopOutDockReloadsIfSelectionM
     if (error.isEmpty()) {
         error = selectAxisChartPane(dialog, kAxisPaneTdr);
     }
-    const int pane_before_popout = dialog != nullptr ? dialog->currentPaneIndex() : -1;
-    if (error.isEmpty() && window) {
-        window->popOutChartPane(kAxisPaneTdr);
-        QApplication::processEvents();
-        if (!window->isChartPanePoppedOut(kAxisPaneTdr)) {
-            error = QStringLiteral("pane 3 did not pop out");
-        }
+    auto *right_min = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMin"))
+                                        : nullptr;
+    auto *right_max = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMax"))
+                                        : nullptr;
+    QString right_min_before;
+    QString right_max_before;
+    if (error.isEmpty() && (dialog == nullptr || dialog->currentPaneIndex() != kAxisPaneTdr)) {
+        error = QStringLiteral("Axis Settings did not select pane %1 before the overlay change")
+                    .arg(kAxisPaneTdr);
     }
-    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
-    if (error.isEmpty() && dialog == nullptr) {
-        error = QStringLiteral("axis settings dialog closed after pop-out");
-    }
-    if (error.isEmpty() && dialog->currentPaneIndex() != pane_before_popout) {
-        error = requireDialogMatchesSelectedChart(*window, QStringLiteral("after pop-out moved the selection"));
-    } else if (error.isEmpty()) {
-        error = requireAxisDialogMatchesChart(*window, kAxisPaneTdr);
-    }
-    if (error.isEmpty() && window) {
-        window->dockChartPane(kAxisPaneTdr);
-        QApplication::processEvents();
-        if (window->isChartPanePoppedOut(kAxisPaneTdr)) {
-            error = QStringLiteral("pane 3 did not dock");
-        }
-    }
-    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
-    if (error.isEmpty() && dialog == nullptr) {
-        error = QStringLiteral("axis settings dialog closed after dock");
-    }
-    if (error.isEmpty() && dialog->currentPaneIndex() != kAxisPaneTdr) {
-        error = requireDialogMatchesSelectedChart(*window, QStringLiteral("after dock moved the selection"));
-    } else if (error.isEmpty()) {
-        error = requireAxisDialogMatchesChart(*window, kAxisPaneTdr);
+    if (error.isEmpty() && (right_min == nullptr || right_max == nullptr)) {
+        error = QStringLiteral("Right Y editors missing before the overlay change");
     }
     if (error.isEmpty()) {
-        error = popOutLogMagPane(*window);
+        right_min_before = right_min->text();
+        right_max_before = right_max->text();
+        error = setLogMagOverlay(*window, OverlaySignal::S21Phase, OverlayAxis::RightY);
     }
     dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
-    if (error.isEmpty() && dialog != nullptr && dialog->currentPaneIndex() != kAxisPaneTdr) {
-        error = requireDialogMatchesSelectedChart(*window,
-                                                  QStringLiteral("after popping out pane 1 moved the selection"));
-    } else if (error.isEmpty()) {
-        error = requireAxisDialogMatchesChart(*window, kAxisPaneTdr);
+    right_min = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMin")) : nullptr;
+    right_max = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMax")) : nullptr;
+    if (error.isEmpty() && (dialog == nullptr || dialog->currentPaneIndex() != kAxisPaneTdr)) {
+        error = QStringLiteral("overlay change on pane 1 moved Axis Settings off pane %1").arg(kAxisPaneTdr);
+    }
+    if (error.isEmpty()
+        && (right_min == nullptr || right_max == nullptr || right_min->text() != right_min_before
+            || right_max->text() != right_max_before)) {
+        error = QStringLiteral("overlay change on pane 1 overwrote pane 3 Right Y fields %1..%2, expected %3..%4")
+                    .arg(right_min != nullptr ? right_min->text() : QStringLiteral("<missing>"),
+                         right_max != nullptr ? right_max->text() : QStringLiteral("<missing>"),
+                         right_min_before, right_max_before);
     }
     closeAndDestroy(window);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
-void TestDialogAxisSettings::selectedChartChangeViaOverlayReloadsIfSelectionMoves()
+QString typeUnappliedDash(QLineEdit *edit, const QString &name, bool leave_focus)
 {
-    QString error;
-    auto window = makeScenarioWindow();
-    if (error.isEmpty()) {
-        error = seedAxisScenarioState(*window);
+    if (edit == nullptr) {
+        return QStringLiteral("missing line edit %1").arg(name);
     }
-    if (error.isEmpty()) {
-        error = openAxisSettingsFromView(*window);
+    if (QWidget *owner = edit->window()) {
+        nanovna::scenario::reactivateDialog(owner);
     }
-    AxisSettingsDialog *dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
-    if (error.isEmpty()) {
-        error = selectAxisChartPane(dialog, kAxisPaneTdr);
+    if (!edit->isEnabled() || !edit->isVisible()) {
+        return QStringLiteral("line edit %1 is hidden or disabled").arg(name);
     }
-    const int pane_before_overlay = dialog != nullptr ? dialog->currentPaneIndex() : -1;
-    if (error.isEmpty()) {
-        error = setLogMagOverlay(*window, OverlaySignal::S11Phase, OverlayAxis::RightY);
+    QTest::mouseClick(edit, Qt::LeftButton);
+    QApplication::processEvents();
+    edit->setFocus();
+    QApplication::processEvents();
+    if (!edit->hasFocus()) {
+        return QStringLiteral("line edit %1 did not take focus").arg(name);
     }
-    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
-    if (error.isEmpty() && dialog == nullptr) {
-        error = QStringLiteral("axis settings dialog closed after overlay change");
+    edit->selectAll();
+    QTest::keyClicks(edit, QStringLiteral("-"));
+    QApplication::processEvents();
+    if (edit->text() != QStringLiteral("-")) {
+        return QStringLiteral("line edit %1 shows %2 after typing '-'").arg(name, edit->text());
     }
-    if (error.isEmpty() && dialog->currentPaneIndex() != pane_before_overlay) {
-        error = requireDialogMatchesSelectedChart(*window, QStringLiteral("after overlay moved the selection"));
-    } else if (error.isEmpty()) {
-        error = requireAxisDialogMatchesChart(*window, kAxisPaneTdr);
+    if (leave_focus) {
+        QTest::keyClick(edit, Qt::Key_Tab);
+        QApplication::processEvents();
+        if (edit->hasFocus()) {
+            return QStringLiteral("line edit %1 still had focus after Tab").arg(name);
+        }
+        if (edit->text() != QStringLiteral("-")) {
+            return QStringLiteral("line edit %1 changed to %2 after Tab").arg(name, edit->text());
+        }
+    } else if (!edit->hasFocus()) {
+        return QStringLiteral("line edit %1 lost focus while keeping unapplied '-'").arg(name);
     }
-    if (error.isEmpty()) {
-        error = selectAxisChartPane(dialog, kAxisPaneLogMag);
-    }
-    if (error.isEmpty()) {
-        error = requireAxisDialogMatchesChart(*window, kAxisPaneLogMag);
-    }
-    closeAndDestroy(window);
-    QVERIFY2(error.isEmpty(), qPrintable(error));
+    return {};
 }
 
-void TestDialogAxisSettings::samePaneRefreshKeepsTypedUnappliedRange()
+QString runSamePaneUnappliedDash(bool seed_overlay, int tab, const QString &tab_name, const QString &auto_name,
+                                 const QString &edit_name, bool leave_focus)
 {
     QString error;
     auto window = makeScenarioWindow();
     if (error.isEmpty()) {
-        error = seedAxisScenarioState(*window);
+        error = seed_overlay ? seedAxisAndPhaseOverlay(*window) : seedAxisScenarioState(*window);
     }
     if (error.isEmpty()) {
         error = openAxisSettingsFromView(*window);
@@ -3550,42 +3569,107 @@ void TestDialogAxisSettings::samePaneRefreshKeepsTypedUnappliedRange()
         error = QStringLiteral("Axis Settings did not start on pane %1").arg(kAxisPaneLogMag);
     }
     if (error.isEmpty()) {
-        error = selectAxisTab(dialog, 0, QStringLiteral("X-Axis"));
+        error = selectAxisTab(dialog, tab, tab_name);
     }
+    auto *auto_box = dialog != nullptr ? dialog->findChild<QCheckBox *>(auto_name) : nullptr;
+    if (error.isEmpty() && auto_box == nullptr) {
+        error = QStringLiteral("checkbox %1 missing").arg(auto_name);
+    }
+    if (error.isEmpty() && auto_box->isChecked()) {
+        error = nanovna::scenario::setCheckBox(auto_box, false, auto_name);
+    }
+    auto *edit = dialog != nullptr ? dialog->findChild<QLineEdit *>(edit_name) : nullptr;
     if (error.isEmpty()) {
-        error = nanovna::scenario::setCheckBox(dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX")),
-                                               false, QStringLiteral("axisAutoRangeX"));
-    }
-    auto *xmin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
-    if (error.isEmpty() && xmin == nullptr) {
-        error = QStringLiteral("axisXMin missing before typed-but-unapplied edit");
-    }
-    if (error.isEmpty()) {
-        if (QWidget *owner = xmin->window()) {
-            nanovna::scenario::reactivateDialog(owner);
-        }
-        QTest::mouseClick(xmin, Qt::LeftButton);
-        QApplication::processEvents();
-        xmin->setFocus();
-        QApplication::processEvents();
-        xmin->selectAll();
-        QTest::keyClicks(xmin, QStringLiteral("-"));
-        QApplication::processEvents();
-        if (!xmin->hasFocus() || xmin->text() != QStringLiteral("-")) {
-            error = QStringLiteral("axisXMin did not keep the focused unapplied text '-'");
-        }
+        error = typeUnappliedDash(edit, edit_name, leave_focus);
     }
     if (error.isEmpty()) {
         error = injectShiftedLiveSweep(*window);
     }
     dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
-    xmin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+    edit = dialog != nullptr ? dialog->findChild<QLineEdit *>(edit_name) : nullptr;
     if (error.isEmpty() && (dialog == nullptr || dialog->currentPaneIndex() != kAxisPaneLogMag)) {
         error = QStringLiteral("same-pane refresh changed the selected chart");
     }
-    if (error.isEmpty() && (xmin == nullptr || xmin->text() != QStringLiteral("-"))) {
-        error = QStringLiteral("same-pane refresh overwrote typed X Minimum %1")
-                    .arg(xmin != nullptr ? xmin->text() : QStringLiteral("<missing>"));
+    if (error.isEmpty() && (edit == nullptr || edit->text() != QStringLiteral("-"))) {
+        error = QStringLiteral("same-pane refresh overwrote typed %1 %2")
+                    .arg(edit_name, edit != nullptr ? edit->text() : QStringLiteral("<missing>"));
+    }
+    closeAndDestroy(window);
+    return error;
+}
+
+void TestDialogAxisSettings::samePaneRefreshKeepsTypedUnappliedRange()
+{
+    QString error = runSamePaneUnappliedDash(false, 0, QStringLiteral("X-Axis"),
+                                             QStringLiteral("axisAutoRangeX"), QStringLiteral("axisXMin"),
+                                             false);
+    if (error.isEmpty()) {
+        error = runSamePaneUnappliedDash(false, 0, QStringLiteral("X-Axis"), QStringLiteral("axisAutoRangeX"),
+                                         QStringLiteral("axisXMin"), true);
+    }
+    if (error.isEmpty()) {
+        error = runSamePaneUnappliedDash(false, 1, QStringLiteral("Y-Axis"), QStringLiteral("axisAutoRangeY"),
+                                         QStringLiteral("axisYMin"), true);
+    }
+    if (error.isEmpty()) {
+        error = runSamePaneUnappliedDash(true, 2, QStringLiteral("Right Y-Axis"),
+                                         QStringLiteral("axisAutoRangeRightY"),
+                                         QStringLiteral("axisRightYMin"), true);
+    }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::selectedChartReloadDoesNotMarkDraggedXEdited()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    if (error.isEmpty()) {
+        error = selectAxisChartPane(visibleAxisSettingsDialog(*window), kAxisPaneTdr);
+    }
+    if (error.isEmpty()) {
+        error = dragLogMagXAxis(*window);
+    }
+    if (error.isEmpty()) {
+        error = requireDraggedXNotTwelveDigitExact(*window);
+    }
+    ChartWidget *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    double dragged_min = 0.0;
+    double dragged_max = 0.0;
+    if (error.isEmpty() && chart == nullptr) {
+        error = QStringLiteral("logmag pane missing after X drag");
+    }
+    if (error.isEmpty()) {
+        dragged_min = chart->viewport().xMin();
+        dragged_max = chart->viewport().xMax();
+        error = changeTdrPlotTypeToSmith(*window);
+    }
+    AxisSettingsDialog *dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    if (error.isEmpty() && (dialog == nullptr || dialog->currentPaneIndex() != kAxisPaneLogMag)) {
+        error = QStringLiteral("selected chart did not change to pane %1 after pane 3 became Smith")
+                    .arg(kAxisPaneLogMag);
+    }
+    if (error.isEmpty()) {
+        error = closeAxisSettingsDialog(dialog, AxisSettingsClosePath::CancelButton);
+    }
+    chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty() && chart == nullptr) {
+        error = QStringLiteral("logmag pane missing after Cancel");
+    }
+    if (error.isEmpty()
+        && (chart->viewport().autoRangeX() || chart->viewport().xMin() != dragged_min
+            || chart->viewport().xMax() != dragged_max)) {
+        error = QStringLiteral("Cancel after selected-chart reload did not keep dragged X bit-exact: "
+                               "auto=%1 %2..%3 expected manual %4..%5")
+                    .arg(chart->viewport().autoRangeX() ? QStringLiteral("true") : QStringLiteral("false"),
+                         QString::number(chart->viewport().xMin(), 'g', 17),
+                         QString::number(chart->viewport().xMax(), 'g', 17),
+                         QString::number(dragged_min, 'g', 17), QString::number(dragged_max, 'g', 17));
     }
     closeAndDestroy(window);
     QVERIFY2(error.isEmpty(), qPrintable(error));

@@ -265,8 +265,6 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
             current_x_external_ = false;
             current_y_external_ = false;
             current_right_y_external_ = false;
-        }
-        if (pane_changed) {
             // The Chart combo now points at a different pane (layout rebuild,
             // empty list, or the previous pane leaving the Cartesian list).
             // Force-load so Minimum / Maximum show that chart, including Right Y.
