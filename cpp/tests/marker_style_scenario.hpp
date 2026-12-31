@@ -685,6 +685,23 @@ inline QString popOutMarkerPane(MainWindow &window)
     return {};
 }
 
+inline QString requirePopOutMarkerPreviewDrawn(MainWindow &window)
+{
+    ChartWidget *chart = window.chartPane(kMarkerPaneLogMag);
+    if (chart == nullptr || !window.isChartPanePoppedOut(kMarkerPaneLogMag)) {
+        return QStringLiteral("popped logmag pane missing");
+    }
+    const auto marker = chart->markers().marker(1);
+    if (!marker.has_value()) {
+        return QStringLiteral("popped chart is missing M1");
+    }
+    const QColor preview = colorPaletteSwatch(kDefaultColorPalette, 2, 1);
+    if (chart->resolvedFrequencyMarkerColor(*marker).rgb() != preview.rgb()) {
+        return QStringLiteral("popped chart did not draw the marker preview color");
+    }
+    return {};
+}
+
 inline QString injectMarkerLiveSweep(MainWindow &window)
 {
     auto *controller = window.findChild<VnaController *>();

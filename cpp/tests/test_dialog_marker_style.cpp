@@ -269,6 +269,9 @@ QString compareCloseDuringMarkerPreview(bool pop_out)
         if (error.isEmpty()) {
             error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), defaultMarkerPreviewEdit());
         }
+        if (error.isEmpty() && pop_out) {
+            error = nanovna::scenario::requirePopOutMarkerPreviewDrawn(*window);
+        }
         if (error.isEmpty()) {
             window->close();
             QApplication::processEvents();
@@ -473,7 +476,12 @@ void TestDialogMarkerStyle::s1PopOutCancelRestoresControlState()
         },
         {}, [](MainWindow &window) { return openMarkerStyleFromChartMenu(window, kMarkerPaneLogMag); },
         [](MainWindow &window) {
-            return applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window), defaultMarkerPreviewEdit());
+            QString error = applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window),
+                                                 defaultMarkerPreviewEdit());
+            if (!error.isEmpty()) {
+                return error;
+            }
+            return nanovna::scenario::requirePopOutMarkerPreviewDrawn(window);
         },
         {},
         [](MainWindow &window) {
