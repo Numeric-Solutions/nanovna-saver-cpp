@@ -24,6 +24,7 @@
 #include "session/VnaController.hpp"
 #include "trace_style_scenario.hpp"
 #include "ui/charts/ChartWidget.hpp"
+#include "ui/charts/FrequencyChart.hpp"
 #include "ui/charts/MarkerStyle.hpp"
 #include "ui/charts/TraceStyle.hpp"
 #include "ui/dialogs/ColorPaletteGrid.hpp"
@@ -49,11 +50,13 @@
 
 using nanovna::ChartWidget;
 using nanovna::ColorPaletteId;
+using nanovna::FrequencyChart;
 using nanovna::GnomeColorPickerDialog;
 using nanovna::MainWindow;
 using nanovna::MarkerShape;
 using nanovna::MarkerStyleDialog;
 using nanovna::MarkerVisualStyle;
+using nanovna::OverlayAxis;
 using nanovna::PointMarkerShape;
 using nanovna::TraceDrawMode;
 using nanovna::TraceStyleSet;
@@ -102,7 +105,9 @@ using nanovna::scenario::openMarkerStyleFromView;
 using nanovna::scenario::openTraceStyleFromView;
 using nanovna::scenario::originalsMatchSeededMarkers;
 using nanovna::scenario::popOutMarkerPane;
-using nanovna::scenario::requireNoLeakedPickerTimers;
+using nanovna::scenario::requireMarkerM1Frequency;
+using nanovna::scenario::requireNoLeakedColorPickers;
+using nanovna::scenario::requireSeededM1CustomColor;
 using nanovna::scenario::runCancelScenario;
 using nanovna::scenario::secondMarkerPreviewEdit;
 using nanovna::scenario::seedMarkerScenarioState;
@@ -113,12 +118,12 @@ using nanovna::scenario::startReplaySingleSweep;
 using nanovna::scenario::switchToLightTheme;
 using nanovna::scenario::triggerEnabledAction;
 using nanovna::scenario::triggerTraceMenuAction;
+using nanovna::scenario::typeMarkerM1Frequency;
 using nanovna::scenario::visibleMarkerStyleDialog;
 using nanovna::scenario::visibleTraceStyleDialog;
 using nanovna::scenario::changeLogMagPlotTypeToPhase;
 using nanovna::scenario::hidePrimaryTraceFromContextMenu;
 using nanovna::scenario::setLogMagOverlay;
-using nanovna::OverlayAxis;
 using nanovna::OverlaySignal;
 
 class TestDialogMarkerStyle : public QObject
@@ -162,7 +167,7 @@ private slots:
     void markerStylePickerCancelEscapeAndCloseRestorePreview();
     void pickerPaletteChangePersistsAfterCancel();
     void traceContextOtherCancelKeepsCustomMarkerOnlyColor();
-    void pickerCloseLeavesNoLeakedTimers();
+    void pickerCloseLeavesNoLeakedColorPickers();
 };
 
 namespace {
@@ -228,7 +233,7 @@ QString runPickerPreviewCancel(QWidget *swatch, const QString &name, PickerClose
         return QStringLiteral("%1 picker close did not restore %2")
             .arg(name, committed.name(QColor::HexRgb));
     }
-    return requireNoLeakedPickerTimers();
+    return requireNoLeakedColorPickers();
 }
 
 QString compareCloseDuringMarkerPreview(bool pop_out)
@@ -289,6 +294,191 @@ QString compareCloseDuringMarkerPreview(bool pop_out)
                                                     actual.restored, QStringLiteral("close during marker preview"));
     }
     return error;
+}
+
+QString requirePrimaryMode(MainWindow &window, TraceDrawMode expected, const QString &when)
+{
+    if (nanovna::traceDrawMode(window.currentTraceStyles().primary) != expected) {
+        return QStringLiteral("primary Mode was not %1 %2")
+            .arg(nanovna::traceDrawModeName(expected), when);
+    }
+    return {};
+}
+
+QString requirePrimaryShown(MainWindow &window, const QString &when)
+{
+    if (window.currentTraceStyles().primary.hidden) {
+        return QStringLiteral("primary trace stayed hidden %1").arg(when);
+    }
+    return {};
+}
+
+QString requirePrimaryLineColor(MainWindow &window, const QColor &expected, const QString &when)
+{
+    if (window.currentTraceStyles().primary.lineColor.rgb() != expected.rgb()) {
+        return QStringLiteral("primary Color was %1, expected %2 %3")
+            .arg(window.currentTraceStyles().primary.lineColor.name(QColor::HexRgb),
+                 expected.name(QColor::HexRgb), when);
+    }
+    return {};
+}
+
+QString requirePrimaryMarkerShape(MainWindow &window, PointMarkerShape expected, const QString &when)
+{
+    if (window.currentTraceStyles().primary.markerShape != expected) {
+        return QStringLiteral("primary Shape was not %1 %2")
+            .arg(nanovna::pointMarkerShapeUiName(expected), when);
+    }
+    return {};
+}
+
+QString requirePrimaryMarkerSize(MainWindow &window, double expected, const QString &when)
+{
+    if (window.currentTraceStyles().primary.markerSize != expected) {
+        return QStringLiteral("primary Size was %1 px, expected %2 px %3")
+            .arg(window.currentTraceStyles().primary.markerSize)
+            .arg(expected)
+            .arg(when);
+    }
+    return {};
+}
+
+QString requireLogMagOverlayAxis(MainWindow &window, OverlayAxis expected, const QString &when)
+{
+    auto *chart = qobject_cast<FrequencyChart *>(window.chartPane(kMarkerPaneLogMag));
+    if (chart == nullptr) {
+        return QStringLiteral("logmag pane missing %1").arg(when);
+    }
+    if (chart->overlayAxisPreference() != expected) {
+        return QStringLiteral("overlay axis was not the quick-edit value %1").arg(when);
+    }
+    return {};
+}
+
+QString requireCommittedMarkerLiterals(MainWindow &window, const QString &when)
+{
+    auto *controller = window.findChild<VnaController *>();
+    const auto m1 = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
+    const auto m2 = controller != nullptr ? controller->markers().marker(2) : std::nullopt;
+    const QColor m1_color = nanovna::colorPaletteSwatch(kDefaultColorPalette, 2, 1);
+    if (!m1.has_value() || !m2.has_value() || m1->color.rgb() != m1_color.rgb()
+        || m1->shape != MarkerShape::Diamond || m1->size != 15.5 || m1->match_line_color
+        || m2->shape != MarkerShape::Cross || m2->size != 9.5 || !m2->match_line_color) {
+        return QStringLiteral("committed marker color, shape, size, or match-line was wrong %1").arg(when);
+    }
+    return {};
+}
+
+QString requireSavedMarkerLiterals(const QString &when)
+{
+    QSettings settings;
+    settings.sync();
+    const QColor m1_color = nanovna::colorPaletteSwatch(kDefaultColorPalette, 2, 1);
+    const QString saved_color = settings.value(QStringLiteral("marker/0/color")).toString();
+    const QString saved_shape = settings.value(QStringLiteral("marker/0/shape")).toString();
+    const double saved_size = settings.value(QStringLiteral("marker/0/size")).toDouble();
+    const bool saved_match = settings.value(QStringLiteral("marker/0/matchLineColor")).toBool();
+    const QString saved_m2_shape = settings.value(QStringLiteral("marker/1/shape")).toString();
+    const double saved_m2_size = settings.value(QStringLiteral("marker/1/size")).toDouble();
+    const bool saved_m2_match = settings.value(QStringLiteral("marker/1/matchLineColor")).toBool();
+    if (saved_color.compare(m1_color.name(QColor::HexRgb), Qt::CaseInsensitive) != 0
+        || saved_shape != QStringLiteral("Diamond") || saved_size != 15.5 || saved_match
+        || saved_m2_shape != QStringLiteral("Cross") || saved_m2_size != 9.5 || !saved_m2_match) {
+        return QStringLiteral("QSettings marker color, shape, size, or match-line was wrong %1").arg(when);
+    }
+    return {};
+}
+
+QString runS4QuickEditCancel(const std::function<QString(MainWindow &)> &seed,
+                             const std::function<QString(MainWindow &)> &quick_edit,
+                             const std::function<QString(MainWindow &, const QString &)> &require_literal)
+{
+    clearProcessSettings();
+    QString error;
+    SnapshotPair control;
+    {
+        auto window = makeScenarioWindow();
+        if (seed) {
+            error = seed(*window);
+        }
+        if (error.isEmpty() && quick_edit) {
+            error = quick_edit(*window);
+        }
+        if (error.isEmpty()) {
+            error = require_literal(*window, QStringLiteral("on the control run"));
+        }
+        if (error.isEmpty()) {
+            control = captureThenCloseRestore(window, markerSnapshotHook());
+            error = control.error;
+        } else {
+            closeAndDestroy(window);
+        }
+        if (error.isEmpty()) {
+            auto restored = makeScenarioWindow();
+            error = require_literal(*restored, QStringLiteral("after the control close/restore"));
+            closeAndDestroy(restored);
+        }
+    }
+    clearProcessSettings();
+
+    SnapshotPair actual;
+    if (error.isEmpty()) {
+        auto window = makeScenarioWindow();
+        if (seed) {
+            error = seed(*window);
+        }
+        if (error.isEmpty()) {
+            error = openMarkerStyleFromView(*window);
+        }
+        if (error.isEmpty()) {
+            error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), defaultMarkerPreviewEdit());
+        }
+        if (error.isEmpty()) {
+            error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), secondMarkerPreviewEdit());
+        }
+        if (error.isEmpty() && quick_edit) {
+            error = quick_edit(*window);
+        }
+        if (error.isEmpty()) {
+            error = closeMarkerStyleDialog(visibleMarkerStyleDialog(*window), MarkerStyleClosePath::CancelButton);
+        }
+        if (error.isEmpty()) {
+            error = require_literal(*window, QStringLiteral("after Cancel"));
+        }
+        if (error.isEmpty()) {
+            auto *controller = window->findChild<VnaController *>();
+            const auto m1 = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
+            if (!m1.has_value() || m1->visualStyle() != seededMarkerStyle(0)) {
+                error = QStringLiteral("Cancel did not restore the seeded M1 style");
+            }
+        }
+        if (error.isEmpty()) {
+            actual = captureThenCloseRestore(window, markerSnapshotHook());
+            error = actual.error;
+        } else {
+            closeAndDestroy(window);
+        }
+        if (error.isEmpty()) {
+            auto restored = makeScenarioWindow();
+            error = require_literal(*restored, QStringLiteral("after close/restore"));
+            closeAndDestroy(restored);
+        }
+    }
+    if (error.isEmpty()) {
+        error = diffUiSnapshotsPair(control.live, actual.live, control.restored, actual.restored,
+                                    QStringLiteral("S4 quick edit Cancel"));
+    }
+    return error;
+}
+
+QString seedMarkerLinesAndMarkers(MainWindow &window)
+{
+    QString error = seedMarkerScenarioState(window);
+    if (!error.isEmpty()) {
+        return error;
+    }
+    return triggerTraceMenuAction(window, kMarkerPaneLogMag, TraceStyleSlot::Primary, {},
+                                  QStringLiteral("Lines and markers"), true);
 }
 
 }  // namespace
@@ -481,6 +671,10 @@ void TestDialogMarkerStyle::s1PopOutCancelRestoresControlState()
             if (!edit_error.isEmpty()) {
                 return edit_error;
             }
+            edit_error = applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window), secondMarkerPreviewEdit());
+            if (!edit_error.isEmpty()) {
+                return edit_error;
+            }
             return nanovna::scenario::requirePopOutMarkerPreviewDrawn(window);
         },
         {},
@@ -545,35 +739,30 @@ void TestDialogMarkerStyle::s3ResetThenCancelRestoresControlState()
 
 void TestDialogMarkerStyle::s4ModeQuickEditDuringPreviewKeepsModeAndRestoresMarkers()
 {
-    const QString error = runMarkerCancel(
-        [](MainWindow &window) { return openMarkerStyleFromView(window); }, MarkerStyleClosePath::CancelButton,
-        defaultMarkerPreviewEdit(),
+    const QString error = runS4QuickEditCancel(
+        [](MainWindow &window) { return seedMarkerScenarioState(window); },
         [](MainWindow &window) {
-            ChartWidget *chart = window.chartPane(kMarkerPaneLogMag);
-            if (chart == nullptr) {
-                return QStringLiteral("logmag pane missing");
-            }
-            QMenu menu;
-            chart->fillTraceContextMenu(&menu, TraceStyleSlot::Primary);
-            QMenu *mode = nanovna::scenario::findSubMenu(&menu, QStringLiteral("Mode"));
-            return triggerEnabledAction(findMenuAction(mode, QStringLiteral("Markers")),
-                                        QStringLiteral("Mode Markers"));
+            return triggerTraceMenuAction(window, kMarkerPaneLogMag, TraceStyleSlot::Primary, {},
+                                          QStringLiteral("Markers"), true);
+        },
+        [](MainWindow &window, const QString &when) {
+            return requirePrimaryMode(window, TraceDrawMode::Markers, when);
         });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogMarkerStyle::s4ShowQuickEditDuringPreviewKeepsShowAndRestoresMarkers()
 {
-    const QString error = runMarkerCancel(
-        [](MainWindow &window) { return openMarkerStyleFromView(window); }, MarkerStyleClosePath::CancelButton,
-        defaultMarkerPreviewEdit(),
-        [](MainWindow &window) { return hidePrimaryThenShowFromChartMenu(window); });
+    const QString error = runS4QuickEditCancel(
+        [](MainWindow &window) { return seedMarkerScenarioState(window); },
+        [](MainWindow &window) { return hidePrimaryThenShowFromChartMenu(window); },
+        [](MainWindow &window, const QString &when) { return requirePrimaryShown(window, when); });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogMarkerStyle::s4MoveOppositeAxisDuringPreviewKeepsAxisAndRestoresMarkers()
 {
-    const QString error = runCancelScenario(
+    const QString error = runS4QuickEditCancel(
         [](MainWindow &window) {
             QString seed = seedMarkerScenarioState(window);
             if (!seed.isEmpty()) {
@@ -586,116 +775,51 @@ void TestDialogMarkerStyle::s4MoveOppositeAxisDuringPreviewKeepsAxisAndRestoresM
                                           QStringLiteral("traceContextMoveAxis"),
                                           QStringLiteral("Move to Opposite Axis"), true);
         },
-        [](MainWindow &window) { return openMarkerStyleFromView(window); },
-        [](MainWindow &window) {
-            QString edit_error = applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window),
-                                                      defaultMarkerPreviewEdit());
-            if (!edit_error.isEmpty()) {
-                return edit_error;
-            }
-            return applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window), secondMarkerPreviewEdit());
-        },
-        {},
-        [](MainWindow &window) {
-            return closeMarkerStyleDialog(visibleMarkerStyleDialog(window), MarkerStyleClosePath::CancelButton);
-        },
-        markerSnapshotHook());
+        [](MainWindow &window, const QString &when) {
+            return requireLogMagOverlayAxis(window, OverlayAxis::RightY, when);
+        });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogMarkerStyle::s4ColorQuickEditDuringPreviewKeepsColorAndRestoresMarkers()
 {
-    const QString error = runMarkerCancel(
-        [](MainWindow &window) { return openMarkerStyleFromView(window); }, MarkerStyleClosePath::CancelButton,
-        defaultMarkerPreviewEdit(),
+    const QColor chosen = nanovna::colorPaletteSwatch(kDefaultColorPalette, 1, 1);
+    const QString error = runS4QuickEditCancel(
+        [](MainWindow &window) { return seedMarkerScenarioState(window); },
         [](MainWindow &window) {
             return clickTraceColorPaletteSwatch(window, kMarkerPaneLogMag, TraceStyleSlot::Primary, 1, 1);
+        },
+        [chosen](MainWindow &window, const QString &when) {
+            return requirePrimaryLineColor(window, chosen, when);
         });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogMarkerStyle::s4ShapeQuickEditDuringPreviewKeepsShapeAndRestoresMarkers()
 {
-    const QString error = runCancelScenario(
-        [](MainWindow &window) {
-            QString seed = seedMarkerScenarioState(window);
-            if (!seed.isEmpty()) {
-                return seed;
-            }
-            ChartWidget *chart = window.chartPane(kMarkerPaneLogMag);
-            if (chart == nullptr) {
-                return QStringLiteral("logmag pane missing");
-            }
-            QMenu menu;
-            chart->fillTraceContextMenu(&menu, TraceStyleSlot::Primary);
-            QMenu *mode = nanovna::scenario::findSubMenu(&menu, QStringLiteral("Mode"));
-            return triggerEnabledAction(findMenuAction(mode, QStringLiteral("Lines and markers")),
-                                        QStringLiteral("Mode Lines and markers"));
-        },
+    const QString error = runS4QuickEditCancel(
+        [](MainWindow &window) { return seedMarkerLinesAndMarkers(window); },
         [](MainWindow &window) {
             return triggerTraceMenuAction(window, kMarkerPaneLogMag, TraceStyleSlot::Primary, {},
                                           QStringLiteral("Square"), true);
         },
-        [](MainWindow &window) { return openMarkerStyleFromView(window); },
-        [](MainWindow &window) {
-            QString edit_error = applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window),
-                                                      defaultMarkerPreviewEdit());
-            if (!edit_error.isEmpty()) {
-                return edit_error;
-            }
-            return applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window), secondMarkerPreviewEdit());
-        },
-        {},
-        [](MainWindow &window) {
-            return closeMarkerStyleDialog(visibleMarkerStyleDialog(window), MarkerStyleClosePath::CancelButton);
-        },
-        markerSnapshotHook());
+        [](MainWindow &window, const QString &when) {
+            return requirePrimaryMarkerShape(window, PointMarkerShape::Square, when);
+        });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void TestDialogMarkerStyle::s4SizeQuickEditDuringPreviewKeepsSizeAndRestoresMarkers()
 {
-    const QString error = runCancelScenario(
+    const QString error = runS4QuickEditCancel(
+        [](MainWindow &window) { return seedMarkerLinesAndMarkers(window); },
         [](MainWindow &window) {
-            QString seed = seedMarkerScenarioState(window);
-            if (!seed.isEmpty()) {
-                return seed;
-            }
-            ChartWidget *chart = window.chartPane(kMarkerPaneLogMag);
-            if (chart == nullptr) {
-                return QStringLiteral("logmag pane missing");
-            }
-            QMenu menu;
-            chart->fillTraceContextMenu(&menu, TraceStyleSlot::Primary);
-            QMenu *mode = nanovna::scenario::findSubMenu(&menu, QStringLiteral("Mode"));
-            return triggerEnabledAction(findMenuAction(mode, QStringLiteral("Lines and markers")),
-                                        QStringLiteral("Mode Lines and markers"));
+            return triggerTraceMenuAction(window, kMarkerPaneLogMag, TraceStyleSlot::Primary, {},
+                                          QStringLiteral("7.0 px"), true);
         },
-        [](MainWindow &window) {
-            ChartWidget *chart = window.chartPane(kMarkerPaneLogMag);
-            if (chart == nullptr) {
-                return QStringLiteral("logmag pane missing");
-            }
-            QMenu menu;
-            chart->fillTraceContextMenu(&menu, TraceStyleSlot::Primary);
-            QMenu *sizes = nanovna::scenario::findSubMenu(&menu, QStringLiteral("Marker Size"));
-            return triggerEnabledAction(findMenuAction(sizes, QStringLiteral("7.0 px")),
-                                        QStringLiteral("Marker Size 7.0 px"));
-        },
-        [](MainWindow &window) { return openMarkerStyleFromView(window); },
-        [](MainWindow &window) {
-            QString edit_error = applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window),
-                                                      defaultMarkerPreviewEdit());
-            if (!edit_error.isEmpty()) {
-                return edit_error;
-            }
-            return applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window), secondMarkerPreviewEdit());
-        },
-        {},
-        [](MainWindow &window) {
-            return closeMarkerStyleDialog(visibleMarkerStyleDialog(window), MarkerStyleClosePath::CancelButton);
-        },
-        markerSnapshotHook());
+        [](MainWindow &window, const QString &when) {
+            return requirePrimaryMarkerSize(window, 7.0, when);
+        });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -741,35 +865,80 @@ void TestDialogMarkerStyle::s4DisabledLineActionsOnMarkerOnlyTraceDoNothing()
 
 void TestDialogMarkerStyle::s5aThemeChangeThenCancelKeepsThemeRetargetedDefaults()
 {
-    const QString error = runCancelScenario(
-        [](MainWindow &window) {
-            QString seed = seedMarkerScenarioState(window);
-            if (!seed.isEmpty()) {
-                return seed;
-            }
-            auto *controller = window.findChild<VnaController *>();
-            if (controller == nullptr) {
-                return QStringLiteral("VnaController missing");
-            }
-            MarkerVisualStyle defaults = nanovna::defaultMarkerVisualStyle(nanovna::ChartThemeMode::Dark, 1);
-            controller->markers().setVisualStyle(2, defaults);
-            QApplication::processEvents();
-            QString open = openMarkerStyleFromView(window);
-            if (!open.isEmpty()) {
-                return open;
-            }
-            return clickMarkerDialogButton(visibleMarkerStyleDialog(window), QStringLiteral("markerStyleOk"));
-        },
-        [](MainWindow &window) { return switchToLightTheme(window); },
-        [](MainWindow &window) { return openMarkerStyleFromView(window); },
-        [](MainWindow &window) {
-            return applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window), defaultMarkerPreviewEdit());
-        },
-        {},
-        [](MainWindow &window) {
-            return closeMarkerStyleDialog(visibleMarkerStyleDialog(window), MarkerStyleClosePath::CancelButton);
-        },
-        markerSnapshotHook());
+    const auto seed = [](MainWindow &window) -> QString {
+        QString seed_error = seedMarkerScenarioState(window);
+        if (!seed_error.isEmpty()) {
+            return seed_error;
+        }
+        auto *controller = window.findChild<VnaController *>();
+        if (controller == nullptr) {
+            return QStringLiteral("VnaController missing");
+        }
+        MarkerVisualStyle defaults = nanovna::defaultMarkerVisualStyle(nanovna::ChartThemeMode::Dark, 1);
+        controller->markers().setVisualStyle(2, defaults);
+        QApplication::processEvents();
+        QString open = openMarkerStyleFromView(window);
+        if (!open.isEmpty()) {
+            return open;
+        }
+        return clickMarkerDialogButton(visibleMarkerStyleDialog(window), QStringLiteral("markerStyleOk"));
+    };
+
+    QString error;
+    SnapshotPair control;
+    {
+        auto window = makeScenarioWindow();
+        error = seed(*window);
+        if (error.isEmpty()) {
+            error = switchToLightTheme(*window);
+        }
+        if (error.isEmpty()) {
+            error = requireSeededM1CustomColor(*window, QStringLiteral("after the theme change"));
+        }
+        if (error.isEmpty()) {
+            control = captureThenCloseRestore(window, markerSnapshotHook());
+            error = control.error;
+        } else {
+            closeAndDestroy(window);
+        }
+    }
+    clearProcessSettings();
+
+    SnapshotPair actual;
+    if (error.isEmpty()) {
+        auto window = makeScenarioWindow();
+        error = seed(*window);
+        if (error.isEmpty()) {
+            error = openMarkerStyleFromView(*window);
+        }
+        if (error.isEmpty()) {
+            error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), defaultMarkerPreviewEdit());
+        }
+        if (error.isEmpty()) {
+            error = switchToLightTheme(*window);
+        }
+        if (error.isEmpty()) {
+            error = closeMarkerStyleDialog(visibleMarkerStyleDialog(*window), MarkerStyleClosePath::CancelButton);
+        }
+        if (error.isEmpty()) {
+            error = requireSeededM1CustomColor(*window, QStringLiteral("after Cancel"));
+        }
+        if (error.isEmpty()) {
+            actual = captureThenCloseRestore(window, markerSnapshotHook());
+            error = actual.error;
+        } else {
+            closeAndDestroy(window);
+        }
+        if (error.isEmpty()) {
+            auto restored = makeScenarioWindow();
+            error = requireSeededM1CustomColor(*restored, QStringLiteral("after close/restore"));
+            closeAndDestroy(restored);
+        }
+    }
+    if (error.isEmpty()) {
+        error = diffUiSnapshotsPair(control.live, actual.live, control.restored, actual.restored,
+                                    QStringLiteral("theme Cancel"));
+    }
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -783,9 +952,79 @@ void TestDialogMarkerStyle::s5bPlotTypeChangeThenCancelKeepsPlotType()
 
 void TestDialogMarkerStyle::s6LiveSweepWhileOpenThenCancelRestoresStyleNotFrequency()
 {
-    const QString error = runMarkerCancel(
-        [](MainWindow &window) { return openMarkerStyleFromView(window); }, MarkerStyleClosePath::CancelButton,
-        defaultMarkerPreviewEdit(), [](MainWindow &window) { return injectMarkerLiveSweep(window); });
+    QString error;
+    SnapshotPair control;
+    {
+        auto window = makeScenarioWindow();
+        if (error.isEmpty()) {
+            error = seedMarkerScenarioState(*window);
+        }
+        if (error.isEmpty()) {
+            error = typeMarkerM1Frequency(*window);
+        }
+        if (error.isEmpty()) {
+            error = injectMarkerLiveSweep(*window);
+        }
+        if (error.isEmpty()) {
+            error = requireMarkerM1Frequency(*window, QStringLiteral("on the control run"));
+        }
+        if (error.isEmpty()) {
+            control = captureThenCloseRestore(window, markerSnapshotHook());
+            error = control.error;
+        } else {
+            closeAndDestroy(window);
+        }
+    }
+    clearProcessSettings();
+
+    SnapshotPair actual;
+    if (error.isEmpty()) {
+        auto window = makeScenarioWindow();
+        if (error.isEmpty()) {
+            error = seedMarkerScenarioState(*window);
+        }
+        if (error.isEmpty()) {
+            error = openMarkerStyleFromView(*window);
+        }
+        if (error.isEmpty()) {
+            error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), defaultMarkerPreviewEdit());
+        }
+        if (error.isEmpty()) {
+            error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), secondMarkerPreviewEdit());
+        }
+        if (error.isEmpty()) {
+            error = typeMarkerM1Frequency(*window);
+        }
+        if (error.isEmpty()) {
+            error = injectMarkerLiveSweep(*window);
+        }
+        if (error.isEmpty()) {
+            error = requireMarkerM1Frequency(*window, QStringLiteral("while Marker Style was open"));
+        }
+        if (error.isEmpty()) {
+            error = closeMarkerStyleDialog(visibleMarkerStyleDialog(*window), MarkerStyleClosePath::CancelButton);
+        }
+        if (error.isEmpty()) {
+            error = requireMarkerM1Frequency(*window, QStringLiteral("after Cancel"));
+        }
+        if (error.isEmpty()) {
+            auto *controller = window->findChild<VnaController *>();
+            const auto m1 = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
+            if (!m1.has_value() || m1->visualStyle() != seededMarkerStyle(0)) {
+                error = QStringLiteral("Cancel did not restore the seeded M1 style");
+            }
+        }
+        if (error.isEmpty()) {
+            actual = captureThenCloseRestore(window, markerSnapshotHook());
+            error = actual.error;
+        } else {
+            closeAndDestroy(window);
+        }
+    }
+    if (error.isEmpty()) {
+        error = diffUiSnapshotsPair(control.live, actual.live, control.restored, actual.restored,
+                                    QStringLiteral("typed frequency Cancel"));
+    }
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -819,6 +1058,12 @@ void TestDialogMarkerStyle::s6ReplaySweepWhileOpenThenCancelRestoresStyle()
             }
         }
         if (error.isEmpty()) {
+            error = typeMarkerM1Frequency(*window);
+        }
+        if (error.isEmpty()) {
+            error = requireMarkerM1Frequency(*window, QStringLiteral("on the control Replay run"));
+        }
+        if (error.isEmpty()) {
             control = captureThenCloseRestore(window, markerSnapshotHook());
             error = control.error;
         } else {
@@ -840,6 +1085,12 @@ void TestDialogMarkerStyle::s6ReplaySweepWhileOpenThenCancelRestoresStyle()
             error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), defaultMarkerPreviewEdit());
         }
         if (error.isEmpty()) {
+            error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), secondMarkerPreviewEdit());
+        }
+        if (error.isEmpty()) {
+            error = typeMarkerM1Frequency(*window);
+        }
+        if (error.isEmpty()) {
             error = connectReplay(*window);
         }
         auto *controller = window ? window->findChild<VnaController *>() : nullptr;
@@ -859,12 +1110,14 @@ void TestDialogMarkerStyle::s6ReplaySweepWhileOpenThenCancelRestoresStyle()
                 error = QStringLiteral("ReplayVNA sweepFinished did not arrive while Marker Style was open");
             }
         }
-        if (error.isEmpty() && visibleMarkerStyleDialog(*window) != nullptr && controller != nullptr) {
-            visibleMarkerStyleDialog(*window)->syncLiveMarkers(controller->markers().markers());
-            QApplication::processEvents();
+        if (error.isEmpty()) {
+            error = requireMarkerM1Frequency(*window, QStringLiteral("while Marker Style was open"));
         }
         if (error.isEmpty()) {
             error = closeMarkerStyleDialog(visibleMarkerStyleDialog(*window), MarkerStyleClosePath::CancelButton);
+        }
+        if (error.isEmpty()) {
+            error = requireMarkerM1Frequency(*window, QStringLiteral("after Replay Cancel"));
         }
         if (error.isEmpty()) {
             actual = captureThenCloseRestore(window, markerSnapshotHook());
@@ -898,79 +1151,38 @@ void TestDialogMarkerStyle::s8OkCommitsEditedValues()
     const MarkerStyleEdit second = secondMarkerPreviewEdit();
 
     QString error;
-    SnapshotPair expected;
-    {
-        auto window = makeScenarioWindow();
-        if (error.isEmpty()) {
-            error = seedMarkerScenarioState(*window);
-        }
-        if (error.isEmpty()) {
-            error = openMarkerStyleFromView(*window);
-        }
-        if (error.isEmpty()) {
-            error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), first);
-        }
-        if (error.isEmpty()) {
-            error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), second);
-        }
-        if (error.isEmpty()) {
-            error = clickMarkerDialogButton(visibleMarkerStyleDialog(*window), QStringLiteral("markerStyleOk"));
-        }
-        if (error.isEmpty()) {
-            auto *controller = window->findChild<VnaController *>();
-            const auto m1 = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
-            const auto m2 = controller != nullptr ? controller->markers().marker(2) : std::nullopt;
-            if (!m1.has_value() || !m2.has_value() || m1->shape != MarkerShape::Diamond || m1->size != 15.5
-                || m2->shape != MarkerShape::Cross || m2->size != 9.5 || !m2->match_line_color) {
-                error = QStringLiteral("OK did not commit the edited marker styles");
-            }
-        }
-        if (error.isEmpty()) {
-            expected = captureThenCloseRestore(window, markerSnapshotHook());
-            error = expected.error;
-        } else {
-            closeAndDestroy(window);
-        }
-    }
-    clearProcessSettings();
-
-    SnapshotPair actual;
+    auto window = makeScenarioWindow();
     if (error.isEmpty()) {
-        auto window = makeScenarioWindow();
-        if (error.isEmpty()) {
-            error = seedMarkerScenarioState(*window);
-        }
-        if (error.isEmpty()) {
-            error = openMarkerStyleFromView(*window);
-        }
-        if (error.isEmpty()) {
-            error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), first);
-        }
-        if (error.isEmpty()) {
-            error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), second);
-        }
-        if (error.isEmpty()) {
-            error = clickMarkerDialogButton(visibleMarkerStyleDialog(*window), QStringLiteral("markerStyleOk"));
-        }
-        if (error.isEmpty()) {
-            auto *controller = window->findChild<VnaController *>();
-            const auto m1 = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
-            const auto m2 = controller != nullptr ? controller->markers().marker(2) : std::nullopt;
-            if (!m1.has_value() || !m2.has_value() || m1->shape != MarkerShape::Diamond || m1->size != 15.5
-                || m2->shape != MarkerShape::Cross || m2->size != 9.5 || !m2->match_line_color) {
-                error = QStringLiteral("OK did not commit the edited marker styles");
-            }
-        }
-        if (error.isEmpty()) {
-            actual = captureThenCloseRestore(window, markerSnapshotHook());
-            error = actual.error;
-        } else {
-            closeAndDestroy(window);
-        }
+        error = seedMarkerScenarioState(*window);
     }
     if (error.isEmpty()) {
-        error = diffUiSnapshotsPair(expected.live, actual.live, expected.restored, actual.restored,
-                                    QStringLiteral("OK"));
+        error = openMarkerStyleFromView(*window);
+    }
+    if (error.isEmpty()) {
+        error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), first);
+    }
+    if (error.isEmpty()) {
+        error = applyMarkerStyleEdit(*window, visibleMarkerStyleDialog(*window), second);
+    }
+    if (error.isEmpty()) {
+        error = clickMarkerDialogButton(visibleMarkerStyleDialog(*window), QStringLiteral("markerStyleOk"));
+    }
+    if (error.isEmpty()) {
+        error = requireCommittedMarkerLiterals(*window, QStringLiteral("after OK"));
+    }
+    if (error.isEmpty()) {
+        window->close();
+        QApplication::processEvents();
+        error = requireSavedMarkerLiterals(QStringLiteral("after OK close"));
+    }
+    closeAndDestroy(window);
+    if (error.isEmpty()) {
+        auto restored = makeScenarioWindow();
+        error = requireCommittedMarkerLiterals(*restored, QStringLiteral("in the restored window"));
+        if (error.isEmpty()) {
+            error = requireSavedMarkerLiterals(QStringLiteral("in the restored QSettings"));
+        }
+        closeAndDestroy(restored);
     }
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
@@ -1168,7 +1380,7 @@ void TestDialogMarkerStyle::pickerPaletteChangePersistsAfterCancel()
         }
     }
     if (error.isEmpty()) {
-        error = requireNoLeakedPickerTimers();
+        error = requireNoLeakedColorPickers();
     }
     closeAndDestroy(window);
     QVERIFY2(error.isEmpty(), qPrintable(error));
@@ -1176,105 +1388,124 @@ void TestDialogMarkerStyle::pickerPaletteChangePersistsAfterCancel()
 
 void TestDialogMarkerStyle::traceContextOtherCancelKeepsCustomMarkerOnlyColor()
 {
+    const PickerClosePath paths[] = {PickerClosePath::CancelButton, PickerClosePath::Escape,
+                                     PickerClosePath::WindowClose};
     QString error;
-    auto window = makeScenarioWindow();
-    if (error.isEmpty()) {
-        error = seedMarkerScenarioState(*window);
-    }
-    const QColor custom_marker(0xe0, 0x1b, 0x24);
-    QColor original_line;
-    if (error.isEmpty()) {
-        TraceStyleSet styles = window->currentTraceStyles();
-        original_line = styles.primary.lineColor;
-        styles.primary.connected = false;
-        styles.primary.markerShape = PointMarkerShape::Point;
-        styles.primary.markerUsesLineColor = false;
-        styles.primary.markerColor = custom_marker;
-        window->setTraceStyles(styles);
-        QApplication::processEvents();
-    }
-    ChartWidget *chart = window ? window->chartPane(kMarkerPaneLogMag) : nullptr;
-    if (error.isEmpty() && chart == nullptr) {
-        error = QStringLiteral("logmag pane missing");
-    }
-    if (error.isEmpty()) {
-        ModalScenarioWatch watch;
-        bool started_at_marker = false;
-        bool previewed = false;
-        watch.start([&]() -> QString {
-            auto *picker = qobject_cast<GnomeColorPickerDialog *>(QApplication::activeModalWidget());
-            if (picker == nullptr) {
-                return QStringLiteral("Other… color picker did not open");
+    for (const PickerClosePath path : paths) {
+        auto window = makeScenarioWindow();
+        if (error.isEmpty()) {
+            error = seedMarkerScenarioState(*window);
+        }
+        const QColor custom_marker(0xe0, 0x1b, 0x24);
+        QColor original_line;
+        if (error.isEmpty()) {
+            TraceStyleSet styles = window->currentTraceStyles();
+            original_line = styles.primary.lineColor;
+            styles.primary.connected = false;
+            styles.primary.markerShape = PointMarkerShape::Point;
+            styles.primary.markerUsesLineColor = false;
+            styles.primary.markerColor = custom_marker;
+            window->setTraceStyles(styles);
+            QApplication::processEvents();
+        }
+        ChartWidget *chart = window ? window->chartPane(kMarkerPaneLogMag) : nullptr;
+        if (error.isEmpty() && chart == nullptr) {
+            error = QStringLiteral("logmag pane missing");
+        }
+        if (error.isEmpty()) {
+            ModalScenarioWatch watch;
+            bool started_at_marker = false;
+            bool previewed = false;
+            watch.start([&]() -> QString {
+                auto *picker = qobject_cast<GnomeColorPickerDialog *>(QApplication::activeModalWidget());
+                if (picker == nullptr) {
+                    return QStringLiteral("Other… color picker did not open");
+                }
+                started_at_marker = picker->originalColor().rgb() == custom_marker.rgb();
+                QString swatch_error = clickPickerSwatch(picker, 3, 3);
+                if (!swatch_error.isEmpty()) {
+                    closeColorPicker(picker, PickerClosePath::CancelButton);
+                    return swatch_error;
+                }
+                previewed = window->currentTraceStyles().primary.resolvedMarkerColor().rgb()
+                    == nanovna::colorPaletteSwatch(kDefaultColorPalette, 3, 3).rgb();
+                return closeColorPicker(picker, path);
+            });
+            QMenu menu;
+            chart->fillTraceContextMenu(&menu, TraceStyleSlot::Primary);
+            QMenu *color_menu = nanovna::scenario::findSubMenu(&menu, QStringLiteral("Color"));
+            QAction *other = color_menu != nullptr ? findMenuAction(color_menu, QStringLiteral("Other…")) : nullptr;
+            const QString trigger = triggerEnabledAction(other, QStringLiteral("Other…"));
+            watch.stop();
+            QApplication::processEvents();
+            if (!trigger.isEmpty()) {
+                error = trigger;
+            } else {
+                error = watch.finishError();
             }
-            started_at_marker = picker->originalColor().rgb() == custom_marker.rgb();
-            QString swatch_error = clickPickerSwatch(picker, 3, 3);
-            if (!swatch_error.isEmpty()) {
-                closeColorPicker(picker, PickerClosePath::CancelButton);
-                return swatch_error;
+            if (error.isEmpty() && !started_at_marker) {
+                error = QStringLiteral("Other… picker did not start at the custom marker color");
             }
-            previewed = window->currentTraceStyles().primary.resolvedMarkerColor().rgb()
-                == nanovna::colorPaletteSwatch(kDefaultColorPalette, 3, 3).rgb();
-            return closeColorPicker(picker, PickerClosePath::CancelButton);
-        });
-        QMenu menu;
-        chart->fillTraceContextMenu(&menu, TraceStyleSlot::Primary);
-        QMenu *color_menu = nanovna::scenario::findSubMenu(&menu, QStringLiteral("Color"));
-        QAction *other = color_menu != nullptr ? findMenuAction(color_menu, QStringLiteral("Other…")) : nullptr;
-        const QString trigger = triggerEnabledAction(other, QStringLiteral("Other…"));
-        watch.stop();
-        QApplication::processEvents();
-        if (!trigger.isEmpty()) {
-            error = trigger;
-        } else {
-            error = watch.finishError();
+            if (error.isEmpty() && !previewed) {
+                error = QStringLiteral("Other… picker did not preview the amber swatch");
+            }
         }
-        if (error.isEmpty() && !started_at_marker) {
-            error = QStringLiteral("Other… picker did not start at the custom marker color");
+        if (error.isEmpty()) {
+            const auto live = window->currentTraceStyles().primary;
+            if (live.lineColor.rgb() != original_line.rgb() || live.markerColor.rgb() != custom_marker.rgb()
+                || live.markerUsesLineColor) {
+                error = QStringLiteral("Other… close wiped the custom marker-only color");
+            }
+            QSettings settings;
+            const auto stored = nanovna::loadTraceStyles(settings, window->currentDisplayLayout().theme);
+            if (error.isEmpty()
+                && (stored.primary.markerColor.rgb() != custom_marker.rgb() || stored.primary.markerUsesLineColor)) {
+                error = QStringLiteral("Other… close changed the committed custom marker color");
+            }
         }
-        if (error.isEmpty() && !previewed) {
-            error = QStringLiteral("Other… picker did not preview the amber swatch");
+        if (error.isEmpty()) {
+            error = requireNoLeakedColorPickers();
         }
-    }
-    if (error.isEmpty()) {
-        const auto live = window->currentTraceStyles().primary;
-        if (live.lineColor.rgb() != original_line.rgb() || live.markerColor.rgb() != custom_marker.rgb()
-            || live.markerUsesLineColor) {
-            error = QStringLiteral("Other… Cancel wiped the custom marker-only color");
-        }
-        QSettings settings;
-        const auto stored = nanovna::loadTraceStyles(settings, window->currentDisplayLayout().theme);
-        if (error.isEmpty()
-            && (stored.primary.markerColor.rgb() != custom_marker.rgb() || stored.primary.markerUsesLineColor)) {
-            error = QStringLiteral("Other… Cancel changed the committed custom marker color");
+        closeAndDestroy(window);
+        clearProcessSettings();
+        if (!error.isEmpty()) {
+            break;
         }
     }
-    closeAndDestroy(window);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
-void TestDialogMarkerStyle::pickerCloseLeavesNoLeakedTimers()
+void TestDialogMarkerStyle::pickerCloseLeavesNoLeakedColorPickers()
 {
+    const PickerClosePath paths[] = {PickerClosePath::CancelButton, PickerClosePath::Escape,
+                                     PickerClosePath::WindowClose};
     QString error;
-    auto window = makeScenarioWindow();
-    if (error.isEmpty()) {
-        error = seedMarkerScenarioState(*window);
+    for (const PickerClosePath path : paths) {
+        auto window = makeScenarioWindow();
+        if (error.isEmpty()) {
+            error = seedMarkerScenarioState(*window);
+        }
+        if (error.isEmpty()) {
+            error = openMarkerStyleFromView(*window);
+        }
+        if (error.isEmpty()) {
+            auto *dialog = visibleMarkerStyleDialog(*window);
+            error = runPickerPreviewCancel(
+                dialog != nullptr ? dialog->findChild<QWidget *>(QStringLiteral("markerStyleColor")) : nullptr,
+                QStringLiteral("markerStyleColor"), path,
+                [&window]() {
+                    auto *controller = window->findChild<VnaController *>();
+                    const auto marker = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
+                    return marker.has_value() ? marker->color : QColor();
+                },
+                seededMarkerStyle(0).color);
+        }
+        closeAndDestroy(window);
+        clearProcessSettings();
+        if (!error.isEmpty()) {
+            break;
+        }
     }
-    if (error.isEmpty()) {
-        error = openMarkerStyleFromView(*window);
-    }
-    if (error.isEmpty()) {
-        auto *dialog = visibleMarkerStyleDialog(*window);
-        error = runPickerPreviewCancel(
-            dialog != nullptr ? dialog->findChild<QWidget *>(QStringLiteral("markerStyleColor")) : nullptr,
-            QStringLiteral("markerStyleColor"), PickerClosePath::CancelButton,
-            [&window]() {
-                auto *controller = window->findChild<VnaController *>();
-                const auto marker = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
-                return marker.has_value() ? marker->color : QColor();
-            },
-            seededMarkerStyle(0).color);
-    }
-    closeAndDestroy(window);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 

@@ -689,17 +689,34 @@ void AxisSettingsDialog::syncRangeAvailability()
         chart_combo_->setEnabled(has_chart);
     }
     if (tabs_ != nullptr) {
-        tabs_->setTabEnabled(0, has_chart);
-        tabs_->setTabEnabled(1, has_chart);
         if (!has_chart) {
+            // Constructor runs this before any chart is attached, and a later
+            // layout can empty the list again. Remember the user's tab so the
+            // first open stays on X-Axis and a Y-Axis choice survives 1×1→2×2.
+            if (!range_tabs_disabled_) {
+                saved_range_tab_ = tabs_->currentIndex();
+                range_tabs_disabled_ = true;
+            }
+            tabs_->setTabEnabled(0, false);
+            tabs_->setTabEnabled(1, false);
             tabs_->setTabEnabled(2, false);
             if (tabs_->currentIndex() != 3) {
                 tabs_->setCurrentIndex(3);
             }
+        } else {
+            tabs_->setTabEnabled(0, true);
+            tabs_->setTabEnabled(1, true);
+            syncRightYTab();
+            if (range_tabs_disabled_) {
+                range_tabs_disabled_ = false;
+                const int restore = saved_range_tab_;
+                if (restore >= 0 && restore < tabs_->count() && tabs_->isTabEnabled(restore)) {
+                    tabs_->setCurrentIndex(restore);
+                } else {
+                    tabs_->setCurrentIndex(0);
+                }
+            }
         }
-    }
-    if (has_chart) {
-        syncRightYTab();
     }
     syncRangeEnabled();
 }

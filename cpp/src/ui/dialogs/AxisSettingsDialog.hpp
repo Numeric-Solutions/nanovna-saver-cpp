@@ -119,6 +119,8 @@ private:
     QHash<int, ChartAxisRange> last_live_ranges_;
     ChartAxisRange current_range_{};
     int current_pane_ = -1;
+    int saved_range_tab_ = 0;
+    bool range_tabs_disabled_ = false;
     bool applying_ = false;
     bool preview_applying_ = false;
     bool current_x_external_ = false;

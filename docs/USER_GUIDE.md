@@ -486,8 +486,9 @@ an axis in the dialog and then drag, zoom, or reset it on the chart,
 current chart limits. Changing the layout, from **View** or **Display settings…**,
 rebuilds the charts and returns every axis to auto range, including manual
 ranges and unapplied range edits. A plot-type change in **Display settings…**
-or on a chart **Plot Type** menu also rebuilds that pane and resets every axis
-to auto range. A theme change does not reset axis ranges. If **Axis Settings…**
+rebuilds every pane and resets every axis to auto range. A chart **Plot Type**
+menu rebuilds that pane and resets its axes to auto range. A theme change does
+not reset axis ranges. If **Axis Settings…**
 is open, **Cancel** returns to those rebuilt ranges, even if you edit an axis
 again afterwards. When no Cartesian chart is visible, for example **Layout 1×1**
 showing only **Smith**, the **Chart** list is empty and the range tabs and

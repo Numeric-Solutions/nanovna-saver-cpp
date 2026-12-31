@@ -197,6 +197,10 @@ private slots:
     void l1ReopenAfterOkAndLiveSweepShowsCurrentYLimits();
     void l1ReopenAfterCancelAndLiveSweepShowsCurrentXLimits();
     void emptyCartesianChartListDisablesRangeControls();
+    void firstOpenLandsOnXAxisTab();
+    void yAxisTabSurvivesEmptyChartListThenReturn();
+    void openDialogDisablesThenReenablesRangeControlsAcrossLayouts();
+    void selectedChartChangeShowsChartLimits();
     void l2LayoutChangeThenCancelKeepsRebuiltChartRange();
     void l2LayoutChangeThenWindowCloseKeepsRebuiltChartRange();
     void l2LayoutChangeThenRetypeYThenCancelKeepsRebuiltChartRange();
@@ -2488,6 +2492,149 @@ void TestDialogAxisSettings::emptyCartesianChartListDisablesRangeControls()
     }
     closeAndDestroy(window);
     QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::firstOpenLandsOnXAxisTab()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    AxisSettingsDialog *dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    if (error.isEmpty() && dialog == nullptr) {
+        error = QStringLiteral("axis settings dialog missing after first open");
+    }
+    if (error.isEmpty() && dialog->currentTab() != 0) {
+        error = QStringLiteral("first Axis Settings open landed on tab %1, expected X-Axis")
+                    .arg(dialog->currentTab());
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::yAxisTabSurvivesEmptyChartListThenReturn()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    if (error.isEmpty()) {
+        error = selectAxisTab(visibleAxisSettingsDialog(*window), 1, QStringLiteral("Y-Axis"));
+    }
+    if (error.isEmpty()) {
+        error = triggerViewAction(*window, QStringLiteral("Layout 1×1"));
+    }
+    AxisSettingsDialog *dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    if (error.isEmpty() && (dialog == nullptr || dialog->currentTab() != 3)) {
+        error = QStringLiteral("empty Chart list did not move Axis Settings to Style / Ticks");
+    }
+    if (error.isEmpty()) {
+        error = triggerViewAction(*window, QStringLiteral("Layout 2×2"));
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    if (error.isEmpty() && (dialog == nullptr || dialog->currentTab() != 1)) {
+        error = QStringLiteral("Y-Axis selection did not survive Layout 1×1 then 2×2");
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::openDialogDisablesThenReenablesRangeControlsAcrossLayouts()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    if (error.isEmpty()) {
+        error = requireAxisRangeControlsEnabled(visibleAxisSettingsDialog(*window), true,
+                                                QStringLiteral("after opening in Layout 2×2"));
+    }
+    if (error.isEmpty()) {
+        error = requireAxisDialogMatchesChart(*window, kAxisPaneLogMag);
+    }
+    if (error.isEmpty()) {
+        error = triggerViewAction(*window, QStringLiteral("Layout 1×1"));
+    }
+    if (error.isEmpty() && visibleAxisSettingsDialog(*window) == nullptr) {
+        error = QStringLiteral("axis settings dialog closed after Layout 1×1");
+    }
+    if (error.isEmpty()) {
+        error = requireAxisRangeControlsEnabled(visibleAxisSettingsDialog(*window), false,
+                                                QStringLiteral("after Layout 1×1"));
+    }
+    if (error.isEmpty()) {
+        error = triggerViewAction(*window, QStringLiteral("Layout 2×2"));
+    }
+    if (error.isEmpty() && visibleAxisSettingsDialog(*window) == nullptr) {
+        error = QStringLiteral("axis settings dialog closed after charts returned");
+    }
+    if (error.isEmpty()) {
+        error = requireAxisRangeControlsEnabled(visibleAxisSettingsDialog(*window), true,
+                                                QStringLiteral("after returning to Layout 2×2"));
+    }
+    if (error.isEmpty()) {
+        error = requireAxisDialogMatchesChart(*window, kAxisPaneLogMag);
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::selectedChartChangeShowsChartLimits()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = triggerViewAction(*window, QStringLiteral("Layout 1×1"));
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    if (error.isEmpty()) {
+        error = requireAxisRangeControlsEnabled(visibleAxisSettingsDialog(*window), false,
+                                                QStringLiteral("after Layout 1×1"));
+    }
+    if (error.isEmpty()) {
+        error = triggerViewAction(*window, QStringLiteral("Layout 1×2"));
+    }
+    AxisSettingsDialog *dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    ChartWidget *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty() && (dialog == nullptr || chart == nullptr || !chart->hasCartesianAxes())) {
+        error = QStringLiteral("Layout 1×2 did not restore a Cartesian chart under the open dialog");
+    }
+    if (error.isEmpty() && dialog->currentPaneIndex() != kAxisPaneLogMag) {
+        error = QStringLiteral("selected chart did not change to pane %1 after Layout 1×2")
+                    .arg(kAxisPaneLogMag);
+    }
+    QString match;
+    if (error.isEmpty()) {
+        match = requireAxisDialogMatchesChart(*window, kAxisPaneLogMag);
+        if (!match.isEmpty()
+            && !match.contains(QStringLiteral("axis dialog range editors did not refresh to the chart"))) {
+            error = match;
+        }
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    // TODO: the L1 fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.
+    QEXPECT_FAIL("",
+                 "Selected chart change leaves Axis Settings range fields empty instead of the chart limits",
+                 Continue);
+    QVERIFY2(match.isEmpty(), qPrintable(match));
 }
 
 void TestDialogAxisSettings::l1ReopenAfterCancelAndReplaySweepShowsCurrentYLimits()

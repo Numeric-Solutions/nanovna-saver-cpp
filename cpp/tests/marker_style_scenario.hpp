@@ -23,10 +23,10 @@
 //
 // captureMarkerUiSnapshot() records committed loadMarkerStyles(), live
 // controller marker visual fields, chart-drawn resolvedFrequencyMarkerColor,
-// the color-picker palette, raw marker/* QSettings keys, and the open Marker
-// Style dialog list, swatch, and originalMarkers(). Frequency, visibility,
-// and name stay in the live marker data fields so Cancel can restore style
-// without freezing a sweep-moved frequency.
+// the color-picker palette, and the open Marker Style dialog list, swatch,
+// and originalMarkers(). Raw marker/* keys come from captureUiSnapshot().
+// Frequency, visibility, and name stay in the live marker data fields so
+// Cancel can restore style without reverting a frequency the user typed.
 //
 // The color-picker palette is written as soon as the Palette combo changes,
 // even if the picker is later cancelled. Sequences that change the palette
@@ -45,19 +45,23 @@
 #include "ui/dialogs/GnomeColorPicker.hpp"
 #include "ui/dialogs/MarkerStyleDialog.hpp"
 #include "ui/dialogs/TraceStyleDialog.hpp"
+#include "core/Formatting.hpp"
 #include "ui/main_window.hpp"
 #include "ui_snapshot.hpp"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QDoubleSpinBox>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
-#include <QSettings>
-#include <QSignalSpy>
 #include <QToolButton>
+#include <QWidget>
+
+#include <functional>
 
 namespace nanovna::scenario {
 
@@ -128,17 +132,6 @@ inline UiSnapshot captureMarkerUiSnapshot(MainWindow &window)
 {
     UiSnapshot snapshot = captureUiSnapshot(window);
     captureMarkerDialogLayer(snapshot, window);
-    QSettings settings;
-    settings.sync();
-    const QStringList keys = settings.allKeys();
-    int marker_keys = 0;
-    for (const QString &key : keys) {
-        if (key.startsWith(QStringLiteral("marker/"))) {
-            ++marker_keys;
-            putText(snapshot, QStringLiteral("settings.markerRaw.") + key, settingsValueText(settings.value(key)));
-        }
-    }
-    putInt(snapshot, QStringLiteral("settings.markerRawCount"), marker_keys);
     return snapshot;
 }
 
@@ -324,7 +317,7 @@ inline QString choosePickerPalette(GnomeColorPickerDialog *picker, ColorPaletteI
     return chooseComboData(combo, static_cast<int>(palette), QStringLiteral("gnomePaletteCombo"));
 }
 
-inline QString requireNoLeakedPickerTimers()
+inline QString requireNoLeakedColorPickers()
 {
     if (QApplication::activeModalWidget() != nullptr) {
         return QStringLiteral("a modal dialog was left open after the picker closed");
@@ -332,8 +325,11 @@ inline QString requireNoLeakedPickerTimers()
     if (QApplication::activePopupWidget() != nullptr) {
         return QStringLiteral("a popup was left open after the picker closed");
     }
-    if (QApplication::instance()->findChild<GnomeColorPickerDialog *>() != nullptr) {
-        return QStringLiteral("a Gnome color picker was left alive after close");
+    const QWidgetList widgets = QApplication::allWidgets();
+    for (QWidget *widget : widgets) {
+        if (qobject_cast<GnomeColorPickerDialog *>(widget) != nullptr) {
+            return QStringLiteral("a Gnome color picker was left alive after close");
+        }
     }
     return {};
 }
@@ -435,14 +431,14 @@ inline QString applyMarkerStyleEdit(MainWindow &window, MarkerStyleDialog *dialo
         expected = editedMarkerStyle(expected, edit, theme, index);
         expected.shape = before->shape;
         expected.size = before->size;
-        if (edit.shape >= 0) {
-            expected.shape = before->shape;
-        }
         const auto live = controller->markers().marker(edit.marker_id);
         if (!live.has_value() || live->color.rgb() != expected.color.rgb() || live->match_line_color) {
             return QStringLiteral("marker color preview did not apply");
         }
-        expected = live->visualStyle();
+        error = requireLiveMarkerPreview(window, edit.marker_id, expected, QStringLiteral("color"));
+        if (!error.isEmpty()) {
+            return error;
+        }
     }
     if (edit.shape >= 0) {
         error = chooseComboData(dialog->findChild<QComboBox *>(QStringLiteral("markerStyleShape")), edit.shape,
@@ -562,79 +558,98 @@ inline QString originalsMatchSeededMarkers(MarkerStyleDialog *dialog)
     return {};
 }
 
-inline QString hidePrimaryThenShowFromChartMenu(MainWindow &window, int pane_index = kMarkerPaneLogMag)
+inline QPoint firstVisibleTracePoint(ChartWidget *chart, TraceStyleSlot slot)
 {
-    QString error = hidePrimaryTraceFromContextMenu(window, pane_index);
-    if (!error.isEmpty()) {
-        return error;
-    }
-    ChartWidget *chart = window.chartPane(pane_index);
     if (chart == nullptr) {
-        return QStringLiteral("chart pane %1 missing").arg(pane_index);
+        return QPoint(-1, -1);
     }
-    QMenu menu;
-    chart->fillContextMenu(&menu);
-    QAction *show = menu.findChild<QAction *>(QStringLiteral("chartContextShowHiddenTrace"));
-    if (show == nullptr) {
-        show = findMenuAction(&menu, QStringLiteral("Show %1").arg(chart->traceContextTitle(TraceStyleSlot::Primary)));
+    for (const TraceHitPolyline &trace : chart->traceHitPolylines()) {
+        if (trace.slot != slot || !trace.visible) {
+            continue;
+        }
+        for (std::size_t i = 0; i < trace.pixels.size(); ++i) {
+            if (i < trace.valid.size() && trace.valid[i] == 0) {
+                continue;
+            }
+            const QPoint local(qRound(trace.pixels[i].x), qRound(trace.pixels[i].y));
+            const TraceContextHit hit =
+                chart->hitTestVisibleTrace(static_cast<double>(local.x()), static_cast<double>(local.y()));
+            if (hit.valid && hit.slot == slot) {
+                return local;
+            }
+        }
     }
-    return triggerEnabledAction(show, QStringLiteral("Show hidden primary"));
+    return QPoint(-1, -1);
 }
 
-inline QString clickTraceColorPaletteSwatch(MainWindow &window, int pane_index, TraceStyleSlot slot,
-                                            int column, int row)
+inline QPoint emptyChartMenuPoint(ChartWidget *chart)
 {
-    ChartWidget *chart = window.chartPane(pane_index);
     if (chart == nullptr) {
-        return QStringLiteral("chart pane %1 missing").arg(pane_index);
+        return QPoint(-1, -1);
     }
-    QMenu menu;
-    chart->fillTraceContextMenu(&menu, slot);
-    QMenu *color = findSubMenu(&menu, QStringLiteral("Color"));
-    QMenu *palette = color != nullptr
-                         ? color->findChild<QMenu *>(QStringLiteral("traceContextPalette_%1")
-                                                         .arg(colorPaletteKey(kDefaultColorPalette)))
-                         : nullptr;
-    if (palette == nullptr) {
-        return QStringLiteral("trace Color palette menu missing");
+    const PlotRect plot = chart->plotRect();
+    const QPoint candidates[] = {
+        QPoint(static_cast<int>(plot.x + 3.0), static_cast<int>(plot.y + 3.0)),
+        QPoint(static_cast<int>(plot.x + plot.width - 4.0), static_cast<int>(plot.y + 3.0)),
+        QPoint(static_cast<int>(plot.x + 3.0), static_cast<int>(plot.y + plot.height - 4.0)),
+        QPoint(static_cast<int>(plot.x + plot.width - 4.0), static_cast<int>(plot.y + plot.height - 4.0)),
+    };
+    for (const QPoint &local : candidates) {
+        if (!chart->hitTestVisibleTrace(static_cast<double>(local.x()), static_cast<double>(local.y())).valid) {
+            return local;
+        }
     }
-    auto *grid = palette->findChild<ColorPaletteGridWidget *>();
-    if (grid == nullptr) {
-        return QStringLiteral("trace Color palette grid missing");
-    }
-    QToolButton *swatch = grid->swatchButton(column, row);
-    if (swatch == nullptr) {
-        return QStringLiteral("trace Color palette swatch %1,%2 missing").arg(column).arg(row);
-    }
-    const QColor before = window.currentTraceStyles().primary.lineColor;
-    const QColor chosen = grid->swatchColor(column, row);
-    QTest::mouseClick(swatch, Qt::LeftButton);
-    QApplication::processEvents();
-    if (slot == TraceStyleSlot::Primary && window.currentTraceStyles().primary.lineColor.rgb() != chosen.rgb()
-        && window.currentTraceStyles().primary.lineColor.rgb() == before.rgb()) {
-        return QStringLiteral("trace Color palette click did not change the line color");
-    }
-    return {};
+    return QPoint(-1, -1);
 }
 
-inline QString triggerTraceMenuAction(MainWindow &window, int pane_index, TraceStyleSlot slot,
-                                      const QString &object_name, const QString &text, bool require_enabled)
+inline QString driveChartPopup(ChartWidget *chart, const QPoint &local,
+                               const std::function<QString(QMenu *)> &body)
 {
-    ChartWidget *chart = window.chartPane(pane_index);
     if (chart == nullptr) {
-        return QStringLiteral("chart pane %1 missing").arg(pane_index);
+        return QStringLiteral("chart missing for context menu");
     }
-    QMenu menu;
-    chart->fillTraceContextMenu(&menu, slot);
+    if (local.x() < 0 || local.y() < 0) {
+        return QStringLiteral("no context-menu hit point on the chart");
+    }
+    ModalScenarioWatch watch;
+    watch.start(
+        [&]() -> QString {
+            auto *popup = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if (popup == nullptr) {
+                return QStringLiteral("chart context menu did not open");
+            }
+            const QString error = body(popup);
+            closeLeftoverPopups();
+            return error;
+        },
+        ModalWatchTarget::Popup);
+    const QPoint global = chart->mapToGlobal(local);
+    QContextMenuEvent event(QContextMenuEvent::Mouse, local, global);
+    QApplication::sendEvent(chart, &event);
+    for (int i = 0; i < 20 && !watch.ran; ++i) {
+        QApplication::processEvents();
+    }
+    watch.stop();
+    return watch.finishError();
+}
+
+inline QAction *findPopupAction(QMenu *menu, const QString &object_name, const QString &text)
+{
+    if (menu == nullptr) {
+        return nullptr;
+    }
     QAction *action = nullptr;
     if (!object_name.isEmpty()) {
-        action = menu.findChild<QAction *>(object_name);
+        action = menu->findChild<QAction *>(object_name);
     }
-    if (action == nullptr) {
-        action = findMenuAction(&menu, text);
+    if (action == nullptr && !text.isEmpty()) {
+        action = findMenuAction(menu, text);
+        if (action != nullptr && action->menu() != nullptr) {
+            action = nullptr;
+        }
     }
-    if (action == nullptr) {
-        for (QAction *candidate : menu.actions()) {
+    if (action == nullptr && !text.isEmpty()) {
+        for (QAction *candidate : menu->actions()) {
             if (candidate == nullptr || candidate->menu() == nullptr) {
                 continue;
             }
@@ -644,21 +659,173 @@ inline QString triggerTraceMenuAction(MainWindow &window, int pane_index, TraceS
             }
         }
     }
-    if (action == nullptr) {
-        return QStringLiteral("missing action %1").arg(text);
-    }
-    if (require_enabled && !action->isEnabled()) {
-        return QStringLiteral("action %1 is disabled").arg(text);
-    }
-    if (!require_enabled) {
-        if (action->isEnabled()) {
-            return QStringLiteral("action %1 was enabled").arg(text);
+    return action;
+}
+
+inline QString popupTraceMenuAction(MainWindow &window, int pane_index, TraceStyleSlot slot,
+                                    const QString &object_name, const QString &text, bool require_enabled)
+{
+    ChartWidget *chart = window.chartPane(pane_index);
+    const QPoint local = firstVisibleTracePoint(chart, slot);
+    return driveChartPopup(chart, local, [&](QMenu *popup) -> QString {
+        if (popup->objectName() != QStringLiteral("traceContextMenu")
+            && findSubMenu(popup, QStringLiteral("Mode")) == nullptr) {
+            return QStringLiteral("context menu was not the trace menu");
         }
-        action->trigger();
-        QApplication::processEvents();
-        return {};
+        QAction *action = findPopupAction(popup, object_name, text);
+        if (action == nullptr) {
+            return QStringLiteral("missing action %1").arg(text);
+        }
+        if (require_enabled && !action->isEnabled()) {
+            return QStringLiteral("action %1 is disabled").arg(text);
+        }
+        if (!require_enabled) {
+            if (action->isEnabled()) {
+                return QStringLiteral("action %1 was enabled").arg(text);
+            }
+            action->trigger();
+            QApplication::processEvents();
+            return {};
+        }
+        return triggerEnabledAction(action, text);
+    });
+}
+
+inline QString hidePrimaryThenShowFromChartMenu(MainWindow &window, int pane_index = kMarkerPaneLogMag)
+{
+    QString error = popupTraceMenuAction(window, pane_index, TraceStyleSlot::Primary,
+                                         QStringLiteral("traceContextHide"), QStringLiteral("Hide"), true);
+    if (!error.isEmpty()) {
+        return error;
     }
-    return triggerEnabledAction(action, text);
+    if (!window.currentTraceStyles().primary.hidden) {
+        return QStringLiteral("trace Hide did not hide the primary trace");
+    }
+    ChartWidget *chart = window.chartPane(pane_index);
+    const QPoint local = emptyChartMenuPoint(chart);
+    return driveChartPopup(chart, local, [&](QMenu *popup) -> QString {
+        QAction *show = popup->findChild<QAction *>(QStringLiteral("chartContextShowHiddenTrace"));
+        if (show == nullptr && chart != nullptr) {
+            show = findMenuAction(popup,
+                                  QStringLiteral("Show %1").arg(chart->traceContextTitle(TraceStyleSlot::Primary)));
+        }
+        const QString show_error = triggerEnabledAction(show, QStringLiteral("Show hidden primary"));
+        if (!show_error.isEmpty()) {
+            return show_error;
+        }
+        if (window.currentTraceStyles().primary.hidden) {
+            return QStringLiteral("Show hidden primary left the primary trace hidden");
+        }
+        return {};
+    });
+}
+
+inline QString clickTraceColorPaletteSwatch(MainWindow &window, int pane_index, TraceStyleSlot slot,
+                                            int column, int row)
+{
+    ChartWidget *chart = window.chartPane(pane_index);
+    const QPoint local = firstVisibleTracePoint(chart, slot);
+    return driveChartPopup(chart, local, [&](QMenu *popup) -> QString {
+        QMenu *color = findSubMenu(popup, QStringLiteral("Color"));
+        QMenu *palette = color != nullptr
+                             ? color->findChild<QMenu *>(QStringLiteral("traceContextPalette_%1")
+                                                             .arg(colorPaletteKey(kDefaultColorPalette)))
+                             : nullptr;
+        if (palette == nullptr) {
+            return QStringLiteral("trace Color palette menu missing");
+        }
+        color->popup(popup->mapToGlobal(QPoint(8, 8)));
+        QApplication::processEvents();
+        palette->popup(color->mapToGlobal(QPoint(8, 8)));
+        QApplication::processEvents();
+        auto *grid = palette->findChild<ColorPaletteGridWidget *>();
+        if (grid == nullptr) {
+            return QStringLiteral("trace Color palette grid missing");
+        }
+        QToolButton *swatch = grid->swatchButton(column, row);
+        if (swatch == nullptr) {
+            return QStringLiteral("trace Color palette swatch %1,%2 missing").arg(column).arg(row);
+        }
+        const QColor before = window.currentTraceStyles().primary.lineColor;
+        const QColor chosen = grid->swatchColor(column, row);
+        QTest::mouseClick(swatch, Qt::LeftButton);
+        QApplication::processEvents();
+        if (slot == TraceStyleSlot::Primary && window.currentTraceStyles().primary.lineColor.rgb() != chosen.rgb()
+            && window.currentTraceStyles().primary.lineColor.rgb() == before.rgb()) {
+            return QStringLiteral("trace Color palette click did not change the line color");
+        }
+        return {};
+    });
+}
+
+inline QString triggerTraceMenuAction(MainWindow &window, int pane_index, TraceStyleSlot slot,
+                                      const QString &object_name, const QString &text, bool require_enabled)
+{
+    return popupTraceMenuAction(window, pane_index, slot, object_name, text, require_enabled);
+}
+
+inline constexpr std::int64_t kTypedMarkerM1FreqHz = 10000000;
+
+inline QString typeMarkerM1Frequency(MainWindow &window)
+{
+    auto *edit = window.findChild<QLineEdit *>(QStringLiteral("markerFreq_M1"));
+    if (edit == nullptr) {
+        return QStringLiteral("markerFreq_M1 missing");
+    }
+    if (!edit->isEnabled() || !edit->isVisible()) {
+        return QStringLiteral("markerFreq_M1 is hidden or disabled");
+    }
+    window.activateWindow();
+    window.raise();
+    edit->setFocus(Qt::OtherFocusReason);
+    QApplication::processEvents();
+    if (!edit->hasFocus()) {
+        QTest::mouseClick(edit, Qt::LeftButton);
+        QApplication::processEvents();
+    }
+    if (!edit->hasFocus()) {
+        return QStringLiteral("markerFreq_M1 did not take focus");
+    }
+    edit->selectAll();
+    QTest::keyClicks(edit, QStringLiteral("10 MHz"));
+    QApplication::processEvents();
+    QTest::keyClick(edit, Qt::Key_Tab);
+    QApplication::processEvents();
+    auto *controller = window.findChild<VnaController *>();
+    const auto marker = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
+    if (!marker.has_value() || marker->freq_hz != kTypedMarkerM1FreqHz) {
+        return QStringLiteral("typed markerFreq_M1 did not commit 10 MHz (freq %1)")
+            .arg(marker.has_value() ? marker->freq_hz : -1);
+    }
+    return {};
+}
+
+inline QString requireMarkerM1Frequency(MainWindow &window, const QString &when)
+{
+    auto *controller = window.findChild<VnaController *>();
+    const auto marker = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
+    if (!marker.has_value() || marker->freq_hz != kTypedMarkerM1FreqHz) {
+        return QStringLiteral("M1 frequency was not the typed 10 MHz %1 (freq %2)")
+            .arg(when)
+            .arg(marker.has_value() ? marker->freq_hz : -1);
+    }
+    auto *edit = window.findChild<QLineEdit *>(QStringLiteral("markerFreq_M1"));
+    if (edit == nullptr || parseFrequency(edit->text()) != kTypedMarkerM1FreqHz) {
+        return QStringLiteral("markerFreq_M1 did not show the typed 10 MHz %1").arg(when);
+    }
+    return {};
+}
+
+inline QString requireSeededM1CustomColor(MainWindow &window, const QString &when)
+{
+    auto *controller = window.findChild<VnaController *>();
+    const auto marker = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
+    const QColor expected = seededMarkerStyle(0).color;
+    if (!marker.has_value() || marker->color.rgb() != expected.rgb() || !marker->color_customized) {
+        return QStringLiteral("M1 custom color %1 was not kept %2")
+            .arg(expected.name(QColor::HexRgb), when);
+    }
+    return {};
 }
 
 inline QString setPrimaryMarkerOnlyTrace(MainWindow &window)
@@ -710,10 +877,6 @@ inline QString injectMarkerLiveSweep(MainWindow &window)
     }
     controller->setLiveSweep(axisShiftedSweep(), axisShiftedSweep());
     QApplication::processEvents();
-    if (MarkerStyleDialog *dialog = visibleMarkerStyleDialog(window)) {
-        dialog->syncLiveMarkers(controller->markers().markers());
-        QApplication::processEvents();
-    }
     return {};
 }
 
