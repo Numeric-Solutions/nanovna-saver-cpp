@@ -836,6 +836,15 @@ void MainWindow::rebuildChartGrid()
             pane.chart->refreshHoverFromCursor();
         }
     }
+    // Rebuilt charts are a new axis baseline. Dialog and MainWindow snapshots
+    // must refer to those widgets, and Cancel must not restore ranges from the
+    // destroyed charts.
+    if (axis_edit_open_ && axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible()) {
+        for (int i = 0; i < 4; ++i) {
+            retakeAxisPaneSnapshot(i);
+        }
+        refreshAxisSettingsDialogCharts();
+    }
 }
 
 void MainWindow::replacePaneChart(int index, ChartKind kind)
@@ -1954,6 +1963,13 @@ void MainWindow::showAxisSettingsForChart(int pane_index, int axis)
                 revertUnconfirmedAxisPreview();
             } else {
                 axis_edit_open_ = false;
+            }
+            // Clear edited flags only after MainWindow has restored from them.
+            // Esc, Cancel, and the dialog close button all reach this handler
+            // after revertAndReject(); main-window close restores first in
+            // closeEvent() while the flags are still set.
+            if (axis_settings_dialog_ != nullptr) {
+                axis_settings_dialog_->endEdit();
             }
         });
     }
