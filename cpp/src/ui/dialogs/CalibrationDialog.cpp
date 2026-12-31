@@ -339,18 +339,22 @@ void CalibrationDialog::applyParameters()
 
 void CalibrationDialog::applyCalibration()
 {
-    // Apply is refused while a sweep is running. Copying the typed standard
-    // parameters first would still mutate the working calibration even though
-    // the active calibration and the in-flight sweep stay on the old values.
-    if (controller_ != nullptr && controller_->isSweeping()) {
-        QString error;
-        controller_->applyCalibration(&error);
-        showError(error);
+    if (controller_ == nullptr) {
         return;
     }
+    // Read the sweep state once. A later applyCalibration() can see a sweep
+    // that finished in between; applying the typed parameters first keeps a
+    // successful Apply from installing the previous standards. A refusal
+    // while that remembered sweep was running restores the previous
+    // cal_element so the working calibration stays unchanged.
+    const bool sweeping = controller_->isSweeping();
+    const CalElement previous = controller_->workingCalibration().cal_element;
     applyParameters();
     QString error;
     if (!controller_->applyCalibration(&error)) {
+        if (sweeping) {
+            controller_->workingCalibration().cal_element = previous;
+        }
         showError(error);
         return;
     }
