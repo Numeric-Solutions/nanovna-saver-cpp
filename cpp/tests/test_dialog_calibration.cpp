@@ -32,6 +32,7 @@
 #include <QFile>
 #include <QFileDevice>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -75,6 +76,9 @@ private slots:
     void saveCalDeclineOverwriteLeavesStateAndFile();
     void saveCalIncompleteStandardsLeavesWorkingCalibration();
     void applyDuringContinuousSweepLeavesCalibrationUnchanged();
+    void resetRestoresShortDelayPicoseconds();
+    void calSaveLoadRoundTripsShortDelaySeconds();
+    void oldCalFileLoadsWithoutStoredDelay();
 };
 
 namespace {
@@ -703,6 +707,37 @@ QString clickSaveCal(CalibrationDialog &dialog, SaveDialogAction action, const Q
     return watch.finishError();
 }
 
+QString clickLoadCal(CalibrationDialog &dialog, const QString &path)
+{
+    auto *load = dialog.findChild<QPushButton *>(QStringLiteral("calLoad"));
+    ModalScenarioWatch watch;
+    watch.start([&]() -> QString {
+        auto *file_dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+        if (file_dialog == nullptr) {
+            return QStringLiteral("load file dialog did not open");
+        }
+        file_dialog->setDirectory(QFileInfo(path).absolutePath());
+        auto *name_edit = file_dialog->findChild<QLineEdit *>(QStringLiteral("fileNameEdit"));
+        if (name_edit == nullptr) {
+            return QStringLiteral("load file dialog has no fileNameEdit");
+        }
+        name_edit->setText(QFileInfo(path).fileName());
+        QApplication::processEvents();
+        if (!QMetaObject::invokeMethod(file_dialog, "accept", Qt::DirectConnection)) {
+            return QStringLiteral("could not accept the load file dialog");
+        }
+        QApplication::processEvents();
+        return {};
+    });
+    const QString click_error = clickWidget(load, QStringLiteral("calLoad"));
+    watch.stop();
+    QApplication::processEvents();
+    if (!click_error.isEmpty()) {
+        return click_error;
+    }
+    return watch.finishError();
+}
+
 QString requireDefaultWorkingCalibration(const Calibration &cal)
 {
     QString error = requireBool(cal.is_calculated, false, QStringLiteral("is_calculated"));
@@ -711,7 +746,7 @@ QString requireDefaultWorkingCalibration(const Calibration &cal)
     error = appendCheck(error, requireBool(cal.cal_element.short_is_ideal, true,
                                            QStringLiteral("short_is_ideal")));
     error = appendCheck(error, requireReal(cal.cal_element.short_l0, 5.7e-12, QStringLiteral("short_l0")));
-    error = appendCheck(error, requireReal(cal.cal_element.short_length, -34.2,
+    error = appendCheck(error, requireReal(cal.cal_element.short_length, -34.2e-12,
                                            QStringLiteral("short_length")));
     error = appendCheck(error, requireBool(cal.cal_element.open_is_ideal, true,
                                            QStringLiteral("open_is_ideal")));
@@ -1086,7 +1121,7 @@ void TestDialogCalibration::saveCalIncompleteStandardsLeavesWorkingCalibration()
     error = appendCheck(error, requireText(QString::number(controller->workingCalibration().dataSize(
                                                QStringLiteral("short"))),
                                            QStringLiteral("0"), QStringLiteral("shortCount")));
-    error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.short_length, -34.2,
+    error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.short_length, -34.2e-12,
                                            QStringLiteral("short_length")));
     QVERIFY2(error.isEmpty(), qPrintable(error));
     const QString before_cal = workingCalibrationFingerprint(controller->workingCalibration());
@@ -1110,7 +1145,7 @@ void TestDialogCalibration::saveCalIncompleteStandardsLeavesWorkingCalibration()
                                            QStringLiteral("short_l0")));
     error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.load_r, 50.0,
                                            QStringLiteral("load_r")));
-    error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.short_length, -34.2,
+    error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.short_length, -34.2e-12,
                                            QStringLiteral("short_length")));
     QVERIFY2(error.isEmpty(), qPrintable(error));
     error = requirePrimaryTypedFields(*dialog);
@@ -1203,6 +1238,125 @@ void TestDialogCalibration::applyDuringContinuousSweepLeavesCalibrationUnchanged
     error = requirePrimaryTypedFields(*dialog);
     QVERIFY2(error.isEmpty(), qPrintable(error));
     QCOMPARE(controller->calibrationSummary().contains(QStringLiteral("1-port SOL")), true);
+
+    closeAndDestroy(window);
+}
+
+void TestDialogCalibration::resetRestoresShortDelayPicoseconds()
+{
+    nanovna::scenario::clearProcessSettings();
+    auto window = makeScenarioWindow();
+    QString error = prepareCalibrationDialog(*window, true);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    CalibrationDialog *dialog = window->calibrationDialog();
+    QVERIFY(dialog != nullptr);
+    error = typeLineEdit(dialog->findChild<QLineEdit *>(QStringLiteral("calShortDelay")),
+                         QStringLiteral("12.5"), QStringLiteral("calShortDelay"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    error = clickNamedButton(*dialog, QStringLiteral("calReset"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    auto *controller = window->findChild<VnaController *>();
+    QVERIFY(controller != nullptr);
+    error = requireReal(controller->workingCalibration().cal_element.short_length, -34.2e-12,
+                        QStringLiteral("short_length"));
+    error = appendCheck(error, requireLineEditText(*dialog, QStringLiteral("calShortDelay"),
+                                                   QStringLiteral("-34.2")));
+    error = appendCheck(error, requireBool(controller->workingCalibration().is_calculated, false,
+                                           QStringLiteral("is_calculated")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(controller->activeCalibration() == nullptr);
+
+    closeAndDestroy(window);
+}
+
+void TestDialogCalibration::calSaveLoadRoundTripsShortDelaySeconds()
+{
+    nanovna::scenario::clearProcessSettings();
+    auto window = makeScenarioWindow();
+    QString error = prepareCalibrationDialog(*window, true);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    CalibrationDialog *dialog = window->calibrationDialog();
+    QVERIFY(dialog != nullptr);
+    error = typePrimaryParameters(*dialog);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = clickNamedButton(*dialog, QStringLiteral("calApply"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    auto *controller = window->findChild<VnaController *>();
+    QVERIFY(controller != nullptr);
+    error = requireReal(controller->workingCalibration().cal_element.short_length, 12.5e-12,
+                        QStringLiteral("short_length"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    error = clickSaveCal(*dialog, SaveDialogAction::Accept, dir.path(), QStringLiteral("delay.cal"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    const QString path = dir.filePath(QStringLiteral("delay.cal"));
+    QVERIFY2(QFile::exists(path), "Save .cal did not write delay.cal");
+    QCOMPARE(normalizedNewlines(readAllBytes(path)), kLiteralCalFile);
+
+    // .cal files store the measured standards, not the delays. Load keeps
+    // the working delay, which Apply stored as 12.5 ps in seconds.
+    error = clickLoadCal(*dialog, path);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = requireReal(controller->workingCalibration().cal_element.short_length, 12.5e-12,
+                        QStringLiteral("short_length after Load .cal"));
+    error = appendCheck(error, requireBool(controller->workingCalibration().is_calculated, true,
+                                           QStringLiteral("is_calculated")));
+    error = appendCheck(error, requireLineEditText(*dialog, QStringLiteral("calShortDelay"),
+                                                   QStringLiteral("12.5")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    closeAndDestroy(window);
+}
+
+void TestDialogCalibration::oldCalFileLoadsWithoutStoredDelay()
+{
+    nanovna::scenario::clearProcessSettings();
+    auto window = makeScenarioWindow();
+    QString error = prepareCalibrationDialog(*window, true);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    CalibrationDialog *dialog = window->calibrationDialog();
+    QVERIFY(dialog != nullptr);
+    auto *controller = window->findChild<VnaController *>();
+    QVERIFY(controller != nullptr);
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("old-default.cal"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+    QCOMPARE(file.write(kLiteralCalFile), static_cast<qint64>(kLiteralCalFile.size()));
+    file.close();
+
+    // Older sessions that Reset with the wrong default kept -34.2 seconds in
+    // memory. The .cal file never stored that delay, so Load still succeeds
+    // and leaves the in-memory delay unchanged.
+    controller->workingCalibration().cal_element.short_length = -34.2;
+    error = clickLoadCal(*dialog, path);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = requireReal(controller->workingCalibration().cal_element.short_length, -34.2,
+                        QStringLiteral("short_length after loading an old .cal"));
+    error = appendCheck(error, requireBool(controller->workingCalibration().is_calculated, true,
+                                           QStringLiteral("is_calculated")));
+    error = appendCheck(error, requireText(QString::number(controller->workingCalibration().dataSize(
+                                               QStringLiteral("short"))),
+                                           QStringLiteral("2"), QStringLiteral("shortCount")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    error = clickNamedButton(*dialog, QStringLiteral("calReset"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = requireReal(controller->workingCalibration().cal_element.short_length, -34.2e-12,
+                        QStringLiteral("short_length after Reset"));
+    error = appendCheck(error, requireLineEditText(*dialog, QStringLiteral("calShortDelay"),
+                                                   QStringLiteral("-34.2")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
 
     closeAndDestroy(window);
 }

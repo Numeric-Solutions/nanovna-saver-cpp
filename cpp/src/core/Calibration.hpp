@@ -66,7 +66,8 @@ struct CalElement {
     double short_l1 = -8.96e-20;
     double short_l2 = -1.1e-29;
     double short_l3 = -4.12e-37;
-    double short_length = -34.2;
+    // Stored in seconds. The Python reference default is -34.2 ps.
+    double short_length = -34.2e-12;
 
     QString open_state;
     Touchstone open_touchstone;

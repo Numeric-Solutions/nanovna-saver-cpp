@@ -127,7 +127,8 @@ Through, and Thru reflect.
 
 **Standard parameters** default to ideal Short / Open / Load. Uncheck
 **Ideal short**, **Ideal open**, or **Ideal load** to use the L/C/R
-coefficients. Delays are in picoseconds:
+coefficients. Delays are in picoseconds. The default short delay is
+-34.2 ps:
 
 - Short delay, Open delay, Load delay, Through delay
 
@@ -139,7 +140,8 @@ Then:
   stay in the dialog, so **Apply** after **Stop** uses those values.
   After Stop, while the sweep is still stopping, Apply reports “The
   sweep is still stopping. Try again when it finishes.”
-- **Reset** — clear captured standards and calibration. While a sweep is
+- **Reset** — clear captured standards and calibration, and restore the
+  default short delay of -34.2 ps. While a sweep is
   running, Reset reports “Stop the sweep first”. After Stop, while the
   sweep is still stopping, Reset reports “The sweep is still stopping.
   Try again when it finishes.” That keeps the status bar and saved data
@@ -151,7 +153,9 @@ Then:
   failed save leave the calibration unchanged. A failed save shows an
   error and leaves the existing file unchanged. Saving needs write access
   to the folder, because the file is written through a temporary file; a
-  `.cal` in a read-only folder cannot be overwritten.
+  `.cal` in a read-only folder cannot be overwritten. The `.cal` file
+  stores the measured standards. Loading keeps the current standard
+  delays, including the -34.2 ps Reset default.
   While a sweep is running, Load reports “Stop the sweep first”. After
   Stop, while the sweep is still stopping, Load reports “The sweep is
   still stopping. Try again when it finishes.”

@@ -420,7 +420,9 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   Color ▸ Other…, window close, OK, and Apply scenario helpers
 - `test_dialog_calibration` — Calibration Save .cal Cancel, successful
   save of the typed parameters, failed write, declined overwrite,
-  incomplete standards, and refused Apply during a Continuous sweep
+  incomplete standards, refused Apply during a Continuous sweep, Reset
+  of the -34.2 ps short delay, and `.cal` load of files that do not
+  store that delay
 - `test_help_about` — Help → About rich text and links, Help → User Guide
   action wiring, and URL open without spawning a browser
 - `test_menu_tooltips` — menu action tooltips on the menu bar and chart
