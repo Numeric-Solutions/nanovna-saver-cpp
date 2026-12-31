@@ -753,6 +753,17 @@ inline AxisPreviewEdit typedYRangePreviewEdit(const QString &y_min, double y_min
     return edit;
 }
 
+inline AxisPreviewEdit typedRightYRangePreviewEdit()
+{
+    AxisPreviewEdit edit;
+    edit.pane_index = kAxisPaneLogMag;
+    setAxisEditNumber(edit.right_y_min, edit.has_right_y_min_value, edit.right_y_min_value,
+                      QStringLiteral("-10"), -10.0);
+    setAxisEditNumber(edit.right_y_max, edit.has_right_y_max_value, edit.right_y_max_value,
+                      QStringLiteral("10"), 10.0);
+    return edit;
+}
+
 inline QString errorBeyondLostDrag(const QString &error, const QString &axis)
 {
     if (error.isEmpty()) {
@@ -824,13 +835,13 @@ inline void sendChartWheel(QWidget *widget, const QPoint &pos, int angle_y)
     QApplication::processEvents();
 }
 
-inline QString dragLogMagXAxis(MainWindow &window)
+inline QString dragCartesianXAxis(MainWindow &window, int pane_index)
 {
-    const QString prepared = prepareCartesianPane(window, kAxisPaneLogMag);
+    const QString prepared = prepareCartesianPane(window, pane_index);
     if (!prepared.isEmpty()) {
         return prepared;
     }
-    ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
+    ChartWidget *chart = window.chartPane(pane_index);
     const bool auto_before = chart->viewport().autoRangeX();
     const double min_before = chart->viewport().xMin();
     const double max_before = chart->viewport().xMax();
@@ -848,19 +859,18 @@ inline QString dragLogMagXAxis(MainWindow &window)
     return {};
 }
 
-inline QString dragLogMagYAxis(MainWindow &window)
+inline QString dragCartesianYAxis(MainWindow &window, int pane_index)
 {
-    const QString prepared = prepareCartesianPane(window, kAxisPaneLogMag);
+    const QString prepared = prepareCartesianPane(window, pane_index);
     if (!prepared.isEmpty()) {
         return prepared;
     }
-    ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
+    ChartWidget *chart = window.chartPane(pane_index);
     const bool auto_before = chart->viewport().autoRangeY();
     const double min_before = chart->viewport().yMin();
     const double max_before = chart->viewport().yMax();
     const PlotRect plot = chart->plotRect();
-    const QPoint start(static_cast<int>(plot.x - 8.0),
-                       static_cast<int>(plot.y + plot.height * 0.5));
+    const QPoint start(static_cast<int>(plot.x - 8.0), static_cast<int>(plot.y + plot.height * 0.5));
     const QPoint end(start.x(), start.y() - 40);
     dragChart(chart, start, end);
     if (auto_before && chart->viewport().autoRangeY()) {
@@ -868,6 +878,83 @@ inline QString dragLogMagYAxis(MainWindow &window)
     }
     if (chart->viewport().yMin() == min_before && chart->viewport().yMax() == max_before) {
         return QStringLiteral("Y-axis drag did not change the Y range");
+    }
+    return {};
+}
+
+inline QString dragLogMagXAxis(MainWindow &window)
+{
+    return dragCartesianXAxis(window, kAxisPaneLogMag);
+}
+
+inline QString dragLogMagYAxis(MainWindow &window)
+{
+    return dragCartesianYAxis(window, kAxisPaneLogMag);
+}
+
+inline QString dragLogMagRightYAxis(MainWindow &window)
+{
+    const QString prepared = prepareCartesianPane(window, kAxisPaneLogMag);
+    if (!prepared.isEmpty()) {
+        return prepared;
+    }
+    ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
+    if (chart == nullptr || !chart->hasRightYAxis()) {
+        return QStringLiteral("logmag pane has no Right Y axis");
+    }
+    const bool auto_before = chart->viewport().autoRangeRightY();
+    const double min_before = chart->viewport().rightYMin();
+    const double max_before = chart->viewport().rightYMax();
+    const PlotRect plot = chart->plotRect();
+    const QPoint start(static_cast<int>(plot.x + plot.width + 8.0),
+                       static_cast<int>(plot.y + plot.height * 0.5));
+    const QPoint end(start.x(), start.y() - 40);
+    dragChart(chart, start, end);
+    if (auto_before && chart->viewport().autoRangeRightY()) {
+        return QStringLiteral("Right Y-axis drag did not switch the axis to manual");
+    }
+    if (chart->viewport().rightYMin() == min_before && chart->viewport().rightYMax() == max_before) {
+        return QStringLiteral("Right Y-axis drag did not change the Right Y range");
+    }
+    return {};
+}
+
+inline QString dragTdrXAxis(MainWindow &window)
+{
+    return dragCartesianXAxis(window, kAxisPaneTdr);
+}
+
+inline QString dragTdrYAxis(MainWindow &window)
+{
+    return dragCartesianYAxis(window, kAxisPaneTdr);
+}
+
+inline QString focusAxisXMinWithoutEditing(MainWindow &window)
+{
+    auto *dialog = visibleAxisSettingsDialog(window);
+    if (dialog == nullptr) {
+        return QStringLiteral("axis settings dialog missing while focusing X Minimum");
+    }
+    QString error = selectAxisTab(dialog, 0, QStringLiteral("X-Axis"));
+    if (!error.isEmpty()) {
+        return error;
+    }
+    auto *xmin = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin"));
+    if (xmin == nullptr) {
+        return QStringLiteral("axisXMin missing");
+    }
+    if (!xmin->isEnabled() || !xmin->isVisible()) {
+        return QStringLiteral("axisXMin is hidden or disabled");
+    }
+    if (QWidget *owner = xmin->window()) {
+        reactivateDialog(owner);
+    }
+    QTest::mouseClick(xmin, Qt::LeftButton);
+    QApplication::processEvents();
+    xmin->setFocus();
+    QApplication::processEvents();
+    if (!xmin->hasFocus()) {
+        return QStringLiteral("axisXMin did not take focus");
     }
     return {};
 }
@@ -889,6 +976,27 @@ inline QString wheelZoomLogMag(MainWindow &window)
     }
     if (chart->viewport().xSpan() == span_before && chart->viewport().autoRangeX()) {
         return QStringLiteral("wheel zoom did not change the X span");
+    }
+    return {};
+}
+
+inline QString wheelZoomLogMagYAxis(MainWindow &window)
+{
+    const QString prepared = prepareCartesianPane(window, kAxisPaneLogMag);
+    if (!prepared.isEmpty()) {
+        return prepared;
+    }
+    ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
+    const PlotRect plot = chart->plotRect();
+    const QPoint pos(static_cast<int>(plot.x - 8.0), static_cast<int>(plot.y + plot.height * 0.5));
+    const double span_before = chart->viewport().ySpan();
+    const bool auto_before = chart->viewport().autoRangeY();
+    sendChartWheel(chart, pos, 120);
+    if (auto_before && chart->viewport().autoRangeY()) {
+        return QStringLiteral("Y-axis wheel zoom did not switch the axis to manual");
+    }
+    if (chart->viewport().ySpan() == span_before) {
+        return QStringLiteral("Y-axis wheel zoom did not change the Y span");
     }
     return {};
 }
