@@ -282,9 +282,6 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
             loadRangeEditors(current_range_, true);
         } else if (preview_applying_) {
             loadRangeEditors(current_range_, false);
-            // Preview reloads the merged range. Auto Range fields still have
-            // to follow the chart's live limits, not a stale manual span.
-            reloadAutoRangeDisplayFields(selected_live);
         } else {
             loadRangeEditorsForExternalAxes(current_range_, current_x_external_, current_y_external_,
                                             current_right_y_external_);

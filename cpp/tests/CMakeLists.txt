@@ -477,7 +477,7 @@ nanovna_set_warnings(test_dialog_calibration)
 add_test(NAME test_dialog_calibration COMMAND test_dialog_calibration)
 set_tests_properties(test_dialog_calibration PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-    TIMEOUT 180
+    TIMEOUT 120
 )
 
 qt_add_executable(test_help_about test_help_about.cpp)

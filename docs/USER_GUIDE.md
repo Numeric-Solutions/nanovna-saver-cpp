@@ -156,7 +156,7 @@ Then:
   to the folder, because the file is written through a temporary file; a
   `.cal` in a read-only folder cannot be overwritten. The `.cal` file
   stores the measured standards. Loading keeps the current L/C/R values,
-  delays, and ideal flags, including the -34.2 ps Reset default.
+  delays, and ideal flags.
   While a sweep is running, Load reports “Stop the sweep first”. After
   Stop, while the sweep is still stopping, Load reports “The sweep is
   still stopping. Try again when it finishes.”

@@ -78,7 +78,7 @@ private slots:
     void saveCalIncompleteStandardsLeavesWorkingCalibration();
     void applyDuringContinuousSweepLeavesCalibrationUnchanged();
     void applyWhileSweepStillStoppingLeavesCalibrationUnchanged();
-    void stopApplyLoopNeverAppliesPreviousParameters();
+    void applyThatStopsSweepInsideApplyUsesTypedParameters();
     void resetRestoresShortDelayPicoseconds();
     void calSaveLoadRoundTripsShortDelaySeconds();
     void oldCalFileLoadsWithoutStoredDelay();
@@ -1316,7 +1316,7 @@ void TestDialogCalibration::applyWhileSweepStillStoppingLeavesCalibrationUnchang
     closeAndDestroy(window);
 }
 
-void TestDialogCalibration::stopApplyLoopNeverAppliesPreviousParameters()
+void TestDialogCalibration::applyThatStopsSweepInsideApplyUsesTypedParameters()
 {
     nanovna::scenario::clearProcessSettings();
     auto window = makeScenarioWindow();
@@ -1332,67 +1332,35 @@ void TestDialogCalibration::stopApplyLoopNeverAppliesPreviousParameters()
     QVERIFY(controller != nullptr);
     error = typePrimaryParameters(*dialog);
     QVERIFY2(error.isEmpty(), qPrintable(error));
-
-    auto *mode = window->findChild<QComboBox *>(QStringLiteral("sweepMode"));
-    error = chooseComboData(mode, static_cast<int>(nanovna::SweepMode::Continuous),
-                            QStringLiteral("sweepMode"));
+    error = startContinuousSweep(*window);
     QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(controller->isSweeping());
 
-    int refused = 0;
-    int applied = 0;
-    for (int cycle = 0; cycle < 684; ++cycle) {
-        if (controller->activeCalibration() == nullptr
-            || controller->workingCalibration().cal_element.short_state != QLatin1String("IDEAL")) {
-            error = clickNamedButton(*dialog, QStringLiteral("calReset"));
-            QVERIFY2(error.isEmpty(), qPrintable(error));
-            insertLiteralSol(*controller);
-            error = clickNamedButton(*dialog, QStringLiteral("calApply"));
-            QVERIFY2(error.isEmpty(), qPrintable(error));
-            error = typePrimaryParameters(*dialog);
-            QVERIFY2(error.isEmpty(), qPrintable(error));
-        }
-        const QString before_working = workingCalibrationFingerprint(controller->workingCalibration());
-        QVERIFY(controller->activeCalibration() != nullptr);
-        const QString before_active = workingCalibrationFingerprint(*controller->activeCalibration());
-
-        error = clickNamedButton(*window, QStringLiteral("sweepStartButton"));
-        QVERIFY2(error.isEmpty(), qPrintable(error));
-        QVERIFY2(QTest::qWaitFor([&]() { return controller->isSweeping(); }, 5000),
-                 "Continuous sweep did not start");
-        // Stop without draining the finish, then Apply on the same turn so
-        // a sweep that ends between the two isSweeping() reads is visible.
+    bool hook_ran = false;
+    bool stopped_in_hook = false;
+    controller->setBeforeApplyCalibrationHookForTest([&]() {
+        hook_ran = true;
         controller->stopSweep();
-        auto *apply = dialog->findChild<QPushButton *>(QStringLiteral("calApply"));
-        QVERIFY(apply != nullptr);
-        QSignalSpy errors(controller, &VnaController::errorOccurred);
-        QTest::mouseClick(apply, Qt::LeftButton);
-
-        if (errors.isEmpty()) {
-            ++applied;
-            error = requirePrimaryWorkingCalibration(controller->workingCalibration());
-            QVERIFY2(error.isEmpty(), qPrintable(error));
-            QVERIFY(controller->activeCalibration() != nullptr);
-            error = requirePrimaryWorkingCalibration(*controller->activeCalibration());
-            QVERIFY2(error.isEmpty(), qPrintable(error));
-        } else {
-            ++refused;
-            QCOMPARE(errors.count(), 1);
-            const QString message = errors.at(0).at(0).toString();
-            QVERIFY2(message == QStringLiteral("Stop the sweep first")
-                         || message
-                             == QStringLiteral("The sweep is still stopping. Try again when it finishes."),
-                     qPrintable(message));
-            QCOMPARE(workingCalibrationFingerprint(controller->workingCalibration()), before_working);
-            QVERIFY(controller->activeCalibration() != nullptr);
-            QCOMPARE(workingCalibrationFingerprint(*controller->activeCalibration()), before_active);
-            error = requirePrimaryTypedFields(*dialog);
-            QVERIFY2(error.isEmpty(), qPrintable(error));
-        }
-        error = stopSweepAndWait(*window);
-        QVERIFY2(error.isEmpty(), qPrintable(error));
-    }
-    QVERIFY2(refused + applied == 684, "Stop/Apply loop did not finish every cycle");
-    QVERIFY2(refused > 0, "Stop/Apply loop never refused Apply");
+        stopped_in_hook = QTest::qWaitFor([&]() { return !controller->isSweeping(); }, 5000);
+    });
+    QSignalSpy errors(controller, &VnaController::errorOccurred);
+    error = clickNamedButton(*dialog, QStringLiteral("calApply"));
+    controller->setBeforeApplyCalibrationHookForTest({});
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY2(hook_ran, "Apply did not enter VnaController::applyCalibration");
+    QVERIFY2(stopped_in_hook, "sweep did not stop inside the Apply hook");
+    QCOMPARE(errors.count(), 0);
+    QCOMPARE(controller->workingCalibration().cal_element.short_state, QStringLiteral("PARAMS"));
+    QCOMPARE(controller->workingCalibration().cal_element.short_l0, 1.25e-12);
+    QCOMPARE(controller->workingCalibration().cal_element.load_r, 49.25);
+    error = requirePrimaryWorkingCalibration(controller->workingCalibration());
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(controller->activeCalibration() != nullptr);
+    QCOMPARE(controller->activeCalibration()->cal_element.short_state, QStringLiteral("PARAMS"));
+    QCOMPARE(controller->activeCalibration()->cal_element.short_l0, 1.25e-12);
+    QCOMPARE(controller->activeCalibration()->cal_element.load_r, 49.25);
+    error = requirePrimaryWorkingCalibration(*controller->activeCalibration());
+    QVERIFY2(error.isEmpty(), qPrintable(error));
 
     closeAndDestroy(window);
 }

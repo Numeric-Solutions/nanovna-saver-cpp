@@ -157,8 +157,11 @@ public:
     // immediately before HardwareWorker::startSweep(). The cancel hook runs
     // on the GUI thread after the live generation is bumped and before
     // requestStop() if the worker was busy when the generation was bumped.
+    // The Apply hook runs on the GUI thread at the start of applyCalibration(),
+    // before the sweep-state check. It is a no-op unless a test sets it.
     void setBeforeWorkerStartHookForTest(std::function<void()> hook);
     void setAfterCancelGenerationBumpHookForTest(std::function<void()> hook);
+    void setBeforeApplyCalibrationHookForTest(std::function<void()> hook);
 
 signals:
     void portsChanged();
@@ -240,6 +243,7 @@ private:
     mutable std::mutex test_hook_mutex_;
     std::function<void()> before_worker_start_hook_;
     std::function<void()> after_cancel_generation_bump_hook_;
+    std::function<void()> before_apply_calibration_hook_;
     double progress_ = 0.0;
     int pending_points_ = 0;
     int pending_bandwidth_hz_ = 0;
