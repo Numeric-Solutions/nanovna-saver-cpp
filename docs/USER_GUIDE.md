@@ -134,9 +134,11 @@ coefficients. Delays are in picoseconds:
 Then:
 
 - **Apply** — compute and apply calibration. While a sweep is running,
-  Apply reports “Stop the sweep first”. After Stop, while the sweep is
-  still stopping, Apply reports “The sweep is still stopping. Try again
-  when it finishes.”
+  Apply reports “Stop the sweep first” and leaves the working calibration
+  and the applied calibration unchanged. The typed standard parameters
+  stay in the dialog, so **Apply** after **Stop** uses those values.
+  After Stop, while the sweep is still stopping, Apply reports “The
+  sweep is still stopping. Try again when it finishes.”
 - **Reset** — clear captured standards and calibration. While a sweep is
   running, Reset reports “Stop the sweep first”. After Stop, while the
   sweep is still stopping, Reset reports “The sweep is still stopping.

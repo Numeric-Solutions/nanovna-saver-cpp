@@ -339,6 +339,15 @@ void CalibrationDialog::applyParameters()
 
 void CalibrationDialog::applyCalibration()
 {
+    // Apply is refused while a sweep is running. Copying the typed standard
+    // parameters first would still mutate the working calibration even though
+    // the active calibration and the in-flight sweep stay on the old values.
+    if (controller_ != nullptr && controller_->isSweeping()) {
+        QString error;
+        controller_->applyCalibration(&error);
+        showError(error);
+        return;
+    }
     applyParameters();
     QString error;
     if (!controller_->applyCalibration(&error)) {
