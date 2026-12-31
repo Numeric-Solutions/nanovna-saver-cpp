@@ -47,6 +47,13 @@ inline void removeIsolatedSettingsFiles()
     if (path.isEmpty()) {
         return;
     }
+    {
+        // Windows stores QSettings in the registry; clearing drops those keys
+        // even when there is no settings file to delete.
+        QSettings settings;
+        settings.clear();
+        settings.sync();
+    }
     QFile::remove(path);
     isolatedSettingsPath().clear();
 }

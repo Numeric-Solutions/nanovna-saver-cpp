@@ -29,6 +29,7 @@
 #include <QDialog>
 #include <QDoubleSpinBox>
 #include <QFile>
+#include <QMenu>
 #include <QSettings>
 #include <QTimer>
 #include <QtTest>
@@ -53,6 +54,7 @@ using nanovna::scenario::clearProcessSettings;
 using nanovna::scenario::clickDialogButton;
 using nanovna::scenario::closeAndDestroy;
 using nanovna::scenario::closeTraceStyleDialog;
+using nanovna::scenario::hidePrimaryTraceFromContextMenu;
 using nanovna::scenario::diffUiSnapshots;
 using nanovna::scenario::diffUiSnapshotsPair;
 using nanovna::scenario::diffUiSnapshotsPrefix;
@@ -89,6 +91,8 @@ private slots:
     void modalWatchReportsDialogDidNotOpen();
     void modalWatchReportsStillOpen();
     void modalWatchReportsWatchdog();
+    void modalWatchClosesPopupAlone();
+    void modalWatchClosesPopupInsideModal();
     void closeMainWindowWhilePreviewOpenRestoresCommitted();
     void s1CancelFromViewRestoresControlState();
     void s1CancelFromChartMenuRestoresControlState();
@@ -100,6 +104,9 @@ private slots:
     void s3ResetThenCancelRestoresControlState();
     void s8OkCommitsEditedValues();
     void s9ApplyThenEditThenCancelKeepsAppliedState();
+    void cancelScenarioRejectsMissingSteps();
+    void cancelScenarioRejectsUnchangedEdit();
+    void s4HideQuickEditDuringPreviewKeepsHideAndRestoresPreview();
 };
 
 namespace {
@@ -202,7 +209,7 @@ void TestDialogTraceStyle::cleanupTestCase()
 void TestDialogTraceStyle::snapshotSelfCheckDetectsOneField()
 {
     QString error;
-    auto window = makeScenarioWindow(&error);
+    auto window = makeScenarioWindow();
     if (error.isEmpty()) {
         error = seedDistinctScenarioState(*window);
     }
@@ -237,7 +244,7 @@ void TestDialogTraceStyle::snapshotSelfCheckDetectsOneField()
     }
     if (error.isEmpty()) {
         clearProcessSettings();
-        window = makeScenarioWindow(&error);
+        window = makeScenarioWindow();
         if (error.isEmpty()) {
             error = seedDistinctScenarioState(*window);
         }
@@ -280,7 +287,7 @@ void TestDialogTraceStyle::snapshotCapturesRawUnknownSettingsKey()
     settings.sync();
 
     QString error;
-    auto window = makeScenarioWindow(&error);
+    auto window = makeScenarioWindow();
     if (error.isEmpty()) {
         error = seedDistinctScenarioState(*window);
     }
@@ -303,7 +310,7 @@ void TestDialogTraceStyle::snapshotCapturesRawUnknownSettingsKey()
 void TestDialogTraceStyle::snapshotCapturesOpenDialogSwatches()
 {
     QString error;
-    auto window = makeScenarioWindow(&error);
+    auto window = makeScenarioWindow();
     if (error.isEmpty()) {
         error = seedDistinctScenarioState(*window);
     }
@@ -334,7 +341,7 @@ void TestDialogTraceStyle::snapshotCapturesOpenDialogSwatches()
 void TestDialogTraceStyle::typedSpinRejectsValueThatDoesNotTake()
 {
     QString error;
-    auto window = makeScenarioWindow(&error);
+    auto window = makeScenarioWindow();
     if (error.isEmpty()) {
         error = seedDistinctScenarioState(*window);
     }
@@ -366,7 +373,7 @@ void TestDialogTraceStyle::colorEditThenTypedEditKeepsFocus()
     edit.line_width = QStringLiteral("4.5");
 
     QString error;
-    auto window = makeScenarioWindow(&error);
+    auto window = makeScenarioWindow();
     if (error.isEmpty()) {
         error = seedDistinctScenarioState(*window);
     }
@@ -441,12 +448,48 @@ void TestDialogTraceStyle::modalWatchReportsWatchdog()
     QCOMPARE(watch.finishError(), QStringLiteral("modal watchdog fired"));
 }
 
+void TestDialogTraceStyle::modalWatchClosesPopupAlone()
+{
+    QMenu menu;
+    menu.addAction(QStringLiteral("popup"));
+    menu.popup(QPoint(8, 8));
+    QApplication::processEvents();
+    QVERIFY2(QApplication::activePopupWidget() != nullptr, "popup did not open");
+
+    ModalScenarioWatch watch(40);
+    watch.start([]() { return QString(); });
+    QTRY_VERIFY_WITH_TIMEOUT(QApplication::activePopupWidget() == nullptr, 1000);
+    watch.stop();
+    QVERIFY2(QApplication::activePopupWidget() == nullptr, "watchdog left a popup open");
+}
+
+void TestDialogTraceStyle::modalWatchClosesPopupInsideModal()
+{
+    ModalScenarioWatch watch(40);
+    watch.start([&watch]() {
+        while (watch.error.isEmpty()) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+        }
+        return watch.error;
+    });
+    QDialog modal;
+    modal.setModal(true);
+    QMenu menu(&modal);
+    menu.addAction(QStringLiteral("popup"));
+    QTimer::singleShot(0, &modal, [&menu, &modal]() { menu.popup(modal.mapToGlobal(QPoint(8, 8))); });
+    modal.exec();
+    watch.stop();
+    QCOMPARE(watch.finishError(), QStringLiteral("modal watchdog fired"));
+    QVERIFY2(QApplication::activePopupWidget() == nullptr, "watchdog left a popup open inside the modal");
+    QVERIFY2(QApplication::activeModalWidget() == nullptr, "watchdog left the modal open");
+}
+
 void TestDialogTraceStyle::closeMainWindowWhilePreviewOpenRestoresCommitted()
 {
     QString error;
     SnapshotPair control;
     {
-        auto window = makeScenarioWindow(&error);
+        auto window = makeScenarioWindow();
         if (error.isEmpty()) {
             error = seedDistinctScenarioState(*window);
         }
@@ -464,7 +507,7 @@ void TestDialogTraceStyle::closeMainWindowWhilePreviewOpenRestoresCommitted()
 
     SnapshotPair actual;
     if (error.isEmpty()) {
-        auto window = makeScenarioWindow(&error);
+        auto window = makeScenarioWindow();
         if (error.isEmpty()) {
             error = seedDistinctScenarioState(*window);
         }
@@ -606,7 +649,7 @@ void TestDialogTraceStyle::s8OkCommitsEditedValues()
     QString error;
     SnapshotPair expected;
     {
-        auto expected_window = makeScenarioWindow(&error);
+        auto expected_window = makeScenarioWindow();
         if (error.isEmpty()) {
             error = seedDistinctScenarioState(*expected_window);
         }
@@ -627,7 +670,7 @@ void TestDialogTraceStyle::s8OkCommitsEditedValues()
     SnapshotPair actual;
     TraceStyleSet preview = seededTraceStyles();
     if (error.isEmpty()) {
-        auto window = makeScenarioWindow(&error);
+        auto window = makeScenarioWindow();
         if (error.isEmpty()) {
             error = seedDistinctScenarioState(*window);
         }
@@ -674,7 +717,7 @@ void TestDialogTraceStyle::s9ApplyThenEditThenCancelKeepsAppliedState()
     QString error;
     SnapshotPair expected;
     {
-        auto window = makeScenarioWindow(&error);
+        auto window = makeScenarioWindow();
         if (error.isEmpty()) {
             error = seedDistinctScenarioState(*window);
         }
@@ -692,7 +735,7 @@ void TestDialogTraceStyle::s9ApplyThenEditThenCancelKeepsAppliedState()
     }
     clearProcessSettings();
 
-    auto window = makeScenarioWindow(&error);
+    auto window = makeScenarioWindow();
     if (error.isEmpty()) {
         error = seedDistinctScenarioState(*window);
     }
@@ -726,6 +769,54 @@ void TestDialogTraceStyle::s9ApplyThenEditThenCancelKeepsAppliedState()
         error = diffUiSnapshotsPair(expected.live, actual.live, expected.restored, actual.restored,
                                     QStringLiteral("Apply then Cancel"));
     }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogTraceStyle::cancelScenarioRejectsMissingSteps()
+{
+    const auto seed = [](MainWindow &window) { return seedDistinctScenarioState(window); };
+    const auto open = [](MainWindow &window) { return openTraceStyleFromView(window); };
+    const auto edit = [](MainWindow &) { return QString(); };
+    const auto close = [](MainWindow &window) {
+        return closeTraceStyleDialog(visibleTraceStyleDialog(window), TraceStyleClosePath::CancelButton);
+    };
+    const QString missing_open = runCancelScenario(seed, {}, {}, edit, {}, close);
+    QVERIFY2(missing_open.contains(QStringLiteral("missing the open step")), qPrintable(missing_open));
+    const QString missing_edit = runCancelScenario(seed, {}, open, {}, {}, close);
+    QVERIFY2(missing_edit.contains(QStringLiteral("missing the edit step")), qPrintable(missing_edit));
+    const QString missing_close = runCancelScenario(seed, {}, open, edit, {}, {});
+    QVERIFY2(missing_close.contains(QStringLiteral("missing the close step")), qPrintable(missing_close));
+}
+
+void TestDialogTraceStyle::cancelScenarioRejectsUnchangedEdit()
+{
+    const auto seed = [](MainWindow &window) { return seedDistinctScenarioState(window); };
+    const auto open = [](MainWindow &window) { return openTraceStyleFromView(window); };
+    const auto edit = [](MainWindow &) { return QString(); };
+    const auto close = [](MainWindow &window) {
+        return closeTraceStyleDialog(visibleTraceStyleDialog(window), TraceStyleClosePath::CancelButton);
+    };
+    const QString unchanged = runCancelScenario(seed, {}, open, edit, {}, close);
+    QVERIFY2(unchanged.contains(QStringLiteral("edit did not change the snapshot")), qPrintable(unchanged));
+}
+
+void TestDialogTraceStyle::s4HideQuickEditDuringPreviewKeepsHideAndRestoresPreview()
+{
+    TraceStyleEdit edit;
+    edit.line_width = QStringLiteral("4.5");
+    edit.line_style = static_cast<int>(LineStyle::Dotted);
+    const QString error = runCancelScenario(
+        [](MainWindow &window) { return seedDistinctScenarioState(window); },
+        [](MainWindow &window) { return hidePrimaryTraceFromContextMenu(window, 1); },
+        [](MainWindow &window) { return openTraceStyleFromView(window); },
+        [&edit](MainWindow &window) {
+            TraceStyleSet expected = seededTraceStyles();
+            return applyTraceStyleEdit(window, visibleTraceStyleDialog(window), edit, &expected);
+        },
+        {},
+        [](MainWindow &window) {
+            return closeTraceStyleDialog(visibleTraceStyleDialog(window), TraceStyleClosePath::CancelButton);
+        });
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 

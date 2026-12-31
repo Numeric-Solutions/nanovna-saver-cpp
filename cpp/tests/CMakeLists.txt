@@ -423,6 +423,25 @@ set_tests_properties(test_dialog_trace_style PROPERTIES
     TIMEOUT 120
 )
 
+qt_add_executable(test_dialog_axis_settings test_dialog_axis_settings.cpp)
+target_link_libraries(test_dialog_axis_settings
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_dialog_axis_settings
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_dialog_axis_settings)
+add_test(NAME test_dialog_axis_settings COMMAND test_dialog_axis_settings)
+set_tests_properties(test_dialog_axis_settings PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 180
+)
+
 qt_add_executable(test_help_about test_help_about.cpp)
 target_link_libraries(test_help_about
     PRIVATE
