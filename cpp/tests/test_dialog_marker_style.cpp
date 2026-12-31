@@ -476,10 +476,10 @@ void TestDialogMarkerStyle::s1PopOutCancelRestoresControlState()
         },
         {}, [](MainWindow &window) { return openMarkerStyleFromChartMenu(window, kMarkerPaneLogMag); },
         [](MainWindow &window) {
-            QString error = applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window),
-                                                 defaultMarkerPreviewEdit());
-            if (!error.isEmpty()) {
-                return error;
+            QString edit_error = applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window),
+                                                      defaultMarkerPreviewEdit());
+            if (!edit_error.isEmpty()) {
+                return edit_error;
             }
             return nanovna::scenario::requirePopOutMarkerPreviewDrawn(window);
         },
@@ -588,10 +588,10 @@ void TestDialogMarkerStyle::s4MoveOppositeAxisDuringPreviewKeepsAxisAndRestoresM
         },
         [](MainWindow &window) { return openMarkerStyleFromView(window); },
         [](MainWindow &window) {
-            QString error = applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window),
-                                                 defaultMarkerPreviewEdit());
-            if (!error.isEmpty()) {
-                return error;
+            QString edit_error = applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window),
+                                                      defaultMarkerPreviewEdit());
+            if (!edit_error.isEmpty()) {
+                return edit_error;
             }
             return applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window), secondMarkerPreviewEdit());
         },
@@ -638,10 +638,10 @@ void TestDialogMarkerStyle::s4ShapeQuickEditDuringPreviewKeepsShapeAndRestoresMa
         },
         [](MainWindow &window) { return openMarkerStyleFromView(window); },
         [](MainWindow &window) {
-            QString error = applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window),
-                                                 defaultMarkerPreviewEdit());
-            if (!error.isEmpty()) {
-                return error;
+            QString edit_error = applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window),
+                                                      defaultMarkerPreviewEdit());
+            if (!edit_error.isEmpty()) {
+                return edit_error;
             }
             return applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window), secondMarkerPreviewEdit());
         },
@@ -684,10 +684,10 @@ void TestDialogMarkerStyle::s4SizeQuickEditDuringPreviewKeepsSizeAndRestoresMark
         },
         [](MainWindow &window) { return openMarkerStyleFromView(window); },
         [](MainWindow &window) {
-            QString error = applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window),
-                                                 defaultMarkerPreviewEdit());
-            if (!error.isEmpty()) {
-                return error;
+            QString edit_error = applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window),
+                                                      defaultMarkerPreviewEdit());
+            if (!edit_error.isEmpty()) {
+                return edit_error;
             }
             return applyMarkerStyleEdit(window, visibleMarkerStyleDialog(window), secondMarkerPreviewEdit());
         },
