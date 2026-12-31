@@ -892,6 +892,33 @@ inline QString dragLogMagYAxis(MainWindow &window)
     return dragCartesianYAxis(window, kAxisPaneLogMag);
 }
 
+inline QString dragLogMagRightYAxis(MainWindow &window)
+{
+    const QString prepared = prepareCartesianPane(window, kAxisPaneLogMag);
+    if (!prepared.isEmpty()) {
+        return prepared;
+    }
+    ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
+    if (chart == nullptr || !chart->hasRightYAxis()) {
+        return QStringLiteral("logmag pane has no Right Y axis");
+    }
+    const bool auto_before = chart->viewport().autoRangeRightY();
+    const double min_before = chart->viewport().rightYMin();
+    const double max_before = chart->viewport().rightYMax();
+    const PlotRect plot = chart->plotRect();
+    const QPoint start(static_cast<int>(plot.x + plot.width + 8.0),
+                       static_cast<int>(plot.y + plot.height * 0.5));
+    const QPoint end(start.x(), start.y() - 40);
+    dragChart(chart, start, end);
+    if (auto_before && chart->viewport().autoRangeRightY()) {
+        return QStringLiteral("Right Y-axis drag did not switch the axis to manual");
+    }
+    if (chart->viewport().rightYMin() == min_before && chart->viewport().rightYMax() == max_before) {
+        return QStringLiteral("Right Y-axis drag did not change the Right Y range");
+    }
+    return {};
+}
+
 inline QString dragTdrXAxis(MainWindow &window)
 {
     return dragCartesianXAxis(window, kAxisPaneTdr);

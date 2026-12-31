@@ -69,6 +69,7 @@ using nanovna::scenario::defaultAxisPreviewEdit;
 using nanovna::scenario::diffUiSnapshots;
 using nanovna::scenario::diffUiSnapshotsPair;
 using nanovna::scenario::diffUiSnapshotsPairPersistedRestore;
+using nanovna::scenario::dragLogMagRightYAxis;
 using nanovna::scenario::dragLogMagXAxis;
 using nanovna::scenario::dragLogMagYAxis;
 using nanovna::scenario::dragTdrXAxis;
@@ -146,6 +147,7 @@ private slots:
     void s4WheelZoomYThenTypeXThenCancelKeepsZoomedY();
     void s4FocusXMinThenWheelThenTypeYThenCancelKeepsZoomedX();
     void s4DragXThenTypeYThenCancelKeepsDraggedXBitExact();
+    void s4DragRightYThenTypeYThenCancelKeepsDraggedRightYBitExact();
     void s4TypeYThenDragXThenEscapeKeepsDraggedX();
     void s4TypeXThenDragYThenEscapeKeepsDraggedY();
     void s4TypeYThenDragXThenWindowCloseKeepsDraggedX();
@@ -207,6 +209,15 @@ QString seedAxisAndPhaseOverlay(MainWindow &window)
     return seedManualRightYRange(window, kAxisPaneLogMag, -80.0, 80.0);
 }
 
+QString seedAxisManualYAndPhaseOverlay(MainWindow &window)
+{
+    QString error = seedAxisAndPhaseOverlay(window);
+    if (!error.isEmpty()) {
+        return error;
+    }
+    return seedManualYRange(window, kAxisPaneLogMag, -30.0, 0.0);
+}
+
 QString seedAxisAndManualTdrX(MainWindow &window)
 {
     QString error = seedAxisScenarioState(window);
@@ -241,6 +252,26 @@ QString requireDraggedXNotTwelveDigitExact(MainWindow &window)
     }
     if (parsed_min == xmin && parsed_max == xmax) {
         return QStringLiteral("dragged X is already 12-digit exact, so rounding would not be visible");
+    }
+    return {};
+}
+
+QString requireDraggedRightYNotTwelveDigitExact(MainWindow &window)
+{
+    ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
+    if (chart == nullptr) {
+        return QStringLiteral("logmag pane missing");
+    }
+    const double ymin = chart->viewport().rightYMin();
+    const double ymax = chart->viewport().rightYMax();
+    double parsed_min = 0.0;
+    double parsed_max = 0.0;
+    if (!AxisSettingsDialog::parseAxisNumber(QString::number(ymin, 'g', 12), &parsed_min)
+        || !AxisSettingsDialog::parseAxisNumber(QString::number(ymax, 'g', 12), &parsed_max)) {
+        return QStringLiteral("dragged Right Y did not round-trip through 12-digit text");
+    }
+    if (parsed_min == ymin && parsed_max == ymax) {
+        return QStringLiteral("dragged Right Y is already 12-digit exact, so rounding would not be visible");
     }
     return {};
 }
@@ -782,6 +813,68 @@ QString compareDragXThenTypeYThenCancelBitExact()
     return error;
 }
 
+QString compareDragRightYThenTypeYThenCancelBitExact()
+{
+    QString error;
+    SnapshotPair expected;
+    {
+        auto window = makeScenarioWindow();
+        if (error.isEmpty()) {
+            error = seedAxisManualYAndPhaseOverlay(*window);
+        }
+        if (error.isEmpty()) {
+            error = dragLogMagRightYAxis(*window);
+        }
+        if (error.isEmpty()) {
+            error = requireDraggedRightYNotTwelveDigitExact(*window);
+        }
+        if (error.isEmpty()) {
+            expected = captureThenCloseRestore(window, axisSnapshotHook());
+            error = expected.error;
+        } else {
+            closeAndDestroy(window);
+        }
+    }
+    clearProcessSettings();
+
+    SnapshotPair actual;
+    if (error.isEmpty()) {
+        auto window = makeScenarioWindow();
+        if (error.isEmpty()) {
+            error = seedAxisManualYAndPhaseOverlay(*window);
+        }
+        if (error.isEmpty()) {
+            error = openAxisSettingsFromView(*window);
+        }
+        if (error.isEmpty()) {
+            error = dragLogMagRightYAxis(*window);
+        }
+        if (error.isEmpty()) {
+            error = requireDraggedRightYNotTwelveDigitExact(*window);
+        }
+        if (error.isEmpty()) {
+            error = applyAxisPreviewEdit(*window, visibleAxisSettingsDialog(*window),
+                                         typedYRangePreviewEdit(QStringLiteral("-20"), -20.0,
+                                                                QStringLiteral("5"), 5.0));
+        }
+        if (error.isEmpty()) {
+            error = closeAxisSettingsDialog(visibleAxisSettingsDialog(*window),
+                                            AxisSettingsClosePath::CancelButton);
+        }
+        if (error.isEmpty()) {
+            actual = captureThenCloseRestore(window, axisSnapshotHook());
+            error = actual.error;
+        } else {
+            closeAndDestroy(window);
+        }
+    }
+    if (error.isEmpty()) {
+        error = diffUiSnapshotsPair(expected.live, actual.live, expected.restored, actual.restored,
+                                    QStringLiteral("drag Right Y then type Y then Cancel"));
+    }
+    return error;
+}
+
 QString compareTypeXThenWheelZoomYThenClose(AxisSettingsClosePath close_path)
 {
     QString error;
@@ -1139,6 +1232,7 @@ void TestDialogAxisSettings::s4TypeRightYThenDragLeftYThenCancelKeepsDraggedY()
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
+// Also locks in the owner's decision: an axis edited in the dialog and then moved on the chart keeps the chart's range on Cancel.
 void TestDialogAxisSettings::s4TypeXThenWheelZoomYThenCancelKeepsZoomedY()
 {
     const QString error = compareTypeXThenWheelZoomYThenClose(AxisSettingsClosePath::CancelButton);
@@ -1160,6 +1254,12 @@ void TestDialogAxisSettings::s4FocusXMinThenWheelThenTypeYThenCancelKeepsZoomedX
 void TestDialogAxisSettings::s4DragXThenTypeYThenCancelKeepsDraggedXBitExact()
 {
     const QString error = compareDragXThenTypeYThenCancelBitExact();
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::s4DragRightYThenTypeYThenCancelKeepsDraggedRightYBitExact()
+{
+    const QString error = compareDragRightYThenTypeYThenCancelBitExact();
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -1215,6 +1315,7 @@ void TestDialogAxisSettings::s4TypeRightYThenDragLeftYThenEscapeKeepsDraggedY()
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
+// Also locks in the owner's decision: an axis edited in the dialog and then moved on the chart keeps the chart's range on Cancel.
 void TestDialogAxisSettings::s4TypeXThenWheelZoomYThenWindowCloseKeepsZoomedY()
 {
     const QString error = compareTypeXThenWheelZoomYThenClose(AxisSettingsClosePath::WindowClose);
