@@ -413,14 +413,21 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   then another-axis edit, bit-exact unedited X and Right Y drag restore, two-pane mixed
   edits, theme/plot/units/overlay/sweep interrupts, reopen after a later
   sweep or after OK, layout rebuild while the dialog is open, re-edit after
-  that rebuild, selected-chart changes that reload range fields, window
-  close, OK, and Apply scenario helpers
+  that rebuild, selected-chart changes that reload range fields, same-pane
+  Auto Range greyed-field refresh, edited Auto Range axes that follow
+  the live chart after a sweep or style change, window close, OK, and
+  Apply scenario helpers
 - `test_dialog_marker_style` — Marker Style Cancel, reopen, Reset, trace
   quick-edits, theme/plot/sweep interrupts, color-picker Cancel/Esc/X,
   Color ▸ Other…, window close, OK, and Apply scenario helpers
 - `test_dialog_calibration` — Calibration Save .cal Cancel, successful
-  save of the typed parameters, failed write, declined overwrite, and
-  incomplete standards
+  save of the typed parameters, failed write, declined overwrite,
+  incomplete standards, refused Apply during a Continuous sweep, refused
+  Apply while the sweep is still stopping, Apply that stops the sweep
+  inside applyCalibration and installs the typed parameters, Reset of the -34.2 ps short delay
+  and the 0 ps open delay, `.cal` load of files that do not store
+  those delays, and empty-directory checks that include hidden files
+  and directories
 - `test_help_about` — Help → About rich text and links, Help → User Guide
   action wiring, and URL open without spawning a browser
 - `test_menu_tooltips` — menu action tooltips on the menu bar and chart

@@ -206,6 +206,7 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
     const QVector<AxisDialogChart> previous = charts_;
     charts_ = charts;
     const int previous_pane = current_pane_;
+    ChartAxisRange selected_live{};
     chart_combo_->clear();
     int selected = 0;
     for (int i = 0; i < charts_.size(); ++i) {
@@ -235,18 +236,27 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
         if (old != nullptr) {
             if (axisEdited(charts_[i].pane_index, true)) {
                 merged.autoRangeX = old->range.autoRangeX;
-                merged.xMin = old->range.xMin;
-                merged.xMax = old->range.xMax;
+                // Keep the dialog's manual limits only while Auto Range is
+                // off. Once Auto Range is on, the chart's live limits win so
+                // a later sweep or style refresh cannot revive the old span.
+                if (!(old->range.autoRangeX && live.autoRangeX)) {
+                    merged.xMin = old->range.xMin;
+                    merged.xMax = old->range.xMax;
+                }
             }
             if (axisEdited(charts_[i].pane_index, false)) {
                 merged.autoRangeY = old->range.autoRangeY;
-                merged.yMin = old->range.yMin;
-                merged.yMax = old->range.yMax;
+                if (!(old->range.autoRangeY && live.autoRangeY)) {
+                    merged.yMin = old->range.yMin;
+                    merged.yMax = old->range.yMax;
+                }
             }
             if (rightYEdited(charts_[i].pane_index)) {
                 merged.autoRangeRightY = old->range.autoRangeRightY;
-                merged.rightYMin = old->range.rightYMin;
-                merged.rightYMax = old->range.rightYMax;
+                if (!(old->range.autoRangeRightY && live.autoRangeRightY)) {
+                    merged.rightYMin = old->range.rightYMin;
+                    merged.rightYMax = old->range.rightYMax;
+                }
             }
         }
         charts_[i].range = merged;
@@ -254,6 +264,7 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
             current_x_external_ = x_external;
             current_y_external_ = y_external;
             current_right_y_external_ = right_y_external;
+            selected_live = live;
         }
     }
     if (!charts_.isEmpty()) {
@@ -274,6 +285,11 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
         } else {
             loadRangeEditorsForExternalAxes(current_range_, current_x_external_, current_y_external_,
                                             current_right_y_external_);
+            // Auto Range keeps Minimum / Maximum greyed. A same-pane sweep
+            // changes those live limits, but that is not an external user
+            // edit, so the greyed fields still need the chart's current
+            // values. Manual axes keep typed-but-unapplied text.
+            reloadAutoRangeDisplayFields(selected_live);
         }
         syncRightYTab();
     } else {
@@ -656,6 +672,40 @@ void AxisSettingsDialog::loadRangeEditorsForExternalAxes(const ChartAxisRange &r
         right_y_max_->setText(formatAxisNumber(range.rightYMax));
     }
     syncRangeEnabled();
+}
+
+void AxisSettingsDialog::reloadAutoRangeDisplayFields(const ChartAxisRange &live)
+{
+    const QSignalBlocker b1(x_min_);
+    const QSignalBlocker b2(x_max_);
+    const QSignalBlocker b3(y_min_);
+    const QSignalBlocker b4(y_max_);
+    const QSignalBlocker b5(right_y_min_);
+    const QSignalBlocker b6(right_y_max_);
+    if (auto_x_->isChecked()) {
+        if (!x_min_->hasFocus()) {
+            x_min_->setText(formatAxisNumber(live.xMin));
+        }
+        if (!x_max_->hasFocus()) {
+            x_max_->setText(formatAxisNumber(live.xMax));
+        }
+    }
+    if (auto_y_->isChecked()) {
+        if (!y_min_->hasFocus()) {
+            y_min_->setText(formatAxisNumber(live.yMin));
+        }
+        if (!y_max_->hasFocus()) {
+            y_max_->setText(formatAxisNumber(live.yMax));
+        }
+    }
+    if (auto_right_y_->isChecked()) {
+        if (!right_y_min_->hasFocus()) {
+            right_y_min_->setText(formatAxisNumber(live.rightYMin));
+        }
+        if (!right_y_max_->hasFocus()) {
+            right_y_max_->setText(formatAxisNumber(live.rightYMax));
+        }
+    }
 }
 
 void AxisSettingsDialog::syncRangeEnabled()

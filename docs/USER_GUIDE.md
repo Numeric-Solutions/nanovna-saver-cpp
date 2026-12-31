@@ -127,17 +127,22 @@ Through, and Thru reflect.
 
 **Standard parameters** default to ideal Short / Open / Load. Uncheck
 **Ideal short**, **Ideal open**, or **Ideal load** to use the L/C/R
-coefficients. Delays are in picoseconds:
+coefficients. Delays are in picoseconds. The default short delay is
+-34.2 ps:
 
 - Short delay, Open delay, Load delay, Through delay
 
 Then:
 
 - **Apply** — compute and apply calibration. While a sweep is running,
-  Apply reports “Stop the sweep first”. After Stop, while the sweep is
-  still stopping, Apply reports “The sweep is still stopping. Try again
-  when it finishes.”
-- **Reset** — clear captured standards and calibration. While a sweep is
+  Apply reports “Stop the sweep first” and leaves the working calibration
+  and the applied calibration unchanged. The typed standard parameters
+  stay in the dialog, so **Apply** after **Stop** uses those values.
+  After Stop, while the sweep is still stopping, Apply reports “The
+  sweep is still stopping. Try again when it finishes.”
+- **Reset** — clear captured standards and calibration, and restore all
+  standard parameters, including the default short delay of -34.2 ps
+  and the default open delay of 0 ps. While a sweep is
   running, Reset reports “Stop the sweep first”. After Stop, while the
   sweep is still stopping, Reset reports “The sweep is still stopping.
   Try again when it finishes.” That keeps the status bar and saved data
@@ -149,7 +154,9 @@ Then:
   failed save leave the calibration unchanged. A failed save shows an
   error and leaves the existing file unchanged. Saving needs write access
   to the folder, because the file is written through a temporary file; a
-  `.cal` in a read-only folder cannot be overwritten.
+  `.cal` in a read-only folder cannot be overwritten. The `.cal` file
+  stores the measured standards. Loading keeps the current L/C/R values,
+  delays, and ideal flags.
   While a sweep is running, Load reports “Stop the sweep first”. After
   Stop, while the sweep is still stopping, Load reports “The sweep is
   still stopping. Try again when it finishes.”
@@ -498,7 +505,14 @@ showing only **Smith**, the **Chart** list is empty and the range tabs and
 **Auto Range** controls stay disabled until a Cartesian chart returns. If
 the selected **Chart** changes because a layout or plot-type change rebuilds
 the panes, Minimum / Maximum and **Auto Range** reload from the newly
-selected chart. Axis
+selected chart. While **Auto Range** is on, a sweep or other
+same-pane refresh, including a gridline or other style change, updates
+that axis's greyed Minimum / Maximum to the chart's current limits,
+even if the axis was edited earlier in the dialog. Unticking
+**Auto Range** starts from those current chart limits. **Cancel**
+still restores the range the axis had when the dialog opened. Axes
+with **Auto Range** off keep their manual limits, including values
+typed in the dialog and not yet applied. Axis
 *style* (gridlines, ticks, font) persists; per-chart ranges are live view
 state.
 

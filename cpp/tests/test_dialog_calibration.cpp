@@ -27,14 +27,17 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QFileDevice>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolBar>
@@ -52,6 +55,7 @@ using nanovna::VnaController;
 using nanovna::scenario::ModalScenarioWatch;
 using nanovna::scenario::UiSnapshot;
 using nanovna::scenario::captureUiSnapshot;
+using nanovna::scenario::chooseComboData;
 using nanovna::scenario::clickWidget;
 using nanovna::scenario::closeAndDestroy;
 using nanovna::scenario::diffUiSnapshots;
@@ -72,6 +76,13 @@ private slots:
     void saveCalFirstFailureLeavesUncalculatedCalibration();
     void saveCalDeclineOverwriteLeavesStateAndFile();
     void saveCalIncompleteStandardsLeavesWorkingCalibration();
+    void applyDuringContinuousSweepLeavesCalibrationUnchanged();
+    void applyWhileSweepStillStoppingLeavesCalibrationUnchanged();
+    void applyThatStopsSweepInsideApplyUsesTypedParameters();
+    void resetRestoresShortDelayPicoseconds();
+    void calSaveLoadRoundTripsShortDelaySeconds();
+    void oldCalFileLoadsWithoutStoredDelay();
+    void resetRestoresOpenDelayDefault();
 };
 
 namespace {
@@ -408,6 +419,50 @@ QString requireRetryTypedFields(CalibrationDialog &dialog)
     return error;
 }
 
+QString clickNamedButton(QWidget &root, const QString &object_name)
+{
+    return clickWidget(root.findChild<QPushButton *>(object_name), object_name);
+}
+
+QString startContinuousSweep(MainWindow &window)
+{
+    auto *mode = window.findChild<QComboBox *>(QStringLiteral("sweepMode"));
+    QString error = chooseComboData(mode, static_cast<int>(nanovna::SweepMode::Continuous),
+                                    QStringLiteral("sweepMode"));
+    if (!error.isEmpty()) {
+        return error;
+    }
+    error = clickNamedButton(window, QStringLiteral("sweepStartButton"));
+    if (!error.isEmpty()) {
+        return error;
+    }
+    auto *controller = window.findChild<VnaController *>();
+    if (controller == nullptr) {
+        return QStringLiteral("VnaController missing");
+    }
+    if (!QTest::qWaitFor([&]() { return controller->isSweeping(); }, 5000)) {
+        return QStringLiteral("Continuous sweep did not start");
+    }
+    return {};
+}
+
+QString stopSweepAndWait(MainWindow &window)
+{
+    const QString error = clickNamedButton(window, QStringLiteral("sweepStopButton"));
+    if (!error.isEmpty()) {
+        return error;
+    }
+    auto *controller = window.findChild<VnaController *>();
+    if (controller == nullptr) {
+        return QStringLiteral("VnaController missing");
+    }
+    if (!QTest::qWaitFor([&]() { return !controller->isSweeping(); }, 5000)) {
+        return QStringLiteral("sweep did not stop");
+    }
+    QApplication::processEvents();
+    return {};
+}
+
 QString clickToolbarCalibration(MainWindow &window)
 {
     auto *toolbar = window.findChild<QToolBar *>(QStringLiteral("mainToolbar"));
@@ -656,6 +711,37 @@ QString clickSaveCal(CalibrationDialog &dialog, SaveDialogAction action, const Q
     return watch.finishError();
 }
 
+QString clickLoadCal(CalibrationDialog &dialog, const QString &path)
+{
+    auto *load = dialog.findChild<QPushButton *>(QStringLiteral("calLoad"));
+    ModalScenarioWatch watch;
+    watch.start([&]() -> QString {
+        auto *file_dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+        if (file_dialog == nullptr) {
+            return QStringLiteral("load file dialog did not open");
+        }
+        file_dialog->setDirectory(QFileInfo(path).absolutePath());
+        auto *name_edit = file_dialog->findChild<QLineEdit *>(QStringLiteral("fileNameEdit"));
+        if (name_edit == nullptr) {
+            return QStringLiteral("load file dialog has no fileNameEdit");
+        }
+        name_edit->setText(QFileInfo(path).fileName());
+        QApplication::processEvents();
+        if (!QMetaObject::invokeMethod(file_dialog, "accept", Qt::DirectConnection)) {
+            return QStringLiteral("could not accept the load file dialog");
+        }
+        QApplication::processEvents();
+        return {};
+    });
+    const QString click_error = clickWidget(load, QStringLiteral("calLoad"));
+    watch.stop();
+    QApplication::processEvents();
+    if (!click_error.isEmpty()) {
+        return click_error;
+    }
+    return watch.finishError();
+}
+
 QString requireDefaultWorkingCalibration(const Calibration &cal)
 {
     QString error = requireBool(cal.is_calculated, false, QStringLiteral("is_calculated"));
@@ -664,7 +750,7 @@ QString requireDefaultWorkingCalibration(const Calibration &cal)
     error = appendCheck(error, requireBool(cal.cal_element.short_is_ideal, true,
                                            QStringLiteral("short_is_ideal")));
     error = appendCheck(error, requireReal(cal.cal_element.short_l0, 5.7e-12, QStringLiteral("short_l0")));
-    error = appendCheck(error, requireReal(cal.cal_element.short_length, -34.2,
+    error = appendCheck(error, requireReal(cal.cal_element.short_length, -34.2e-12,
                                            QStringLiteral("short_length")));
     error = appendCheck(error, requireBool(cal.cal_element.open_is_ideal, true,
                                            QStringLiteral("open_is_ideal")));
@@ -789,7 +875,7 @@ void TestDialogCalibration::saveCalCancelLeavesWorkingCalibrationUnchanged()
     QVERIFY(cwd.isValid());
     RestoreCurrentDir restore_cwd;
     QVERIFY2(restore_cwd.enter(cwd.path()), "could not enter an empty temporary working directory");
-    QVERIFY2(QDir(cwd.path()).entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot).isEmpty(),
+    QVERIFY2(QDir(cwd.path()).entryList(QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty(),
              "temporary working directory was not empty");
     error = clickSaveCal(*dialog, SaveDialogAction::Cancel, dir.path(), QStringLiteral("cancelled.cal"));
     QVERIFY2(error.isEmpty(), qPrintable(error));
@@ -805,9 +891,9 @@ void TestDialogCalibration::saveCalCancelLeavesWorkingCalibrationUnchanged()
     error = diffUiSnapshotsPrefix(before, after, QStringLiteral("settings."),
                                   QStringLiteral("settings after Save .cal cancel"));
     QVERIFY2(error.isEmpty(), qPrintable(error));
-    QVERIFY2(QDir(dir.path()).entryList(QDir::Files | QDir::NoDotAndDotDot).isEmpty(),
+    QVERIFY2(QDir(dir.path()).entryList(QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty(),
              "cancelled Save .cal wrote a file");
-    QVERIFY2(QDir(cwd.path()).entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot).isEmpty(),
+    QVERIFY2(QDir(cwd.path()).entryList(QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty(),
              "cancelled Save .cal wrote a file in the working directory");
 
     closeAndDestroy(window);
@@ -1039,7 +1125,7 @@ void TestDialogCalibration::saveCalIncompleteStandardsLeavesWorkingCalibration()
     error = appendCheck(error, requireText(QString::number(controller->workingCalibration().dataSize(
                                                QStringLiteral("short"))),
                                            QStringLiteral("0"), QStringLiteral("shortCount")));
-    error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.short_length, -34.2,
+    error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.short_length, -34.2e-12,
                                            QStringLiteral("short_length")));
     QVERIFY2(error.isEmpty(), qPrintable(error));
     const QString before_cal = workingCalibrationFingerprint(controller->workingCalibration());
@@ -1063,7 +1149,7 @@ void TestDialogCalibration::saveCalIncompleteStandardsLeavesWorkingCalibration()
                                            QStringLiteral("short_l0")));
     error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.load_r, 50.0,
                                            QStringLiteral("load_r")));
-    error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.short_length, -34.2,
+    error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.short_length, -34.2e-12,
                                            QStringLiteral("short_length")));
     QVERIFY2(error.isEmpty(), qPrintable(error));
     error = requirePrimaryTypedFields(*dialog);
@@ -1071,8 +1157,359 @@ void TestDialogCalibration::saveCalIncompleteStandardsLeavesWorkingCalibration()
     const UiSnapshot after = captureUiSnapshot(*window);
     error = diffUiSnapshots(before, after, QStringLiteral("Save .cal incomplete standards"));
     QVERIFY2(error.isEmpty(), qPrintable(error));
-    QVERIFY2(QDir(dir.path()).entryList(QDir::Files | QDir::NoDotAndDotDot).isEmpty(),
+    QVERIFY2(QDir(dir.path()).entryList(QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty(),
              "incomplete Save .cal wrote a file");
+
+    closeAndDestroy(window);
+}
+
+void TestDialogCalibration::applyDuringContinuousSweepLeavesCalibrationUnchanged()
+{
+    nanovna::scenario::clearProcessSettings();
+    auto window = makeScenarioWindow();
+    QString error = prepareCalibrationDialog(*window, true);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    CalibrationDialog *dialog = window->calibrationDialog();
+    QVERIFY(dialog != nullptr);
+    error = clickNamedButton(*dialog, QStringLiteral("calApply"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    auto *controller = window->findChild<VnaController *>();
+    QVERIFY(controller != nullptr);
+    QVERIFY(controller->activeCalibration() != nullptr);
+    error = requireBool(controller->workingCalibration().is_calculated, true, QStringLiteral("is_calculated"));
+    error = appendCheck(error, requireText(controller->workingCalibration().cal_element.short_state,
+                                           QStringLiteral("IDEAL"), QStringLiteral("short_state")));
+    error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.short_l0, 5.7e-12,
+                                           QStringLiteral("short_l0")));
+    error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.load_r, 50.0,
+                                           QStringLiteral("load_r")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    const QString before_working = workingCalibrationFingerprint(controller->workingCalibration());
+    const QString before_active = workingCalibrationFingerprint(*controller->activeCalibration());
+    QCOMPARE(before_active, before_working);
+
+    error = typePrimaryParameters(*dialog);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = requirePrimaryTypedFields(*dialog);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    error = startContinuousSweep(*window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(controller->isSweeping());
+
+    QSignalSpy errors(controller, &VnaController::errorOccurred);
+    error = clickNamedButton(*dialog, QStringLiteral("calApply"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(errors.count(), 1);
+    QCOMPARE(errors.at(0).at(0).toString(), QStringLiteral("Stop the sweep first"));
+
+    auto *error_label = dialog->findChild<QLabel *>(QStringLiteral("calError"));
+    QVERIFY(error_label != nullptr);
+    QCOMPARE(error_label->text(), QStringLiteral("Stop the sweep first"));
+    QCOMPARE(workingCalibrationFingerprint(controller->workingCalibration()), before_working);
+    QVERIFY(controller->activeCalibration() != nullptr);
+    QCOMPARE(workingCalibrationFingerprint(*controller->activeCalibration()), before_active);
+    error = requireBool(controller->workingCalibration().is_calculated, true, QStringLiteral("is_calculated"));
+    error = appendCheck(error, requireText(controller->workingCalibration().cal_element.short_state,
+                                           QStringLiteral("IDEAL"), QStringLiteral("short_state")));
+    error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.short_l0, 5.7e-12,
+                                           QStringLiteral("short_l0")));
+    error = appendCheck(error, requireReal(controller->workingCalibration().cal_element.load_r, 50.0,
+                                           QStringLiteral("load_r")));
+    error = appendCheck(error, requireReal(controller->activeCalibration()->cal_element.short_l0, 5.7e-12,
+                                           QStringLiteral("active short_l0")));
+    error = appendCheck(error, requireReal(controller->activeCalibration()->cal_element.load_r, 50.0,
+                                           QStringLiteral("active load_r")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = requirePrimaryTypedFields(*dialog);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(controller->isSweeping());
+
+    error = stopSweepAndWait(*window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(!controller->isSweeping());
+
+    error = clickNamedButton(*dialog, QStringLiteral("calApply"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error_label = dialog->findChild<QLabel *>(QStringLiteral("calError"));
+    QVERIFY(error_label != nullptr);
+    QCOMPARE(error_label->text(), QString());
+    error = requirePrimaryWorkingCalibration(controller->workingCalibration());
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(controller->activeCalibration() != nullptr);
+    error = requirePrimaryWorkingCalibration(*controller->activeCalibration());
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = requirePrimaryTypedFields(*dialog);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(controller->calibrationSummary().contains(QStringLiteral("1-port SOL")), true);
+
+    closeAndDestroy(window);
+}
+
+void TestDialogCalibration::applyWhileSweepStillStoppingLeavesCalibrationUnchanged()
+{
+    nanovna::scenario::clearProcessSettings();
+    auto window = makeScenarioWindow();
+    QString error = prepareCalibrationDialog(*window, true);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    CalibrationDialog *dialog = window->calibrationDialog();
+    QVERIFY(dialog != nullptr);
+    error = clickNamedButton(*dialog, QStringLiteral("calApply"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    auto *controller = window->findChild<VnaController *>();
+    QVERIFY(controller != nullptr);
+    QVERIFY(controller->activeCalibration() != nullptr);
+    const QString before_working = workingCalibrationFingerprint(controller->workingCalibration());
+    const QString before_active = workingCalibrationFingerprint(*controller->activeCalibration());
+
+    error = typePrimaryParameters(*dialog);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = startContinuousSweep(*window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QSignalSpy updated(controller, &VnaController::sweepUpdated);
+    QVERIFY(updated.wait(5000));
+    QVERIFY(controller->isSweeping());
+
+    QString apply_error;
+    QString working_after;
+    QString active_after;
+    bool sweeping_during_apply = false;
+    qsizetype error_count = 0;
+    QString emitted;
+    controller->setAfterCancelGenerationBumpHookForTest([&]() {
+        sweeping_during_apply = controller->isSweeping();
+        QSignalSpy errors(controller, &VnaController::errorOccurred);
+        apply_error = clickNamedButton(*dialog, QStringLiteral("calApply"));
+        error_count = errors.count();
+        if (error_count > 0) {
+            emitted = errors.at(0).at(0).toString();
+        }
+        working_after = workingCalibrationFingerprint(controller->workingCalibration());
+        if (controller->activeCalibration() != nullptr) {
+            active_after = workingCalibrationFingerprint(*controller->activeCalibration());
+        }
+    });
+    error = clickNamedButton(*window, QStringLiteral("sweepStopButton"));
+    controller->setAfterCancelGenerationBumpHookForTest({});
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY2(apply_error.isEmpty(), qPrintable(apply_error));
+    QVERIFY2(sweeping_during_apply, "Stop left the worker idle before Apply");
+    QCOMPARE(error_count, 1);
+    QCOMPARE(emitted, QStringLiteral("The sweep is still stopping. Try again when it finishes."));
+    QCOMPARE(working_after, before_working);
+    QCOMPARE(active_after, before_active);
+    error = requirePrimaryTypedFields(*dialog);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    error = stopSweepAndWait(*window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = clickNamedButton(*dialog, QStringLiteral("calApply"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = requirePrimaryWorkingCalibration(controller->workingCalibration());
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    closeAndDestroy(window);
+}
+
+void TestDialogCalibration::applyThatStopsSweepInsideApplyUsesTypedParameters()
+{
+    nanovna::scenario::clearProcessSettings();
+    auto window = makeScenarioWindow();
+    QString error = prepareCalibrationDialog(*window, true);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    CalibrationDialog *dialog = window->calibrationDialog();
+    QVERIFY(dialog != nullptr);
+    error = clickNamedButton(*dialog, QStringLiteral("calApply"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    auto *controller = window->findChild<VnaController *>();
+    QVERIFY(controller != nullptr);
+    error = typePrimaryParameters(*dialog);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = startContinuousSweep(*window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(controller->isSweeping());
+
+    bool hook_ran = false;
+    bool stopped_in_hook = false;
+    controller->setBeforeApplyCalibrationHookForTest([&]() {
+        hook_ran = true;
+        controller->stopSweep();
+        stopped_in_hook = QTest::qWaitFor([&]() { return !controller->isSweeping(); }, 5000);
+    });
+    QSignalSpy errors(controller, &VnaController::errorOccurred);
+    error = clickNamedButton(*dialog, QStringLiteral("calApply"));
+    controller->setBeforeApplyCalibrationHookForTest({});
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY2(hook_ran, "Apply did not enter VnaController::applyCalibration");
+    QVERIFY2(stopped_in_hook, "sweep did not stop inside the Apply hook");
+    QCOMPARE(errors.count(), 0);
+    QCOMPARE(controller->workingCalibration().cal_element.short_state, QStringLiteral("PARAMS"));
+    QCOMPARE(controller->workingCalibration().cal_element.short_l0, 1.25e-12);
+    QCOMPARE(controller->workingCalibration().cal_element.load_r, 49.25);
+    error = requirePrimaryWorkingCalibration(controller->workingCalibration());
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(controller->activeCalibration() != nullptr);
+    QCOMPARE(controller->activeCalibration()->cal_element.short_state, QStringLiteral("PARAMS"));
+    QCOMPARE(controller->activeCalibration()->cal_element.short_l0, 1.25e-12);
+    QCOMPARE(controller->activeCalibration()->cal_element.load_r, 49.25);
+    error = requirePrimaryWorkingCalibration(*controller->activeCalibration());
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    closeAndDestroy(window);
+}
+
+void TestDialogCalibration::resetRestoresShortDelayPicoseconds()
+{
+    nanovna::scenario::clearProcessSettings();
+    auto window = makeScenarioWindow();
+    QString error = prepareCalibrationDialog(*window, true);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    CalibrationDialog *dialog = window->calibrationDialog();
+    QVERIFY(dialog != nullptr);
+    error = typeLineEdit(dialog->findChild<QLineEdit *>(QStringLiteral("calShortDelay")),
+                         QStringLiteral("12.5"), QStringLiteral("calShortDelay"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    error = clickNamedButton(*dialog, QStringLiteral("calReset"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    auto *controller = window->findChild<VnaController *>();
+    QVERIFY(controller != nullptr);
+    error = requireReal(controller->workingCalibration().cal_element.short_length, -34.2e-12,
+                        QStringLiteral("short_length"));
+    error = appendCheck(error, requireLineEditText(*dialog, QStringLiteral("calShortDelay"),
+                                                   QStringLiteral("-34.2")));
+    error = appendCheck(error, requireBool(controller->workingCalibration().is_calculated, false,
+                                           QStringLiteral("is_calculated")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(controller->activeCalibration() == nullptr);
+
+    closeAndDestroy(window);
+}
+
+void TestDialogCalibration::calSaveLoadRoundTripsShortDelaySeconds()
+{
+    nanovna::scenario::clearProcessSettings();
+    auto window = makeScenarioWindow();
+    QString error = prepareCalibrationDialog(*window, true);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    CalibrationDialog *dialog = window->calibrationDialog();
+    QVERIFY(dialog != nullptr);
+    error = typePrimaryParameters(*dialog);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = clickNamedButton(*dialog, QStringLiteral("calApply"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    auto *controller = window->findChild<VnaController *>();
+    QVERIFY(controller != nullptr);
+    error = requireReal(controller->workingCalibration().cal_element.short_length, 12.5e-12,
+                        QStringLiteral("short_length"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    error = clickSaveCal(*dialog, SaveDialogAction::Accept, dir.path(), QStringLiteral("delay.cal"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    const QString path = dir.filePath(QStringLiteral("delay.cal"));
+    QVERIFY2(QFile::exists(path), "Save .cal did not write delay.cal");
+    QCOMPARE(normalizedNewlines(readAllBytes(path)), kLiteralCalFile);
+
+    // .cal files store the measured standards, not the delays. Load keeps
+    // the working delay, which Apply stored as 12.5 ps in seconds.
+    error = clickLoadCal(*dialog, path);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = requireReal(controller->workingCalibration().cal_element.short_length, 12.5e-12,
+                        QStringLiteral("short_length after Load .cal"));
+    error = appendCheck(error, requireBool(controller->workingCalibration().is_calculated, true,
+                                           QStringLiteral("is_calculated")));
+    error = appendCheck(error, requireLineEditText(*dialog, QStringLiteral("calShortDelay"),
+                                                   QStringLiteral("12.5")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    closeAndDestroy(window);
+}
+
+void TestDialogCalibration::oldCalFileLoadsWithoutStoredDelay()
+{
+    nanovna::scenario::clearProcessSettings();
+    auto window = makeScenarioWindow();
+    QString error = prepareCalibrationDialog(*window, true);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    CalibrationDialog *dialog = window->calibrationDialog();
+    QVERIFY(dialog != nullptr);
+    auto *controller = window->findChild<VnaController *>();
+    QVERIFY(controller != nullptr);
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("old-default.cal"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+    QCOMPARE(file.write(kLiteralCalFile), static_cast<qint64>(kLiteralCalFile.size()));
+    file.close();
+
+    // A .cal file stores the measured standards, not the delays. Load keeps
+    // the current in-memory short delay, here an ordinary 12.5 ps value.
+    controller->workingCalibration().cal_element.short_length = 12.5e-12;
+    error = clickLoadCal(*dialog, path);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = requireReal(controller->workingCalibration().cal_element.short_length, 12.5e-12,
+                        QStringLiteral("short_length after loading an old .cal"));
+    error = appendCheck(error, requireBool(controller->workingCalibration().is_calculated, true,
+                                           QStringLiteral("is_calculated")));
+    error = appendCheck(error, requireText(QString::number(controller->workingCalibration().dataSize(
+                                               QStringLiteral("short"))),
+                                           QStringLiteral("2"), QStringLiteral("shortCount")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    error = clickNamedButton(*dialog, QStringLiteral("calReset"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = requireReal(controller->workingCalibration().cal_element.short_length, -34.2e-12,
+                        QStringLiteral("short_length after Reset"));
+    error = appendCheck(error, requireLineEditText(*dialog, QStringLiteral("calShortDelay"),
+                                                   QStringLiteral("-34.2")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    closeAndDestroy(window);
+}
+
+void TestDialogCalibration::resetRestoresOpenDelayDefault()
+{
+    nanovna::scenario::clearProcessSettings();
+    auto window = makeScenarioWindow();
+    QString error = prepareCalibrationDialog(*window, true);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    CalibrationDialog *dialog = window->calibrationDialog();
+    QVERIFY(dialog != nullptr);
+    auto *controller = window->findChild<VnaController *>();
+    QVERIFY(controller != nullptr);
+    error = requireReal(controller->workingCalibration().cal_element.open_length, 0.0,
+                        QStringLiteral("open_length"));
+    error = appendCheck(error, requireLineEditText(*dialog, QStringLiteral("calOpenDelay"),
+                                                   QStringLiteral("0")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    error = typeLineEdit(dialog->findChild<QLineEdit *>(QStringLiteral("calOpenDelay")),
+                         QStringLiteral("3.25"), QStringLiteral("calOpenDelay"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = clickNamedButton(*dialog, QStringLiteral("calReset"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = requireReal(controller->workingCalibration().cal_element.open_length, 0.0,
+                        QStringLiteral("open_length after Reset"));
+    error = appendCheck(error, requireLineEditText(*dialog, QStringLiteral("calOpenDelay"),
+                                                   QStringLiteral("0")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
 
     closeAndDestroy(window);
 }

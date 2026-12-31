@@ -90,6 +90,7 @@ private:
     void loadRangeEditors(const ChartAxisRange &range, bool force_text);
     void loadRangeEditorsForExternalAxes(const ChartAxisRange &range, bool force_x, bool force_y,
                                          bool force_right_y);
+    void reloadAutoRangeDisplayFields(const ChartAxisRange &live);
     void syncRightYTab();
     [[nodiscard]] static bool axisExternalUserChange(bool stored_auto, double stored_min, double stored_max,
                                                      bool incoming_auto, double incoming_min,

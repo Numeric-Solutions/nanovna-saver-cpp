@@ -43,7 +43,6 @@ VnaController::VnaController(QObject *parent)
     working_cal_.cal_element.short_state = QStringLiteral("IDEAL");
     working_cal_.cal_element.open_state = QStringLiteral("IDEAL");
     working_cal_.cal_element.load_state = QStringLiteral("IDEAL");
-    working_cal_.cal_element.short_length = -34.2e-12;
     markers_.addMarker(10000000, {}, QStringLiteral("M1"));
     markers_.addMarker(20000000, {}, QStringLiteral("M2"));
     ensureThread();
@@ -550,6 +549,12 @@ void VnaController::setAfterCancelGenerationBumpHookForTest(std::function<void()
     after_cancel_generation_bump_hook_ = std::move(hook);
 }
 
+void VnaController::setBeforeApplyCalibrationHookForTest(std::function<void()> hook)
+{
+    std::lock_guard<std::mutex> lock(test_hook_mutex_);
+    before_apply_calibration_hook_ = std::move(hook);
+}
+
 void VnaController::stopSweep()
 {
     cancelPendingStart();
@@ -831,6 +836,14 @@ bool VnaController::loadStandardTouchstone(CalibrationStandard standard, const Q
 
 bool VnaController::applyCalibration(QString *error)
 {
+    std::function<void()> apply_hook;
+    {
+        std::lock_guard<std::mutex> lock(test_hook_mutex_);
+        apply_hook = before_apply_calibration_hook_;
+    }
+    if (apply_hook) {
+        apply_hook();
+    }
     if (isSweeping()) {
         const QString message = stoppedSweepRefusalMessage();
         if (error != nullptr) {
