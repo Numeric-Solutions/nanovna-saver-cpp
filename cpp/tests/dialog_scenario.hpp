@@ -486,7 +486,9 @@ inline QString runCancelScenario(const ScenarioAction &seed, const ScenarioActio
     }
     const UiSnapshot after_edit = captureWithHook(*window, snapshot);
     if (require_edit_change
-        && diffUiSnapshots(after_open, after_edit, QStringLiteral("snapshot after edit")).isEmpty()) {
+        && diffUiSnapshots(snapshotWithoutDialogFields(after_open), snapshotWithoutDialogFields(after_edit),
+                           QStringLiteral("snapshot after edit"))
+               .isEmpty()) {
         closeAndDestroy(window);
         return QStringLiteral("edit did not change the snapshot");
     }

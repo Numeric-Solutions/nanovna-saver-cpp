@@ -28,8 +28,9 @@
 //   - drawn chart state (styles, ranges, units, overlays, markers, pop-out)
 //   - open Trace Style dialog list, line/marker swatches, and originalStyles()
 //
-// diffUiSnapshots() returns a multi-line report and never asserts. Tests
-// should end with one QVERIFY2 so QEXPECT_FAIL can wrap that single check.
+// diffUiSnapshots() returns a multi-line report and never asserts. A
+// QEXPECT_FAIL must wrap only the known-bug check, after other failures have
+// already been rejected. Keep a final QVERIFY2 for that remaining check.
 // An empty string means the snapshots match.
 
 #include "core/Calibration.hpp"
@@ -519,6 +520,17 @@ inline QString diffUiSnapshotsPrefix(const UiSnapshot &expected, const UiSnapsho
 {
     return diffUiSnapshots(snapshotFieldsWithPrefix(expected, prefix),
                            snapshotFieldsWithPrefix(actual, prefix), context);
+}
+
+inline UiSnapshot snapshotWithoutDialogFields(const UiSnapshot &snapshot)
+{
+    UiSnapshot filtered;
+    for (auto it = snapshot.fields.cbegin(); it != snapshot.fields.cend(); ++it) {
+        if (!it.key().startsWith(QStringLiteral("dialog."))) {
+            filtered.fields.insert(it.key(), it.value());
+        }
+    }
+    return filtered;
 }
 
 inline bool persistedSnapshotField(const QString &path)

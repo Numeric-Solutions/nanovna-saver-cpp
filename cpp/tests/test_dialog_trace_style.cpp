@@ -105,6 +105,7 @@ private slots:
     void s8OkCommitsEditedValues();
     void s9ApplyThenEditThenCancelKeepsAppliedState();
     void cancelScenarioRejectsMissingSteps();
+    void cancelScenarioRejectsUnchangedEdit();
     void s4HideQuickEditDuringPreviewKeepsHideAndRestoresPreview();
 };
 
@@ -735,10 +736,6 @@ void TestDialogTraceStyle::s9ApplyThenEditThenCancelKeepsAppliedState()
     clearProcessSettings();
 
     auto window = makeScenarioWindow();
-    if (!error.isEmpty()) {
-        closeAndDestroy(window);
-        QVERIFY2(false, qPrintable(error));
-    }
     if (error.isEmpty()) {
         error = seedDistinctScenarioState(*window);
     }
@@ -789,6 +786,18 @@ void TestDialogTraceStyle::cancelScenarioRejectsMissingSteps()
     QVERIFY2(missing_edit.contains(QStringLiteral("missing the edit step")), qPrintable(missing_edit));
     const QString missing_close = runCancelScenario(seed, {}, open, edit, {}, {});
     QVERIFY2(missing_close.contains(QStringLiteral("missing the close step")), qPrintable(missing_close));
+}
+
+void TestDialogTraceStyle::cancelScenarioRejectsUnchangedEdit()
+{
+    const auto seed = [](MainWindow &window) { return seedDistinctScenarioState(window); };
+    const auto open = [](MainWindow &window) { return openTraceStyleFromView(window); };
+    const auto edit = [](MainWindow &) { return QString(); };
+    const auto close = [](MainWindow &window) {
+        return closeTraceStyleDialog(visibleTraceStyleDialog(window), TraceStyleClosePath::CancelButton);
+    };
+    const QString unchanged = runCancelScenario(seed, {}, open, edit, {}, close);
+    QVERIFY2(unchanged.contains(QStringLiteral("edit did not change the snapshot")), qPrintable(unchanged));
 }
 
 void TestDialogTraceStyle::s4HideQuickEditDuringPreviewKeepsHideAndRestoresPreview()

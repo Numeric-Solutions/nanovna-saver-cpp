@@ -753,15 +753,44 @@ inline AxisPreviewEdit typedYRangePreviewEdit(const QString &y_min, double y_min
     return edit;
 }
 
-inline UiSnapshot snapshotWithoutDialogFields(const UiSnapshot &snapshot)
+inline QString errorBeyondLostDrag(const QString &error, const QString &axis)
 {
-    UiSnapshot filtered;
-    for (auto it = snapshot.fields.cbegin(); it != snapshot.fields.cend(); ++it) {
-        if (!it.key().startsWith(QStringLiteral("dialog."))) {
-            filtered.fields.insert(it.key(), it.value());
+    if (error.isEmpty()) {
+        return {};
+    }
+    if (!error.startsWith(QStringLiteral("Cancel live:"))) {
+        return error;
+    }
+    QStringList allowed;
+    if (axis == QLatin1String("X")) {
+        allowed = {QStringLiteral("drawn.pane[1].range.autoRangeX"),
+                   QStringLiteral("drawn.pane[1].range.xMin"),
+                   QStringLiteral("drawn.pane[1].range.xMax"),
+                   QStringLiteral("drawn.pane[1].viewport.autoX"),
+                   QStringLiteral("drawn.pane[1].viewport.xMin"),
+                   QStringLiteral("drawn.pane[1].viewport.xMax")};
+    } else if (axis == QLatin1String("Y")) {
+        allowed = {QStringLiteral("drawn.pane[1].range.autoRangeY"),
+                   QStringLiteral("drawn.pane[1].range.yMin"),
+                   QStringLiteral("drawn.pane[1].range.yMax"),
+                   QStringLiteral("drawn.pane[1].viewport.autoY"),
+                   QStringLiteral("drawn.pane[1].viewport.yMin"),
+                   QStringLiteral("drawn.pane[1].viewport.yMax")};
+    } else {
+        return error;
+    }
+    const QStringList lines = error.split(QLatin1Char('\n'));
+    if (lines.size() < 2) {
+        return error;
+    }
+    for (int i = 1; i < lines.size(); ++i) {
+        const QString line = lines.at(i).trimmed();
+        const qsizetype colon = line.indexOf(QLatin1Char(':'));
+        if (colon <= 0 || !allowed.contains(line.left(colon))) {
+            return error;
         }
     }
-    return filtered;
+    return {};
 }
 
 inline QString originalsMatchSeededAxisStyle(AxisSettingsDialog *dialog)

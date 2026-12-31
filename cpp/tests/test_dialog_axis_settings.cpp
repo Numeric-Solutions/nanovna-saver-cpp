@@ -68,8 +68,10 @@ using nanovna::scenario::closeAxisSettingsDialog;
 using nanovna::scenario::defaultAxisPreviewEdit;
 using nanovna::scenario::diffUiSnapshots;
 using nanovna::scenario::diffUiSnapshotsPair;
+using nanovna::scenario::diffUiSnapshotsPairPersistedRestore;
 using nanovna::scenario::dragLogMagXAxis;
 using nanovna::scenario::dragLogMagYAxis;
+using nanovna::scenario::errorBeyondLostDrag;
 using nanovna::scenario::injectShiftedLiveSweep;
 using nanovna::scenario::isolatedSettingsPath;
 using nanovna::scenario::isolateProcessSettings;
@@ -269,13 +271,10 @@ QString compareCloseDuringPreview(const std::function<QString(MainWindow &)> &se
         }
     }
     if (error.isEmpty()) {
-        error = diffUiSnapshots(snapshotWithoutDialogFields(control.live),
-                                snapshotWithoutDialogFields(actual.live),
-                                QStringLiteral("close during preview live"));
-        error = nanovna::scenario::appendError(
-            error, diffUiSnapshots(nanovna::scenario::snapshotPersistedFields(control.restored),
-                                   nanovna::scenario::snapshotPersistedFields(actual.restored),
-                                   QStringLiteral("close during preview restored")));
+        error = diffUiSnapshotsPairPersistedRestore(snapshotWithoutDialogFields(control.live),
+                                                    snapshotWithoutDialogFields(actual.live),
+                                                    control.restored, actual.restored,
+                                                    QStringLiteral("close during preview"));
     }
     return error;
 }
@@ -554,9 +553,12 @@ void TestDialogAxisSettings::s4TypeYThenDragXThenCancelKeepsDraggedX()
                       [](MainWindow &window) { return openAxisSettingsFromView(window); },
                       typedYRangePreviewEdit(QStringLiteral("-20"), -20.0, QStringLiteral("5"), 5.0),
                       AxisSettingsClosePath::CancelButton);
+    const QString other = errorBeyondLostDrag(error, QStringLiteral("X"));
+    QVERIFY2(other.isEmpty(), qPrintable(other));
     QEXPECT_FAIL("",
                  "TODO: Cancel restores the whole pane range if any axis was edited, discarding a "
-                 "drag or zoom on an axis the user never edited in Axis Settings",
+                 "drag or zoom on an axis the user never edited in Axis Settings. The app-fix PR "
+                 "must delete this QEXPECT_FAIL and keep the QVERIFY2",
                  Continue);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
@@ -568,9 +570,12 @@ void TestDialogAxisSettings::s4TypeXThenDragYThenCancelKeepsDraggedY()
                       [](MainWindow &window) { return dragLogMagYAxis(window); },
                       [](MainWindow &window) { return openAxisSettingsFromView(window); },
                       typedXRangePreviewEdit(), AxisSettingsClosePath::CancelButton);
+    const QString other = errorBeyondLostDrag(error, QStringLiteral("Y"));
+    QVERIFY2(other.isEmpty(), qPrintable(other));
     QEXPECT_FAIL("",
                  "TODO: Cancel restores the whole pane range if any axis was edited, discarding a "
-                 "drag or zoom on an axis the user never edited in Axis Settings",
+                 "drag or zoom on an axis the user never edited in Axis Settings. The app-fix PR "
+                 "must delete this QEXPECT_FAIL and keep the QVERIFY2",
                  Continue);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
@@ -750,10 +755,6 @@ void TestDialogAxisSettings::s6ReplaySweepAfterAutoYThenCancelRestoresManualY()
     SnapshotPair control;
     {
         auto window = makeScenarioWindow();
-        if (!error.isEmpty()) {
-            closeAndDestroy(window);
-            QVERIFY2(false, qPrintable(error));
-        }
         if (error.isEmpty()) {
             error = seedAxisAndManualY(*window);
         }
@@ -795,10 +796,6 @@ void TestDialogAxisSettings::s6ReplaySweepAfterAutoYThenCancelRestoresManualY()
     SnapshotPair actual;
     if (error.isEmpty()) {
         auto window = makeScenarioWindow();
-        if (!error.isEmpty()) {
-            closeAndDestroy(window);
-            QVERIFY2(false, qPrintable(error));
-        }
         if (error.isEmpty()) {
             error = seedAxisAndManualY(*window);
         }
@@ -912,10 +909,6 @@ void TestDialogAxisSettings::s8OkCommitsEditedValues()
     SnapshotPair expected;
     {
         auto expected_window = makeScenarioWindow();
-        if (!error.isEmpty()) {
-            closeAndDestroy(expected_window);
-            QVERIFY2(false, qPrintable(error));
-        }
         if (error.isEmpty()) {
             error = seedAxisScenarioState(*expected_window);
         }
@@ -946,10 +939,6 @@ void TestDialogAxisSettings::s8OkCommitsEditedValues()
     SnapshotPair actual;
     if (error.isEmpty()) {
         auto window = makeScenarioWindow();
-        if (!error.isEmpty()) {
-            closeAndDestroy(window);
-            QVERIFY2(false, qPrintable(error));
-        }
         if (error.isEmpty()) {
             error = seedAxisScenarioState(*window);
         }
@@ -1006,10 +995,6 @@ void TestDialogAxisSettings::s9ApplyThenEditThenCancelKeepsAppliedState()
     SnapshotPair expected;
     {
         auto window = makeScenarioWindow();
-        if (!error.isEmpty()) {
-            closeAndDestroy(window);
-            QVERIFY2(false, qPrintable(error));
-        }
         if (error.isEmpty()) {
             error = seedAxisScenarioState(*window);
         }
@@ -1038,10 +1023,6 @@ void TestDialogAxisSettings::s9ApplyThenEditThenCancelKeepsAppliedState()
     clearProcessSettings();
 
     auto window = makeScenarioWindow();
-    if (!error.isEmpty()) {
-        closeAndDestroy(window);
-        QVERIFY2(false, qPrintable(error));
-    }
     if (error.isEmpty()) {
         error = seedAxisScenarioState(*window);
     }
