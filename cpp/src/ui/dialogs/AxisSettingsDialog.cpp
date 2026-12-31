@@ -540,12 +540,19 @@ void AxisSettingsDialog::revertAndReject()
 {
     setStyle(original_style_);
     for (int i = 0; i < charts_.size() && i < original_ranges_.size(); ++i) {
-        if (!rangeEdited(charts_[i].pane_index)) {
+        const int pane_index = charts_[i].pane_index;
+        const bool restore_x = axisEdited(pane_index, true);
+        const bool restore_y = axisEdited(pane_index, false);
+        const bool restore_right_y = rightYEdited(pane_index);
+        if (!restore_x && !restore_y && !restore_right_y) {
             continue;
         }
-        charts_[i].range = original_ranges_[i];
+        const ChartAxisRange live = last_live_ranges_.value(pane_index, charts_[i].range);
+        const ChartAxisRange restored =
+            restoreEditedChartAxes(live, original_ranges_[i], restore_x, restore_y, restore_right_y);
+        charts_[i].range = restored;
         preview_applying_ = true;
-        emit previewChanged(original_style_, charts_[i].pane_index, original_ranges_[i], true);
+        emit previewChanged(original_style_, pane_index, restored, true);
         preview_applying_ = false;
     }
     emit previewChanged(original_style_, -1, current_range_, false);

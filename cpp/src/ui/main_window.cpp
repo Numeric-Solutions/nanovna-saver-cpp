@@ -1835,13 +1835,24 @@ void MainWindow::revertUnconfirmedAxisPreview()
     applyAxisStyleToCharts(true);
     if (axis_edit_open_ || (axis_settings_dialog_ != nullptr && axis_settings_dialog_->isVisible())) {
         for (int i = 0; i < 4; ++i) {
-            if (axis_settings_dialog_ != nullptr && !axis_settings_dialog_->rangeEdited(i)) {
+            ChartWidget *chart = panes_[static_cast<std::size_t>(i)].chart;
+            if (chart == nullptr || !chart->hasCartesianAxes()) {
                 continue;
             }
-            ChartWidget *chart = panes_[static_cast<std::size_t>(i)].chart;
-            if (chart != nullptr && chart->hasCartesianAxes()) {
-                chart->applyCartesianAxisRange(axis_range_snapshot_[static_cast<std::size_t>(i)]);
+            const ChartAxisRange snapshot = axis_range_snapshot_[static_cast<std::size_t>(i)];
+            if (axis_settings_dialog_ == nullptr) {
+                chart->applyCartesianAxisRange(snapshot);
+                continue;
             }
+            const bool restore_x = axis_settings_dialog_->axisEdited(i, true);
+            const bool restore_y = axis_settings_dialog_->axisEdited(i, false);
+            const bool restore_right_y = axis_settings_dialog_->rightYEdited(i);
+            if (!restore_x && !restore_y && !restore_right_y) {
+                continue;
+            }
+            chart->applyCartesianAxisRange(
+                restoreEditedChartAxes(chart->cartesianAxisRange(), snapshot, restore_x, restore_y,
+                                       restore_right_y));
         }
     }
     axis_edit_open_ = false;

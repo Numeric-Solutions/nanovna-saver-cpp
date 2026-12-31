@@ -478,7 +478,9 @@ double-click an axis.
   **Axis font size** (7–18 pt, default 10 pt)
 
 Minimum / Maximum accept decimals and SI prefixes. **Apply**, **OK**,
-**Cancel**, and **Reset to Defaults** work as labeled. Axis *style*
+**Cancel**, and **Reset to Defaults** work as labeled. **Cancel** reverts
+only the axes and style you changed in the dialog. A drag, zoom, or
+auto/manual change on an axis you did not edit stays in place. Axis *style*
 (gridlines, ticks, font) persists; per-chart ranges are live view state.
 
 ### Themes, display, and persistence

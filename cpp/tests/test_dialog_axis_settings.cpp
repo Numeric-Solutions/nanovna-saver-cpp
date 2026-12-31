@@ -71,6 +71,7 @@ using nanovna::scenario::diffUiSnapshotsPair;
 using nanovna::scenario::diffUiSnapshotsPairPersistedRestore;
 using nanovna::scenario::dragLogMagXAxis;
 using nanovna::scenario::dragLogMagYAxis;
+using nanovna::scenario::dragTdrXAxis;
 using nanovna::scenario::errorBeyondLostDrag;
 using nanovna::scenario::injectShiftedLiveSweep;
 using nanovna::scenario::isolatedSettingsPath;
@@ -105,11 +106,13 @@ using nanovna::scenario::styleOnlyAxisPreviewEdit;
 using nanovna::scenario::switchToLightTheme;
 using nanovna::scenario::tickAxisAutoRangeX;
 using nanovna::scenario::tickAxisAutoRangeY;
+using nanovna::scenario::typedRightYRangePreviewEdit;
 using nanovna::scenario::typedXRangePreviewEdit;
 using nanovna::scenario::typedYRangePreviewEdit;
 using nanovna::scenario::typeAxisLineEdit;
 using nanovna::scenario::visibleAxisSettingsDialog;
 using nanovna::scenario::wheelZoomLogMag;
+using nanovna::scenario::wheelZoomLogMagYAxis;
 
 class TestDialogAxisSettings : public QObject
 {
@@ -136,6 +139,15 @@ private slots:
     void s4ResetAllZoomsThenCancelKeepsAutoRange();
     void s4TypeYThenDragXThenCancelKeepsDraggedX();
     void s4TypeXThenDragYThenCancelKeepsDraggedY();
+    void s4TypeRightYThenDragLeftYThenCancelKeepsDraggedY();
+    void s4TypeXThenWheelZoomYThenCancelKeepsZoomedY();
+    void s4TypeYThenDragXThenEscapeKeepsDraggedX();
+    void s4TypeXThenDragYThenEscapeKeepsDraggedY();
+    void s4TypeYThenDragXThenWindowCloseKeepsDraggedX();
+    void s4TypeXThenDragYThenWindowCloseKeepsDraggedY();
+    void s4TypeRightYThenDragLeftYThenEscapeKeepsDraggedY();
+    void s4TypeXThenWheelZoomYThenWindowCloseKeepsZoomedY();
+    void s4TwoPanesTypeYThenDragOtherPaneKeepsDraggedX();
     void s5aThemeChangeThenCancelKeepsTheme();
     void s5bPlotTypeChangeThenCancelKeepsPlotType();
     void s5bTypeYThenPlotTypeThenRetypeYThenCancel();
@@ -152,8 +164,11 @@ private slots:
     void s7PopOutWindowCloseDuringPreviewRestoresCommitted();
     void s7CloseAfterAutoYAndSweepRestoresManualY();
     void s7CloseAfterOverlayChangeRestoresNewRightY();
+    void s7CloseAfterTypeYAndDragXKeepsDraggedX();
+    void s7CloseAfterTypeXAndDragYKeepsDraggedY();
     void s8OkCommitsEditedValues();
     void s9ApplyThenEditThenCancelKeepsAppliedState();
+    void s9ApplyThenDragOtherAxisThenCancelKeepsAppliedAndDrag();
 };
 
 namespace {
@@ -275,6 +290,81 @@ QString compareCloseDuringPreview(const std::function<QString(MainWindow &)> &se
                                                     snapshotWithoutDialogFields(actual.live),
                                                     control.restored, actual.restored,
                                                     QStringLiteral("close during preview"));
+    }
+    return error;
+}
+
+QString applyTypedXRangeOnLogMag(MainWindow &window)
+{
+    ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
+    if (chart == nullptr) {
+        return QStringLiteral("logmag pane missing");
+    }
+    ChartAxisRange range = chart->cartesianAxisRange();
+    range.autoRangeX = false;
+    range.xMin = 2.0e6;
+    range.xMax = 1.2e7;
+    chart->applyCartesianAxisRange(range);
+    QApplication::processEvents();
+    if (chart->viewport().autoRangeX() || chart->viewport().xMin() != 2.0e6
+        || chart->viewport().xMax() != 1.2e7) {
+        return QStringLiteral("typed X range did not stick on the logmag pane");
+    }
+    return {};
+}
+
+QString compareTypeXThenWheelZoomYThenClose(AxisSettingsClosePath close_path)
+{
+    QString error;
+    SnapshotPair expected;
+    {
+        auto window = makeScenarioWindow();
+        if (error.isEmpty()) {
+            error = seedAxisScenarioState(*window);
+        }
+        if (error.isEmpty()) {
+            error = applyTypedXRangeOnLogMag(*window);
+        }
+        if (error.isEmpty()) {
+            error = wheelZoomLogMagYAxis(*window);
+        }
+        if (error.isEmpty()) {
+            expected = captureThenCloseRestore(window, axisSnapshotHook());
+            error = expected.error;
+        } else {
+            closeAndDestroy(window);
+        }
+    }
+    clearProcessSettings();
+
+    SnapshotPair actual;
+    if (error.isEmpty()) {
+        auto window = makeScenarioWindow();
+        if (error.isEmpty()) {
+            error = seedAxisScenarioState(*window);
+        }
+        if (error.isEmpty()) {
+            error = openAxisSettingsFromView(*window);
+        }
+        if (error.isEmpty()) {
+            error = applyAxisPreviewEdit(*window, visibleAxisSettingsDialog(*window), typedXRangePreviewEdit());
+        }
+        if (error.isEmpty()) {
+            error = wheelZoomLogMagYAxis(*window);
+        }
+        if (error.isEmpty()) {
+            error = closeAxisSettingsDialog(visibleAxisSettingsDialog(*window), close_path);
+        }
+        if (error.isEmpty()) {
+            actual = captureThenCloseRestore(window, axisSnapshotHook());
+            error = actual.error;
+        } else {
+            closeAndDestroy(window);
+        }
+    }
+    if (error.isEmpty()) {
+        error = diffUiSnapshotsPair(expected.live, actual.live, expected.restored, actual.restored,
+                                    QStringLiteral("type X then wheel zoom Y"));
     }
     return error;
 }
@@ -555,11 +645,6 @@ void TestDialogAxisSettings::s4TypeYThenDragXThenCancelKeepsDraggedX()
                       AxisSettingsClosePath::CancelButton);
     const QString other = errorBeyondLostDrag(error, QStringLiteral("X"));
     QVERIFY2(other.isEmpty(), qPrintable(other));
-    QEXPECT_FAIL("",
-                 "TODO: Cancel restores the whole pane range if any axis was edited, discarding a "
-                 "drag or zoom on an axis the user never edited in Axis Settings. The app-fix PR "
-                 "must delete this QEXPECT_FAIL and keep the QVERIFY2",
-                 Continue);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -572,11 +657,91 @@ void TestDialogAxisSettings::s4TypeXThenDragYThenCancelKeepsDraggedY()
                       typedXRangePreviewEdit(), AxisSettingsClosePath::CancelButton);
     const QString other = errorBeyondLostDrag(error, QStringLiteral("Y"));
     QVERIFY2(other.isEmpty(), qPrintable(other));
-    QEXPECT_FAIL("",
-                 "TODO: Cancel restores the whole pane range if any axis was edited, discarding a "
-                 "drag or zoom on an axis the user never edited in Axis Settings. The app-fix PR "
-                 "must delete this QEXPECT_FAIL and keep the QVERIFY2",
-                 Continue);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::s4TypeRightYThenDragLeftYThenCancelKeepsDraggedY()
+{
+    const QString error =
+        runAxisCancel([](MainWindow &window) { return seedAxisAndPhaseOverlay(window); },
+                      [](MainWindow &window) { return dragLogMagYAxis(window); },
+                      [](MainWindow &window) { return openAxisSettingsFromView(window); },
+                      typedRightYRangePreviewEdit(), AxisSettingsClosePath::CancelButton);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::s4TypeXThenWheelZoomYThenCancelKeepsZoomedY()
+{
+    const QString error = compareTypeXThenWheelZoomYThenClose(AxisSettingsClosePath::CancelButton);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::s4TypeYThenDragXThenEscapeKeepsDraggedX()
+{
+    const QString error =
+        runAxisCancel([](MainWindow &window) { return seedAxisAndManualY(window); },
+                      [](MainWindow &window) { return dragLogMagXAxis(window); },
+                      [](MainWindow &window) { return openAxisSettingsFromView(window); },
+                      typedYRangePreviewEdit(QStringLiteral("-20"), -20.0, QStringLiteral("5"), 5.0),
+                      AxisSettingsClosePath::Escape);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::s4TypeXThenDragYThenEscapeKeepsDraggedY()
+{
+    const QString error =
+        runAxisCancel([](MainWindow &window) { return seedAxisScenarioState(window); },
+                      [](MainWindow &window) { return dragLogMagYAxis(window); },
+                      [](MainWindow &window) { return openAxisSettingsFromView(window); },
+                      typedXRangePreviewEdit(), AxisSettingsClosePath::Escape);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::s4TypeYThenDragXThenWindowCloseKeepsDraggedX()
+{
+    const QString error =
+        runAxisCancel([](MainWindow &window) { return seedAxisAndManualY(window); },
+                      [](MainWindow &window) { return dragLogMagXAxis(window); },
+                      [](MainWindow &window) { return openAxisSettingsFromView(window); },
+                      typedYRangePreviewEdit(QStringLiteral("-20"), -20.0, QStringLiteral("5"), 5.0),
+                      AxisSettingsClosePath::WindowClose);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::s4TypeXThenDragYThenWindowCloseKeepsDraggedY()
+{
+    const QString error =
+        runAxisCancel([](MainWindow &window) { return seedAxisScenarioState(window); },
+                      [](MainWindow &window) { return dragLogMagYAxis(window); },
+                      [](MainWindow &window) { return openAxisSettingsFromView(window); },
+                      typedXRangePreviewEdit(), AxisSettingsClosePath::WindowClose);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::s4TypeRightYThenDragLeftYThenEscapeKeepsDraggedY()
+{
+    const QString error =
+        runAxisCancel([](MainWindow &window) { return seedAxisAndPhaseOverlay(window); },
+                      [](MainWindow &window) { return dragLogMagYAxis(window); },
+                      [](MainWindow &window) { return openAxisSettingsFromView(window); },
+                      typedRightYRangePreviewEdit(), AxisSettingsClosePath::Escape);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::s4TypeXThenWheelZoomYThenWindowCloseKeepsZoomedY()
+{
+    const QString error = compareTypeXThenWheelZoomYThenClose(AxisSettingsClosePath::WindowClose);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::s4TwoPanesTypeYThenDragOtherPaneKeepsDraggedX()
+{
+    const QString error =
+        runAxisCancel([](MainWindow &window) { return seedAxisAndManualY(window); },
+                      [](MainWindow &window) { return dragTdrXAxis(window); },
+                      [](MainWindow &window) { return openAxisSettingsFromView(window); },
+                      typedYRangePreviewEdit(QStringLiteral("-20"), -20.0, QStringLiteral("5"), 5.0),
+                      AxisSettingsClosePath::CancelButton);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -891,6 +1056,23 @@ void TestDialogAxisSettings::s7CloseAfterOverlayChangeRestoresNewRightY()
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
+void TestDialogAxisSettings::s7CloseAfterTypeYAndDragXKeepsDraggedX()
+{
+    const QString error = compareCloseDuringPreview(
+        [](MainWindow &window) { return seedAxisAndManualY(window); },
+        [](MainWindow &window) { return dragLogMagXAxis(window); }, {},
+        typedYRangePreviewEdit(QStringLiteral("-20"), -20.0, QStringLiteral("5"), 5.0));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::s7CloseAfterTypeXAndDragYKeepsDraggedY()
+{
+    const QString error = compareCloseDuringPreview(
+        [](MainWindow &window) { return seedAxisScenarioState(window); },
+        [](MainWindow &window) { return dragLogMagYAxis(window); }, {}, typedXRangePreviewEdit());
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
 void TestDialogAxisSettings::s8OkCommitsEditedValues()
 {
     const AxisPreviewEdit edit = defaultAxisPreviewEdit();
@@ -1052,6 +1234,77 @@ void TestDialogAxisSettings::s9ApplyThenEditThenCancelKeepsAppliedState()
     if (error.isEmpty()) {
         error = diffUiSnapshotsPair(expected.live, actual.live, expected.restored, actual.restored,
                                     QStringLiteral("Apply then Cancel"));
+    }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::s9ApplyThenDragOtherAxisThenCancelKeepsAppliedAndDrag()
+{
+    const AxisPreviewEdit applied =
+        typedYRangePreviewEdit(QStringLiteral("-20"), -20.0, QStringLiteral("5"), 5.0);
+
+    QString error;
+    SnapshotPair expected;
+    {
+        auto window = makeScenarioWindow();
+        if (error.isEmpty()) {
+            error = seedAxisAndManualY(*window);
+        }
+        if (error.isEmpty()) {
+            ChartWidget *chart = window->chartPane(kAxisPaneLogMag);
+            if (chart == nullptr) {
+                error = QStringLiteral("logmag pane missing");
+            } else {
+                ChartAxisRange range = chart->cartesianAxisRange();
+                range.autoRangeY = false;
+                range.yMin = -20.0;
+                range.yMax = 5.0;
+                chart->applyCartesianAxisRange(range);
+                QApplication::processEvents();
+            }
+        }
+        if (error.isEmpty()) {
+            error = dragLogMagXAxis(*window);
+        }
+        if (error.isEmpty()) {
+            expected = captureThenCloseRestore(window, axisSnapshotHook());
+            error = expected.error;
+        } else {
+            closeAndDestroy(window);
+        }
+    }
+    clearProcessSettings();
+
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisAndManualY(*window);
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    if (error.isEmpty()) {
+        error = applyAxisPreviewEdit(*window, visibleAxisSettingsDialog(*window), applied);
+    }
+    if (error.isEmpty()) {
+        error = clickAxisDialogButton(visibleAxisSettingsDialog(*window), QStringLiteral("axisSettingsApply"));
+    }
+    if (error.isEmpty()) {
+        error = dragLogMagXAxis(*window);
+    }
+    if (error.isEmpty()) {
+        error = closeAxisSettingsDialog(visibleAxisSettingsDialog(*window),
+                                        AxisSettingsClosePath::CancelButton);
+    }
+    SnapshotPair actual;
+    if (error.isEmpty()) {
+        actual = captureThenCloseRestore(window, axisSnapshotHook());
+        error = actual.error;
+    } else {
+        closeAndDestroy(window);
+    }
+    if (error.isEmpty()) {
+        error = diffUiSnapshotsPair(expected.live, actual.live, expected.restored, actual.restored,
+                                    QStringLiteral("Apply then drag then Cancel"));
     }
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }

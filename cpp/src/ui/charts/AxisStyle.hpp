@@ -60,4 +60,27 @@ struct ChartAxisRange {
 [[nodiscard]] AxisStyleSettings sanitizeAxisStyleSettings(AxisStyleSettings settings);
 [[nodiscard]] ChartAxisRange sanitizeChartAxisRange(ChartAxisRange range);
 
+// Keep live values on axes that were not edited, and restore only the edited
+// axes from the dialog-open snapshot.
+[[nodiscard]] inline ChartAxisRange restoreEditedChartAxes(ChartAxisRange live, const ChartAxisRange &original,
+                                                           bool restore_x, bool restore_y, bool restore_right_y)
+{
+    if (restore_x) {
+        live.autoRangeX = original.autoRangeX;
+        live.xMin = original.xMin;
+        live.xMax = original.xMax;
+    }
+    if (restore_y) {
+        live.autoRangeY = original.autoRangeY;
+        live.yMin = original.yMin;
+        live.yMax = original.yMax;
+    }
+    if (restore_right_y) {
+        live.autoRangeRightY = original.autoRangeRightY;
+        live.rightYMin = original.rightYMin;
+        live.rightYMax = original.rightYMax;
+    }
+    return live;
+}
+
 }  // namespace nanovna
