@@ -29,6 +29,7 @@
 #include <QDialog>
 #include <QDoubleSpinBox>
 #include <QFile>
+#include <QMenu>
 #include <QSettings>
 #include <QTimer>
 #include <QtTest>
@@ -90,6 +91,8 @@ private slots:
     void modalWatchReportsDialogDidNotOpen();
     void modalWatchReportsStillOpen();
     void modalWatchReportsWatchdog();
+    void modalWatchClosesPopupAlone();
+    void modalWatchClosesPopupInsideModal();
     void closeMainWindowWhilePreviewOpenRestoresCommitted();
     void s1CancelFromViewRestoresControlState();
     void s1CancelFromChartMenuRestoresControlState();
@@ -205,7 +208,7 @@ void TestDialogTraceStyle::cleanupTestCase()
 void TestDialogTraceStyle::snapshotSelfCheckDetectsOneField()
 {
     QString error;
-    auto window = makeScenarioWindow(&error);
+    auto window = makeScenarioWindow();
     if (error.isEmpty()) {
         error = seedDistinctScenarioState(*window);
     }
@@ -240,7 +243,7 @@ void TestDialogTraceStyle::snapshotSelfCheckDetectsOneField()
     }
     if (error.isEmpty()) {
         clearProcessSettings();
-        window = makeScenarioWindow(&error);
+        window = makeScenarioWindow();
         if (error.isEmpty()) {
             error = seedDistinctScenarioState(*window);
         }
@@ -283,7 +286,7 @@ void TestDialogTraceStyle::snapshotCapturesRawUnknownSettingsKey()
     settings.sync();
 
     QString error;
-    auto window = makeScenarioWindow(&error);
+    auto window = makeScenarioWindow();
     if (error.isEmpty()) {
         error = seedDistinctScenarioState(*window);
     }
@@ -306,7 +309,7 @@ void TestDialogTraceStyle::snapshotCapturesRawUnknownSettingsKey()
 void TestDialogTraceStyle::snapshotCapturesOpenDialogSwatches()
 {
     QString error;
-    auto window = makeScenarioWindow(&error);
+    auto window = makeScenarioWindow();
     if (error.isEmpty()) {
         error = seedDistinctScenarioState(*window);
     }
@@ -337,7 +340,7 @@ void TestDialogTraceStyle::snapshotCapturesOpenDialogSwatches()
 void TestDialogTraceStyle::typedSpinRejectsValueThatDoesNotTake()
 {
     QString error;
-    auto window = makeScenarioWindow(&error);
+    auto window = makeScenarioWindow();
     if (error.isEmpty()) {
         error = seedDistinctScenarioState(*window);
     }
@@ -369,7 +372,7 @@ void TestDialogTraceStyle::colorEditThenTypedEditKeepsFocus()
     edit.line_width = QStringLiteral("4.5");
 
     QString error;
-    auto window = makeScenarioWindow(&error);
+    auto window = makeScenarioWindow();
     if (error.isEmpty()) {
         error = seedDistinctScenarioState(*window);
     }
@@ -444,12 +447,48 @@ void TestDialogTraceStyle::modalWatchReportsWatchdog()
     QCOMPARE(watch.finishError(), QStringLiteral("modal watchdog fired"));
 }
 
+void TestDialogTraceStyle::modalWatchClosesPopupAlone()
+{
+    QMenu menu;
+    menu.addAction(QStringLiteral("popup"));
+    menu.popup(QPoint(8, 8));
+    QApplication::processEvents();
+    QVERIFY2(QApplication::activePopupWidget() != nullptr, "popup did not open");
+
+    ModalScenarioWatch watch(40);
+    watch.start([]() { return QString(); });
+    QTRY_VERIFY_WITH_TIMEOUT(QApplication::activePopupWidget() == nullptr, 1000);
+    watch.stop();
+    QVERIFY2(QApplication::activePopupWidget() == nullptr, "watchdog left a popup open");
+}
+
+void TestDialogTraceStyle::modalWatchClosesPopupInsideModal()
+{
+    ModalScenarioWatch watch(40);
+    watch.start([&watch]() {
+        while (watch.error.isEmpty()) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+        }
+        return watch.error;
+    });
+    QDialog modal;
+    modal.setModal(true);
+    QMenu menu(&modal);
+    menu.addAction(QStringLiteral("popup"));
+    QTimer::singleShot(0, &modal, [&menu, &modal]() { menu.popup(modal.mapToGlobal(QPoint(8, 8))); });
+    modal.exec();
+    watch.stop();
+    QCOMPARE(watch.finishError(), QStringLiteral("modal watchdog fired"));
+    QVERIFY2(QApplication::activePopupWidget() == nullptr, "watchdog left a popup open inside the modal");
+    QVERIFY2(QApplication::activeModalWidget() == nullptr, "watchdog left the modal open");
+}
+
 void TestDialogTraceStyle::closeMainWindowWhilePreviewOpenRestoresCommitted()
 {
     QString error;
     SnapshotPair control;
     {
-        auto window = makeScenarioWindow(&error);
+        auto window = makeScenarioWindow();
         if (error.isEmpty()) {
             error = seedDistinctScenarioState(*window);
         }
@@ -467,7 +506,7 @@ void TestDialogTraceStyle::closeMainWindowWhilePreviewOpenRestoresCommitted()
 
     SnapshotPair actual;
     if (error.isEmpty()) {
-        auto window = makeScenarioWindow(&error);
+        auto window = makeScenarioWindow();
         if (error.isEmpty()) {
             error = seedDistinctScenarioState(*window);
         }
@@ -609,7 +648,7 @@ void TestDialogTraceStyle::s8OkCommitsEditedValues()
     QString error;
     SnapshotPair expected;
     {
-        auto expected_window = makeScenarioWindow(&error);
+        auto expected_window = makeScenarioWindow();
         if (error.isEmpty()) {
             error = seedDistinctScenarioState(*expected_window);
         }
@@ -630,7 +669,7 @@ void TestDialogTraceStyle::s8OkCommitsEditedValues()
     SnapshotPair actual;
     TraceStyleSet preview = seededTraceStyles();
     if (error.isEmpty()) {
-        auto window = makeScenarioWindow(&error);
+        auto window = makeScenarioWindow();
         if (error.isEmpty()) {
             error = seedDistinctScenarioState(*window);
         }
@@ -677,7 +716,7 @@ void TestDialogTraceStyle::s9ApplyThenEditThenCancelKeepsAppliedState()
     QString error;
     SnapshotPair expected;
     {
-        auto window = makeScenarioWindow(&error);
+        auto window = makeScenarioWindow();
         if (error.isEmpty()) {
             error = seedDistinctScenarioState(*window);
         }
@@ -695,7 +734,7 @@ void TestDialogTraceStyle::s9ApplyThenEditThenCancelKeepsAppliedState()
     }
     clearProcessSettings();
 
-    auto window = makeScenarioWindow(&error);
+    auto window = makeScenarioWindow();
     if (!error.isEmpty()) {
         closeAndDestroy(window);
         QVERIFY2(false, qPrintable(error));

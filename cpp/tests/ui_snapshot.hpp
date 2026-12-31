@@ -556,6 +556,24 @@ inline QString diffUiSnapshotsPair(const UiSnapshot &expected_live, const UiSnap
 {
     const QString live = diffUiSnapshots(expected_live, actual_live, context + QStringLiteral(" live"));
     const QString restored =
+        diffUiSnapshots(expected_restored, actual_restored, context + QStringLiteral(" restored"));
+    if (live.isEmpty()) {
+        return restored;
+    }
+    if (restored.isEmpty()) {
+        return live;
+    }
+    return live + QLatin1Char('\n') + restored;
+}
+
+inline QString diffUiSnapshotsPairPersistedRestore(const UiSnapshot &expected_live,
+                                                   const UiSnapshot &actual_live,
+                                                   const UiSnapshot &expected_restored,
+                                                   const UiSnapshot &actual_restored,
+                                                   const QString &context)
+{
+    const QString live = diffUiSnapshots(expected_live, actual_live, context + QStringLiteral(" live"));
+    const QString restored =
         diffUiSnapshots(snapshotPersistedFields(expected_restored), snapshotPersistedFields(actual_restored),
                         context + QStringLiteral(" restored"));
     if (live.isEmpty()) {

@@ -83,11 +83,11 @@ inline std::vector<Datapoint> axisSampleSweep()
 inline std::vector<Datapoint> axisShiftedSweep()
 {
     return {
-        {1000000, 0.05, 0.02},
-        {5000000, 0.15, -0.05},
-        {10000000, 0.08, 0.12},
-        {20000000, 0.25, 0.04},
-        {30000000, 0.11, -0.03},
+        {2000000, 0.05, 0.02},
+        {8000000, 0.15, -0.05},
+        {16000000, 0.08, 0.12},
+        {28000000, 0.25, 0.04},
+        {45000000, 0.11, -0.03},
     };
 }
 
@@ -235,7 +235,10 @@ inline QString openAxisSettingsFromAxisDoubleClick(MainWindow &window, int pane_
     } else {
         pos = QPoint(static_cast<int>(plot.x - 8.0), static_cast<int>(plot.y + plot.height * 0.5));
     }
+    QTest::mousePress(chart, Qt::LeftButton, Qt::NoModifier, pos);
+    QTest::mouseRelease(chart, Qt::LeftButton, Qt::NoModifier, pos);
     QTest::mouseDClick(chart, Qt::LeftButton, Qt::NoModifier, pos);
+    QTest::mouseRelease(chart, Qt::LeftButton, Qt::NoModifier, pos);
     QApplication::processEvents();
     auto *dialog = visibleAxisSettingsDialog(window);
     if (dialog == nullptr) {
@@ -424,6 +427,18 @@ struct AxisPreviewEdit {
     QString y_max;
     QString right_y_min;
     QString right_y_max;
+    bool has_x_min_value = false;
+    bool has_x_max_value = false;
+    bool has_y_min_value = false;
+    bool has_y_max_value = false;
+    bool has_right_y_min_value = false;
+    bool has_right_y_max_value = false;
+    double x_min_value = 0.0;
+    double x_max_value = 0.0;
+    double y_min_value = 0.0;
+    double y_max_value = 0.0;
+    double right_y_min_value = 0.0;
+    double right_y_max_value = 0.0;
     int show_vertical_grid = -1;
     int show_horizontal_grid = -1;
     int show_minor_x = -1;
@@ -431,6 +446,14 @@ struct AxisPreviewEdit {
     QString minor_ticks;
     QString font_size;
 };
+
+inline void setAxisEditNumber(QString &text, bool &has_value, double &value, const QString &typed,
+                              double expected)
+{
+    text = typed;
+    has_value = true;
+    value = expected;
+}
 
 inline QString applyAxisPreviewEdit(MainWindow &window, AxisSettingsDialog *dialog, const AxisPreviewEdit &edit)
 {
@@ -467,44 +490,35 @@ inline QString applyAxisPreviewEdit(MainWindow &window, AxisSettingsDialog *dial
         }
     }
     if (!edit.x_min.isEmpty()) {
+        if (!edit.has_x_min_value) {
+            return QStringLiteral("axisXMin is missing the expected numeric value");
+        }
         auto *xmin = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin"));
         error = typeAxisLineEdit(xmin, edit.x_min, QStringLiteral("axisXMin"));
         if (!error.isEmpty()) {
             return error;
         }
-        double expected = 0.0;
-        if (!AxisSettingsDialog::parseAxisNumber(edit.x_min, &expected)) {
-            return QStringLiteral("axisXMin typed text did not parse");
-        }
-        error = requireTypedAxisNumber(xmin, edit.x_min, expected, QStringLiteral("axisXMin"));
+        error = requireTypedAxisNumber(xmin, edit.x_min, edit.x_min_value, QStringLiteral("axisXMin"));
         if (!error.isEmpty()) {
             return error;
         }
     }
     if (!edit.x_max.isEmpty()) {
+        if (!edit.has_x_max_value) {
+            return QStringLiteral("axisXMax is missing the expected numeric value");
+        }
         auto *xmax = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax"));
         error = typeAxisLineEdit(xmax, edit.x_max, QStringLiteral("axisXMax"));
         if (!error.isEmpty()) {
             return error;
         }
-        double expected = 0.0;
-        if (!AxisSettingsDialog::parseAxisNumber(edit.x_max, &expected)) {
-            return QStringLiteral("axisXMax typed text did not parse");
-        }
-        error = requireTypedAxisNumber(xmax, edit.x_max, expected, QStringLiteral("axisXMax"));
+        error = requireTypedAxisNumber(xmax, edit.x_max, edit.x_max_value, QStringLiteral("axisXMax"));
         if (!error.isEmpty()) {
             return error;
         }
-        if (!edit.x_min.isEmpty()) {
-            double xmin = 0.0;
-            double xmax_value = 0.0;
-            if (!AxisSettingsDialog::parseAxisNumber(edit.x_min, &xmin)
-                || !AxisSettingsDialog::parseAxisNumber(edit.x_max, &xmax_value)) {
-                return QStringLiteral("typed X range did not parse");
-            }
-            if (chart->viewport().xMin() != xmin || chart->viewport().xMax() != xmax_value) {
-                return QStringLiteral("typed X range did not preview on the chart");
-            }
+        if (!edit.x_min.isEmpty()
+            && (chart->viewport().xMin() != edit.x_min_value || chart->viewport().xMax() != edit.x_max_value)) {
+            return QStringLiteral("typed X range did not preview on the chart");
         }
     }
     if (edit.show_vertical_grid >= 0) {
@@ -543,44 +557,35 @@ inline QString applyAxisPreviewEdit(MainWindow &window, AxisSettingsDialog *dial
         }
     }
     if (!edit.y_min.isEmpty()) {
+        if (!edit.has_y_min_value) {
+            return QStringLiteral("axisYMin is missing the expected numeric value");
+        }
         auto *ymin = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin"));
         error = typeAxisLineEdit(ymin, edit.y_min, QStringLiteral("axisYMin"));
         if (!error.isEmpty()) {
             return error;
         }
-        double expected = 0.0;
-        if (!AxisSettingsDialog::parseAxisNumber(edit.y_min, &expected)) {
-            return QStringLiteral("axisYMin typed text did not parse");
-        }
-        error = requireTypedAxisNumber(ymin, edit.y_min, expected, QStringLiteral("axisYMin"));
+        error = requireTypedAxisNumber(ymin, edit.y_min, edit.y_min_value, QStringLiteral("axisYMin"));
         if (!error.isEmpty()) {
             return error;
         }
     }
     if (!edit.y_max.isEmpty()) {
+        if (!edit.has_y_max_value) {
+            return QStringLiteral("axisYMax is missing the expected numeric value");
+        }
         auto *ymax = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax"));
         error = typeAxisLineEdit(ymax, edit.y_max, QStringLiteral("axisYMax"));
         if (!error.isEmpty()) {
             return error;
         }
-        double expected = 0.0;
-        if (!AxisSettingsDialog::parseAxisNumber(edit.y_max, &expected)) {
-            return QStringLiteral("axisYMax typed text did not parse");
-        }
-        error = requireTypedAxisNumber(ymax, edit.y_max, expected, QStringLiteral("axisYMax"));
+        error = requireTypedAxisNumber(ymax, edit.y_max, edit.y_max_value, QStringLiteral("axisYMax"));
         if (!error.isEmpty()) {
             return error;
         }
-        if (!edit.y_min.isEmpty()) {
-            double ymin = 0.0;
-            double ymax_value = 0.0;
-            if (!AxisSettingsDialog::parseAxisNumber(edit.y_min, &ymin)
-                || !AxisSettingsDialog::parseAxisNumber(edit.y_max, &ymax_value)) {
-                return QStringLiteral("typed Y range did not parse");
-            }
-            if (chart->viewport().yMin() != ymin || chart->viewport().yMax() != ymax_value) {
-                return QStringLiteral("typed Y range did not preview on the chart");
-            }
+        if (!edit.y_min.isEmpty()
+            && (chart->viewport().yMin() != edit.y_min_value || chart->viewport().yMax() != edit.y_max_value)) {
+            return QStringLiteral("typed Y range did not preview on the chart");
         }
     }
     if (edit.show_horizontal_grid >= 0) {
@@ -618,33 +623,38 @@ inline QString applyAxisPreviewEdit(MainWindow &window, AxisSettingsDialog *dial
         }
     }
     if (!edit.right_y_min.isEmpty()) {
+        if (!edit.has_right_y_min_value) {
+            return QStringLiteral("axisRightYMin is missing the expected numeric value");
+        }
         auto *right_min = dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMin"));
         error = typeAxisLineEdit(right_min, edit.right_y_min, QStringLiteral("axisRightYMin"));
         if (!error.isEmpty()) {
             return error;
         }
-        double expected = 0.0;
-        if (!AxisSettingsDialog::parseAxisNumber(edit.right_y_min, &expected)) {
-            return QStringLiteral("axisRightYMin typed text did not parse");
-        }
-        error = requireTypedAxisNumber(right_min, edit.right_y_min, expected, QStringLiteral("axisRightYMin"));
+        error = requireTypedAxisNumber(right_min, edit.right_y_min, edit.right_y_min_value,
+                                       QStringLiteral("axisRightYMin"));
         if (!error.isEmpty()) {
             return error;
         }
     }
     if (!edit.right_y_max.isEmpty()) {
+        if (!edit.has_right_y_max_value) {
+            return QStringLiteral("axisRightYMax is missing the expected numeric value");
+        }
         auto *right_max = dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMax"));
         error = typeAxisLineEdit(right_max, edit.right_y_max, QStringLiteral("axisRightYMax"));
         if (!error.isEmpty()) {
             return error;
         }
-        double expected = 0.0;
-        if (!AxisSettingsDialog::parseAxisNumber(edit.right_y_max, &expected)) {
-            return QStringLiteral("axisRightYMax typed text did not parse");
-        }
-        error = requireTypedAxisNumber(right_max, edit.right_y_max, expected, QStringLiteral("axisRightYMax"));
+        error = requireTypedAxisNumber(right_max, edit.right_y_max, edit.right_y_max_value,
+                                       QStringLiteral("axisRightYMax"));
         if (!error.isEmpty()) {
             return error;
+        }
+        if (!edit.right_y_min.isEmpty()
+            && (chart->viewport().rightYMin() != edit.right_y_min_value
+                || chart->viewport().rightYMax() != edit.right_y_max_value)) {
+            return QStringLiteral("typed Right Y range did not preview on the chart");
         }
     }
 
@@ -682,8 +692,8 @@ inline AxisPreviewEdit defaultAxisPreviewEdit()
     AxisPreviewEdit edit;
     edit.pane_index = kAxisPaneLogMag;
     edit.uncheck_auto_y = 1;
-    edit.y_min = QStringLiteral("-45.5");
-    edit.y_max = QStringLiteral("12.5");
+    setAxisEditNumber(edit.y_min, edit.has_y_min_value, edit.y_min_value, QStringLiteral("-45.5"), -45.5);
+    setAxisEditNumber(edit.y_max, edit.has_y_max_value, edit.y_max_value, QStringLiteral("12.5"), 12.5);
     edit.show_vertical_grid = 0;
     edit.show_horizontal_grid = 1;
     edit.show_minor_x = 1;
@@ -718,8 +728,28 @@ inline AxisPreviewEdit manualYRangePreviewEdit()
 {
     AxisPreviewEdit edit;
     edit.pane_index = kAxisPaneLogMag;
-    edit.y_min = QStringLiteral("-45.5");
-    edit.y_max = QStringLiteral("12.5");
+    setAxisEditNumber(edit.y_min, edit.has_y_min_value, edit.y_min_value, QStringLiteral("-45.5"), -45.5);
+    setAxisEditNumber(edit.y_max, edit.has_y_max_value, edit.y_max_value, QStringLiteral("12.5"), 12.5);
+    return edit;
+}
+
+inline AxisPreviewEdit typedXRangePreviewEdit()
+{
+    AxisPreviewEdit edit;
+    edit.pane_index = kAxisPaneLogMag;
+    edit.uncheck_auto_x = 1;
+    setAxisEditNumber(edit.x_min, edit.has_x_min_value, edit.x_min_value, QStringLiteral("2e6"), 2.0e6);
+    setAxisEditNumber(edit.x_max, edit.has_x_max_value, edit.x_max_value, QStringLiteral("1.2e7"), 1.2e7);
+    return edit;
+}
+
+inline AxisPreviewEdit typedYRangePreviewEdit(const QString &y_min, double y_min_value, const QString &y_max,
+                                              double y_max_value)
+{
+    AxisPreviewEdit edit;
+    edit.pane_index = kAxisPaneLogMag;
+    setAxisEditNumber(edit.y_min, edit.has_y_min_value, edit.y_min_value, y_min, y_min_value);
+    setAxisEditNumber(edit.y_max, edit.has_y_max_value, edit.y_max_value, y_max, y_max_value);
     return edit;
 }
 
@@ -773,6 +803,8 @@ inline QString dragLogMagXAxis(MainWindow &window)
     }
     ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
     const bool auto_before = chart->viewport().autoRangeX();
+    const double min_before = chart->viewport().xMin();
+    const double max_before = chart->viewport().xMax();
     const PlotRect plot = chart->plotRect();
     const QPoint start(static_cast<int>(plot.x + plot.width * 0.5),
                        static_cast<int>(plot.y + plot.height + 8.0));
@@ -780,6 +812,33 @@ inline QString dragLogMagXAxis(MainWindow &window)
     dragChart(chart, start, end);
     if (auto_before && chart->viewport().autoRangeX()) {
         return QStringLiteral("X-axis drag did not switch the axis to manual");
+    }
+    if (chart->viewport().xMin() == min_before && chart->viewport().xMax() == max_before) {
+        return QStringLiteral("X-axis drag did not change the X range");
+    }
+    return {};
+}
+
+inline QString dragLogMagYAxis(MainWindow &window)
+{
+    const QString prepared = prepareCartesianPane(window, kAxisPaneLogMag);
+    if (!prepared.isEmpty()) {
+        return prepared;
+    }
+    ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
+    const bool auto_before = chart->viewport().autoRangeY();
+    const double min_before = chart->viewport().yMin();
+    const double max_before = chart->viewport().yMax();
+    const PlotRect plot = chart->plotRect();
+    const QPoint start(static_cast<int>(plot.x - 8.0),
+                       static_cast<int>(plot.y + plot.height * 0.5));
+    const QPoint end(start.x(), start.y() - 40);
+    dragChart(chart, start, end);
+    if (auto_before && chart->viewport().autoRangeY()) {
+        return QStringLiteral("Y-axis drag did not switch the axis to manual");
+    }
+    if (chart->viewport().yMin() == min_before && chart->viewport().yMax() == max_before) {
+        return QStringLiteral("Y-axis drag did not change the Y range");
     }
     return {};
 }
@@ -939,12 +998,23 @@ inline QString requireAxisDialogMatchesChart(MainWindow &window, int pane_index)
     auto *xmax = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax"));
     auto *ymin = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin"));
     auto *ymax = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax"));
+    auto *auto_right_y = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeRightY"));
+    auto *right_min = dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMin"));
+    auto *right_max = dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMax"));
+    auto *tabs = dialog->findChild<QTabWidget *>(QStringLiteral("axisSettingsTabs"));
     if (auto_x == nullptr || auto_y == nullptr || xmin == nullptr || xmax == nullptr || ymin == nullptr
-        || ymax == nullptr) {
-        return QStringLiteral("axis dialog range editors missing after unit change");
+        || ymax == nullptr || auto_right_y == nullptr || right_min == nullptr || right_max == nullptr
+        || tabs == nullptr) {
+        return QStringLiteral("axis dialog range editors missing after chart refresh");
     }
-    if (auto_x->isChecked() != range.autoRangeX || auto_y->isChecked() != range.autoRangeY) {
-        return QStringLiteral("axis dialog auto-range checkboxes did not refresh after unit change");
+    if (auto_x->isChecked() != range.autoRangeX || auto_y->isChecked() != range.autoRangeY
+        || auto_right_y->isChecked() != range.autoRangeRightY) {
+        return QStringLiteral("axis dialog auto-range checkboxes did not refresh to the chart");
+    }
+    if (tabs->isTabEnabled(2) != range.hasRightY) {
+        return QStringLiteral("axis dialog Right Y tab enabled=%1, chart hasRightY=%2")
+            .arg(tabs->isTabEnabled(2) ? QStringLiteral("true") : QStringLiteral("false"),
+                 range.hasRightY ? QStringLiteral("true") : QStringLiteral("false"));
     }
     const auto matches = [](QLineEdit *edit, double value) {
         double parsed = 0.0;
@@ -956,11 +1026,18 @@ inline QString requireAxisDialogMatchesChart(MainWindow &window, int pane_index)
     };
     if (!matches(xmin, range.xMin) || !matches(xmax, range.xMax) || !matches(ymin, range.yMin)
         || !matches(ymax, range.yMax)) {
-        return QStringLiteral("axis dialog range editors did not refresh to the new unit: "
+        return QStringLiteral("axis dialog range editors did not refresh to the chart: "
                               "dialog %1..%2 / %3..%4 chart %5..%6 / %7..%8")
             .arg(xmin->text(), xmax->text(), ymin->text(), ymax->text(),
                  QString::number(range.xMin, 'g', 17), QString::number(range.xMax, 'g', 17),
                  QString::number(range.yMin, 'g', 17), QString::number(range.yMax, 'g', 17));
+    }
+    if (range.hasRightY
+        && (!matches(right_min, range.rightYMin) || !matches(right_max, range.rightYMax))) {
+        return QStringLiteral("axis dialog Right Y editors did not refresh to the chart: "
+                              "dialog %1..%2 chart %3..%4")
+            .arg(right_min->text(), right_max->text(), QString::number(range.rightYMin, 'g', 17),
+                 QString::number(range.rightYMax, 'g', 17));
     }
     return {};
 }
@@ -985,6 +1062,25 @@ inline QString seedManualRightYRange(MainWindow &window, int pane_index, double 
     if (chart->viewport().autoRangeRightY() || chart->viewport().rightYMin() != right_y_min
         || chart->viewport().rightYMax() != right_y_max) {
         return QStringLiteral("manual Right Y range did not stick on pane %1").arg(pane_index);
+    }
+    return {};
+}
+
+inline QString seedManualXRange(MainWindow &window, int pane_index, double x_min, double x_max)
+{
+    ChartWidget *chart = window.chartPane(pane_index);
+    if (chart == nullptr) {
+        return QStringLiteral("chart pane %1 missing").arg(pane_index);
+    }
+    ChartAxisRange range = chart->cartesianAxisRange();
+    range.autoRangeX = false;
+    range.xMin = x_min;
+    range.xMax = x_max;
+    chart->applyCartesianAxisRange(range);
+    QApplication::processEvents();
+    if (chart->viewport().autoRangeX() || chart->viewport().xMin() != x_min
+        || chart->viewport().xMax() != x_max) {
+        return QStringLiteral("manual X range did not stick on pane %1").arg(pane_index);
     }
     return {};
 }
@@ -1014,8 +1110,15 @@ inline QString injectShiftedLiveSweep(MainWindow &window)
     if (controller == nullptr) {
         return QStringLiteral("VnaController missing");
     }
+    ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
+    const double xmin_before = chart != nullptr ? chart->viewport().xMin() : 0.0;
+    const double xmax_before = chart != nullptr ? chart->viewport().xMax() : 0.0;
     controller->setLiveSweep(axisShiftedSweep(), axisShiftedSweep());
     QApplication::processEvents();
+    if (chart != nullptr && chart->viewport().autoRangeX()
+        && chart->viewport().xMin() == xmin_before && chart->viewport().xMax() == xmax_before) {
+        return QStringLiteral("shifted live sweep did not auto-fit the X axis");
+    }
     return {};
 }
 
@@ -1067,6 +1170,29 @@ inline QString tickAxisAutoRangeY(MainWindow &window)
                                                                          : kAxisPaneLogMag);
     if (chart != nullptr && !chart->viewport().autoRangeY()) {
         return QStringLiteral("Auto Range Y did not preview");
+    }
+    return {};
+}
+
+inline QString tickAxisAutoRangeX(MainWindow &window)
+{
+    auto *dialog = visibleAxisSettingsDialog(window);
+    if (dialog == nullptr) {
+        return QStringLiteral("axis dialog missing while ticking Auto Range X");
+    }
+    QString error = selectAxisTab(dialog, 0, QStringLiteral("X-Axis"));
+    if (!error.isEmpty()) {
+        return error;
+    }
+    error = setCheckBox(dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX")), true,
+                        QStringLiteral("axisAutoRangeX"));
+    if (!error.isEmpty()) {
+        return error;
+    }
+    ChartWidget *chart = window.chartPane(dialog->currentPaneIndex() >= 0 ? dialog->currentPaneIndex()
+                                                                         : kAxisPaneTdr);
+    if (chart != nullptr && !chart->viewport().autoRangeX()) {
+        return QStringLiteral("Auto Range X did not preview");
     }
     return {};
 }

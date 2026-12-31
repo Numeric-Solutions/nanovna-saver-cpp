@@ -27,10 +27,11 @@
 // preview is open, after the dialog opens and again after the edits. After
 // commonActions the whole settings. prefix is compared with the control.
 // After Cancel, close the MainWindow so ~MainWindow persists, then restore a
-// fresh window from QSettings. Live snapshots compare in full; restored
-// snapshots compare persisted fields only, because axis ranges and marker
-// frequencies are not saved. Helpers return error strings and never assert,
-// so each test can end with one QVERIFY2.
+// fresh window from QSettings. Live and restored snapshots compare in full.
+// S7 close-and-restore comparisons filter non-persisted fields, because axis
+// ranges and marker frequencies are not saved. After edit, the snapshot must
+// change unless the caller opts out. Helpers return error strings and never
+// assert, so each test can end with one QVERIFY2.
 //
 // Modal helper: start a nested callback with QTimer::singleShot(0) before
 // the triggering call. The callback returns an error string. A repeating
@@ -97,25 +98,6 @@ inline QMenu *findSubMenu(QMenu *menu, const QString &text)
 {
     QAction *action = findMenuAction(menu, text);
     return action != nullptr ? action->menu() : nullptr;
-}
-
-inline QAction *findMenuActionDeep(QMenu *menu, const QString &text)
-{
-    if (menu == nullptr) {
-        return nullptr;
-    }
-    for (QAction *action : menu->actions()) {
-        if (action == nullptr) {
-            continue;
-        }
-        if (action->text() == text) {
-            return action;
-        }
-        if (QAction *nested = findMenuActionDeep(action->menu(), text)) {
-            return nested;
-        }
-    }
-    return nullptr;
 }
 
 inline void closeLeftoverPopups()
@@ -363,12 +345,11 @@ inline QString sendEscapeToFocusedControl(QWidget *fallback)
     return {};
 }
 
-inline std::unique_ptr<MainWindow> makeScenarioWindow(QString *error)
+inline std::unique_ptr<MainWindow> makeScenarioWindow()
 {
     auto window = std::make_unique<MainWindow>();
     window->show();
     QApplication::processEvents();
-    static_cast<void>(error);
     return window;
 }
 
@@ -438,7 +419,7 @@ inline QString appendError(const QString &first, const QString &second)
 inline QString runCancelScenario(const ScenarioAction &seed, const ScenarioAction &commonActions,
                                  const ScenarioAction &open, const ScenarioAction &edit,
                                  const ScenarioAction &afterEdit, const ScenarioAction &close,
-                                 const SnapshotHook &snapshot = {})
+                                 const SnapshotHook &snapshot = {}, bool require_edit_change = true)
 {
     clearProcessSettings();
     if (!open) {
@@ -454,11 +435,7 @@ inline QString runCancelScenario(const ScenarioAction &seed, const ScenarioActio
     UiSnapshot seeded_control;
     {
         QString error;
-        auto window = makeScenarioWindow(&error);
-        if (!error.isEmpty()) {
-            closeAndDestroy(window);
-            return error;
-        }
+        auto window = makeScenarioWindow();
         if (seed) {
             error = seed(*window);
         }
@@ -482,11 +459,7 @@ inline QString runCancelScenario(const ScenarioAction &seed, const ScenarioActio
     clearProcessSettings();
 
     QString error;
-    auto window = makeScenarioWindow(&error);
-    if (!error.isEmpty()) {
-        closeAndDestroy(window);
-        return error;
-    }
+    auto window = makeScenarioWindow();
     if (seed) {
         error = seed(*window);
     }
@@ -499,8 +472,9 @@ inline QString runCancelScenario(const ScenarioAction &seed, const ScenarioActio
         closeAndDestroy(window);
         return error;
     }
-    error = diffUiSnapshotsPrefix(seeded_control, captureWithHook(*window, snapshot),
-                                  QStringLiteral("settings."), QStringLiteral("settings after open"));
+    const UiSnapshot after_open = captureWithHook(*window, snapshot);
+    error = diffUiSnapshotsPrefix(seeded_control, after_open, QStringLiteral("settings."),
+                                  QStringLiteral("settings after open"));
     if (!error.isEmpty()) {
         closeAndDestroy(window);
         return error;
@@ -510,8 +484,14 @@ inline QString runCancelScenario(const ScenarioAction &seed, const ScenarioActio
         closeAndDestroy(window);
         return error;
     }
-    error = diffUiSnapshotsPrefix(seeded_control, captureWithHook(*window, snapshot),
-                                  QStringLiteral("settings."), QStringLiteral("settings after edit"));
+    const UiSnapshot after_edit = captureWithHook(*window, snapshot);
+    if (require_edit_change
+        && diffUiSnapshots(after_open, after_edit, QStringLiteral("snapshot after edit")).isEmpty()) {
+        closeAndDestroy(window);
+        return QStringLiteral("edit did not change the snapshot");
+    }
+    error = diffUiSnapshotsPrefix(seeded_control, after_edit, QStringLiteral("settings."),
+                                  QStringLiteral("settings after edit"));
     if (!error.isEmpty()) {
         closeAndDestroy(window);
         return error;
