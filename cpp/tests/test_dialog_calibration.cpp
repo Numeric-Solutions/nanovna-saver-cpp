@@ -219,6 +219,21 @@ QString requireReal(double actual, double expected, const QString &name)
     return QStringLiteral("%1: expected %2 got %3").arg(name, realText(expected), realText(actual));
 }
 
+QString requireNearReal(double actual, double expected, const QString &name)
+{
+    // Calculated terms can differ by a few ULPs across compilers and libm.
+    // 1e-12 is far below the gap between these PARAMS terms and the ideal
+    // terms produced by saving before the typed parameters are applied.
+    constexpr double kAbsTol = 1e-12;
+    if (std::isnan(actual) || std::isnan(expected)) {
+        return requireReal(actual, expected, name);
+    }
+    if (std::abs(actual - expected) <= kAbsTol) {
+        return {};
+    }
+    return QStringLiteral("%1: expected %2 got %3").arg(name, realText(expected), realText(actual));
+}
+
 QString requireText(const QString &actual, const QString &expected, const QString &name)
 {
     if (actual == expected) {
@@ -713,22 +728,22 @@ QString requireSavedErrorTerms(const Calibration &cal)
     }
     const nanovna::CalData &low = cal.dataset.at(1000000);
     const nanovna::CalData &high = cal.dataset.at(2000000);
-    QString error = requireReal(low.e00.real(), kSavedE00Re1MHz, QStringLiteral("e00.re 1 MHz"));
-    error = appendCheck(error, requireReal(low.e00.imag(), kSavedE00Im1MHz, QStringLiteral("e00.im 1 MHz")));
-    error = appendCheck(error, requireReal(low.e11.real(), kSavedE11Re1MHz, QStringLiteral("e11.re 1 MHz")));
-    error = appendCheck(error, requireReal(low.e11.imag(), kSavedE11Im1MHz, QStringLiteral("e11.im 1 MHz")));
-    error = appendCheck(error,
-                        requireReal(low.delta_e.real(), kSavedDeltaERe1MHz, QStringLiteral("delta_e.re 1 MHz")));
-    error = appendCheck(error,
-                        requireReal(low.delta_e.imag(), kSavedDeltaEIm1MHz, QStringLiteral("delta_e.im 1 MHz")));
-    error = appendCheck(error, requireReal(high.e00.real(), kSavedE00Re2MHz, QStringLiteral("e00.re 2 MHz")));
-    error = appendCheck(error, requireReal(high.e00.imag(), kSavedE00Im2MHz, QStringLiteral("e00.im 2 MHz")));
-    error = appendCheck(error, requireReal(high.e11.real(), kSavedE11Re2MHz, QStringLiteral("e11.re 2 MHz")));
-    error = appendCheck(error, requireReal(high.e11.imag(), kSavedE11Im2MHz, QStringLiteral("e11.im 2 MHz")));
-    error = appendCheck(error,
-                        requireReal(high.delta_e.real(), kSavedDeltaERe2MHz, QStringLiteral("delta_e.re 2 MHz")));
-    error = appendCheck(error,
-                        requireReal(high.delta_e.imag(), kSavedDeltaEIm2MHz, QStringLiteral("delta_e.im 2 MHz")));
+    QString error = requireNearReal(low.e00.real(), kSavedE00Re1MHz, QStringLiteral("e00.re 1 MHz"));
+    error = appendCheck(error, requireNearReal(low.e00.imag(), kSavedE00Im1MHz, QStringLiteral("e00.im 1 MHz")));
+    error = appendCheck(error, requireNearReal(low.e11.real(), kSavedE11Re1MHz, QStringLiteral("e11.re 1 MHz")));
+    error = appendCheck(error, requireNearReal(low.e11.imag(), kSavedE11Im1MHz, QStringLiteral("e11.im 1 MHz")));
+    error = appendCheck(
+        error, requireNearReal(low.delta_e.real(), kSavedDeltaERe1MHz, QStringLiteral("delta_e.re 1 MHz")));
+    error = appendCheck(
+        error, requireNearReal(low.delta_e.imag(), kSavedDeltaEIm1MHz, QStringLiteral("delta_e.im 1 MHz")));
+    error = appendCheck(error, requireNearReal(high.e00.real(), kSavedE00Re2MHz, QStringLiteral("e00.re 2 MHz")));
+    error = appendCheck(error, requireNearReal(high.e00.imag(), kSavedE00Im2MHz, QStringLiteral("e00.im 2 MHz")));
+    error = appendCheck(error, requireNearReal(high.e11.real(), kSavedE11Re2MHz, QStringLiteral("e11.re 2 MHz")));
+    error = appendCheck(error, requireNearReal(high.e11.imag(), kSavedE11Im2MHz, QStringLiteral("e11.im 2 MHz")));
+    error = appendCheck(
+        error, requireNearReal(high.delta_e.real(), kSavedDeltaERe2MHz, QStringLiteral("delta_e.re 2 MHz")));
+    error = appendCheck(
+        error, requireNearReal(high.delta_e.imag(), kSavedDeltaEIm2MHz, QStringLiteral("delta_e.im 2 MHz")));
     return error;
 }
 
