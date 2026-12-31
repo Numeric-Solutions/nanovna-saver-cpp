@@ -412,8 +412,8 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   interactions, mixed range-edit and drag/zoom Cancel, focused-field wheel
   then another-axis edit, bit-exact unedited X and Right Y drag restore, two-pane mixed
   edits, theme/plot/units/overlay/sweep interrupts, reopen after a later
-  sweep, layout rebuild while the dialog is open, window close, OK, and
-  Apply scenario helpers
+  sweep or after OK, layout rebuild while the dialog is open, re-edit after
+  that rebuild, window close, OK, and Apply scenario helpers
 - `test_help_about` — Help → About rich text and links, Help → User Guide
   action wiring, and URL open without spawning a browser
 - `test_menu_tooltips` — menu action tooltips on the menu bar and chart

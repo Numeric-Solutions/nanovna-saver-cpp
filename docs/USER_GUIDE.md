@@ -483,11 +483,12 @@ only the axes and style you changed in the dialog. A drag, zoom, or
 auto/manual change on an axis you did not edit stays in place. If you change
 an axis in the dialog and then drag, zoom, or reset it on the chart,
 **Cancel** keeps the chart's range. Reopening **Axis Settings…** shows the
-current chart limits. Changing **Layout 1×1**, **Layout 1×2**, **Layout 2×1**,
-or **Layout 2×2** while the dialog is open rebuilds the charts; **Cancel**
-then keeps those rebuilt ranges unless you edit an axis again after the
-layout change. Axis *style*
-(gridlines, ticks, font) persists; per-chart ranges are live view state.
+current chart limits. Changing the layout, from **View** or **Display settings…**,
+rebuilds the charts and returns every axis to auto range, including manual
+ranges and unapplied range edits. If **Axis Settings…** is open, **Cancel**
+returns to those rebuilt ranges, even if you edit an axis again afterwards.
+Axis *style* (gridlines, ticks, font) persists; per-chart ranges are live view
+state.
 
 ### Themes, display, and persistence
 
