@@ -492,7 +492,10 @@ not reset axis ranges. If **Axis Settings…**
 is open, **Cancel** returns to those rebuilt ranges, even if you edit an axis
 again afterwards. When no Cartesian chart is visible, for example **Layout 1×1**
 showing only **Smith**, the **Chart** list is empty and the range tabs and
-**Auto Range** controls stay disabled until a Cartesian chart returns. Axis
+**Auto Range** controls stay disabled until a Cartesian chart returns. If
+the selected **Chart** changes because a layout or plot-type change rebuilds
+the panes, Minimum / Maximum and **Auto Range** reload from the newly
+selected chart. Axis
 *style* (gridlines, ticks, font) persists; per-chart ranges are live view
 state.
 

@@ -260,12 +260,18 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
         chart_combo_->setCurrentIndex(selected);
         current_pane_ = charts_[selected].pane_index;
         current_range_ = charts_[selected].range;
-        if (charts_[selected].pane_index != previous_pane) {
+        const bool pane_changed = charts_[selected].pane_index != previous_pane;
+        if (pane_changed) {
             current_x_external_ = false;
             current_y_external_ = false;
             current_right_y_external_ = false;
         }
-        if (preview_applying_) {
+        if (pane_changed) {
+            // The Chart combo now points at a different pane (layout rebuild,
+            // empty list, or the previous pane leaving the Cartesian list).
+            // Force-load so Minimum / Maximum show that chart, including Right Y.
+            loadRangeEditors(current_range_, true);
+        } else if (preview_applying_) {
             loadRangeEditors(current_range_, false);
         } else {
             loadRangeEditorsForExternalAxes(current_range_, current_x_external_, current_y_external_,
