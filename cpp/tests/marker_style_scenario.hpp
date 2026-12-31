@@ -764,7 +764,7 @@ inline QString triggerTraceMenuAction(MainWindow &window, int pane_index, TraceS
     return popupTraceMenuAction(window, pane_index, slot, object_name, text, require_enabled);
 }
 
-inline constexpr std::int64_t kTypedMarkerM1FreqHz = 10000000;
+inline constexpr std::int64_t kTypedMarkerM1FreqHz = 20000000;
 
 inline QString typeMarkerM1Frequency(MainWindow &window)
 {
@@ -786,15 +786,19 @@ inline QString typeMarkerM1Frequency(MainWindow &window)
     if (!edit->hasFocus()) {
         return QStringLiteral("markerFreq_M1 did not take focus");
     }
+    auto *controller = window.findChild<VnaController *>();
+    const auto before = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
+    if (!before.has_value() || before->freq_hz == kTypedMarkerM1FreqHz) {
+        return QStringLiteral("M1 frequency was already the typed 20 MHz before editing");
+    }
     edit->selectAll();
-    QTest::keyClicks(edit, QStringLiteral("10 MHz"));
+    QTest::keyClicks(edit, QStringLiteral("20 MHz"));
     QApplication::processEvents();
     QTest::keyClick(edit, Qt::Key_Tab);
     QApplication::processEvents();
-    auto *controller = window.findChild<VnaController *>();
     const auto marker = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
     if (!marker.has_value() || marker->freq_hz != kTypedMarkerM1FreqHz) {
-        return QStringLiteral("typed markerFreq_M1 did not commit 10 MHz (freq %1)")
+        return QStringLiteral("typed markerFreq_M1 did not commit 20 MHz (freq %1)")
             .arg(marker.has_value() ? marker->freq_hz : -1);
     }
     return {};
@@ -805,13 +809,13 @@ inline QString requireMarkerM1Frequency(MainWindow &window, const QString &when)
     auto *controller = window.findChild<VnaController *>();
     const auto marker = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
     if (!marker.has_value() || marker->freq_hz != kTypedMarkerM1FreqHz) {
-        return QStringLiteral("M1 frequency was not the typed 10 MHz %1 (freq %2)")
+        return QStringLiteral("M1 frequency was not the typed 20 MHz %1 (freq %2)")
             .arg(when)
             .arg(marker.has_value() ? marker->freq_hz : -1);
     }
     auto *edit = window.findChild<QLineEdit *>(QStringLiteral("markerFreq_M1"));
     if (edit == nullptr || parseFrequency(edit->text()) != kTypedMarkerM1FreqHz) {
-        return QStringLiteral("markerFreq_M1 did not show the typed 10 MHz %1").arg(when);
+        return QStringLiteral("markerFreq_M1 did not show the typed 20 MHz %1").arg(when);
     }
     return {};
 }
