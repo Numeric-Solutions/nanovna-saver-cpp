@@ -414,6 +414,9 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   edits, theme/plot/units/overlay/sweep interrupts, reopen after a later
   sweep or after OK, layout rebuild while the dialog is open, re-edit after
   that rebuild, window close, OK, and Apply scenario helpers
+- `test_dialog_marker_style` — Marker Style Cancel, reopen, Reset, trace
+  quick-edits, theme/plot/sweep interrupts, color-picker Cancel/Esc/X,
+  Color ▸ Other…, window close, OK, and Apply scenario helpers
 - `test_help_about` — Help → About rich text and links, Help → User Guide
   action wiring, and URL open without spawning a browser
 - `test_menu_tooltips` — menu action tooltips on the menu bar and chart

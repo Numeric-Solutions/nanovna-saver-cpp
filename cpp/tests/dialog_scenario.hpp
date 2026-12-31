@@ -39,6 +39,10 @@
 // stop() also cancels a pending singleShot if no dialog opened. Do not
 // QVERIFY inside the nested callback. The default watchdog is 30 s; tests of
 // the error paths may pass a shorter timeout.
+//
+// Popup mode is for QMenu::exec / context menus. A plain popup is not a
+// modal widget, so the default modal check would report that the dialog did
+// not open. The watchdog still closes activePopupWidget().
 
 #include "scenario_settings.hpp"
 #include "ui/main_window.hpp"
@@ -124,6 +128,11 @@ inline void closeLeftoverModals()
     closeLeftoverPopups();
 }
 
+enum class ModalWatchTarget {
+    Modal,
+    Popup,
+};
+
 class ModalScenarioWatch
 {
 public:
@@ -147,17 +156,25 @@ public:
     ModalScenarioWatch(const ModalScenarioWatch &) = delete;
     ModalScenarioWatch &operator=(const ModalScenarioWatch &) = delete;
 
-    void start(std::function<QString()> body)
+    void start(std::function<QString()> body, ModalWatchTarget target = ModalWatchTarget::Modal)
     {
         ran = false;
         error.clear();
+        target_ = target;
         action_.stop();
         QObject::disconnect(&action_, nullptr, nullptr, nullptr);
         action_.setSingleShot(true);
         QObject::connect(&action_, &QTimer::timeout, &action_,
                          [this, body = std::move(body)]() mutable {
                              ran = true;
-                             if (QApplication::activeModalWidget() == nullptr) {
+                             if (target_ == ModalWatchTarget::Popup) {
+                                 if (QApplication::activePopupWidget() == nullptr) {
+                                     if (error.isEmpty()) {
+                                         error = QStringLiteral("popup menu did not open");
+                                     }
+                                     return;
+                                 }
+                             } else if (QApplication::activeModalWidget() == nullptr) {
                                  if (error.isEmpty()) {
                                      error = QStringLiteral("modal dialog did not open");
                                  }
@@ -167,7 +184,14 @@ public:
                              if (!body_error.isEmpty() && error.isEmpty()) {
                                  error = body_error;
                              }
-                             if (QApplication::activeModalWidget() != nullptr) {
+                             if (target_ == ModalWatchTarget::Popup) {
+                                 if (QApplication::activePopupWidget() != nullptr) {
+                                     if (error.isEmpty()) {
+                                         error = QStringLiteral("popup still open after callback");
+                                     }
+                                     closeLeftoverPopups();
+                                 }
+                             } else if (QApplication::activeModalWidget() != nullptr) {
                                  if (error.isEmpty()) {
                                      error = QStringLiteral("modal still open after callback");
                                  }
@@ -197,6 +221,7 @@ public:
 
 private:
     int watchdog_ms_ = kModalWatchdogMs;
+    ModalWatchTarget target_ = ModalWatchTarget::Modal;
     QTimer action_;
     QTimer watchdog_;
 };

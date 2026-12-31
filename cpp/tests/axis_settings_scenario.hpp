@@ -1036,6 +1036,28 @@ inline QString changeLogMagPlotTypeToPhase(MainWindow &window)
                                 QStringLiteral("Plot Type S11 Phase"));
 }
 
+inline QString changeTdrPlotTypeToSmith(MainWindow &window)
+{
+    ChartWidget *chart = window.chartPane(kAxisPaneTdr);
+    if (chart == nullptr) {
+        return QStringLiteral("TDR pane missing");
+    }
+    QMenu menu;
+    chart->fillContextMenu(&menu);
+    QMenu *plot_type = findSubMenu(&menu, QStringLiteral("Plot Type"));
+    const QString error =
+        triggerEnabledAction(findMenuAction(plot_type, QStringLiteral("Smith")), QStringLiteral("Plot Type Smith"));
+    if (!error.isEmpty()) {
+        return error;
+    }
+    QApplication::processEvents();
+    ChartWidget *replaced = window.chartPane(kAxisPaneTdr);
+    if (replaced == nullptr || replaced->hasCartesianAxes()) {
+        return QStringLiteral("pane 3 did not change to Smith");
+    }
+    return {};
+}
+
 inline QString changeLogMagYUnitsToLinear(MainWindow &window)
 {
     ChartWidget *chart = window.chartPane(kAxisPaneLogMag);

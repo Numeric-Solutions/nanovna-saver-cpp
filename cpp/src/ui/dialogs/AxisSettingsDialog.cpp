@@ -182,6 +182,7 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
     connect(reset, &QPushButton::clicked, this, &AxisSettingsDialog::resetToDefaults);
 
     loadStyleEditors(defaultAxisStyleSettings());
+    syncRangeAvailability();
 }
 
 void AxisSettingsDialog::setStyle(const AxisStyleSettings &style)
@@ -273,7 +274,9 @@ void AxisSettingsDialog::refreshCharts(const QVector<AxisDialogChart> &charts)
         syncRightYTab();
     } else {
         current_pane_ = -1;
+        current_range_ = {};
     }
+    syncRangeAvailability();
     applying_ = false;
 }
 
@@ -297,6 +300,7 @@ void AxisSettingsDialog::focusChartAndAxis(int pane_index, int axis)
         tabs_->setCurrentIndex(2);
     }
     syncRightYTab();
+    syncRangeAvailability();
     applying_ = false;
 }
 
@@ -652,6 +656,21 @@ void AxisSettingsDialog::loadRangeEditorsForExternalAxes(const ChartAxisRange &r
 
 void AxisSettingsDialog::syncRangeEnabled()
 {
+    if (charts_.isEmpty() || current_pane_ < 0) {
+        auto_x_->setEnabled(false);
+        auto_y_->setEnabled(false);
+        auto_right_y_->setEnabled(false);
+        x_min_->setEnabled(false);
+        x_max_->setEnabled(false);
+        y_min_->setEnabled(false);
+        y_max_->setEnabled(false);
+        right_y_min_->setEnabled(false);
+        right_y_max_->setEnabled(false);
+        return;
+    }
+    auto_x_->setEnabled(true);
+    auto_y_->setEnabled(true);
+    auto_right_y_->setEnabled(true);
     const bool x_manual = !auto_x_->isChecked();
     const bool y_manual = !auto_y_->isChecked();
     const bool right_y_manual = !auto_right_y_->isChecked();
@@ -663,8 +682,51 @@ void AxisSettingsDialog::syncRangeEnabled()
     right_y_max_->setEnabled(right_y_manual);
 }
 
+void AxisSettingsDialog::syncRangeAvailability()
+{
+    const bool has_chart = !charts_.isEmpty() && current_pane_ >= 0;
+    if (chart_combo_ != nullptr) {
+        chart_combo_->setEnabled(has_chart);
+    }
+    if (tabs_ != nullptr) {
+        if (!has_chart) {
+            // Constructor runs this before any chart is attached, and a later
+            // layout can empty the list again. Remember the user's tab so the
+            // first open stays on X-Axis and a Y-Axis choice survives 1×1→2×2.
+            if (!range_tabs_disabled_) {
+                saved_range_tab_ = tabs_->currentIndex();
+                range_tabs_disabled_ = true;
+            }
+            tabs_->setTabEnabled(0, false);
+            tabs_->setTabEnabled(1, false);
+            tabs_->setTabEnabled(2, false);
+            if (tabs_->currentIndex() != 3) {
+                tabs_->setCurrentIndex(3);
+            }
+        } else {
+            tabs_->setTabEnabled(0, true);
+            tabs_->setTabEnabled(1, true);
+            syncRightYTab();
+            if (range_tabs_disabled_) {
+                range_tabs_disabled_ = false;
+                const int restore = saved_range_tab_;
+                if (restore >= 0 && restore < tabs_->count() && tabs_->isTabEnabled(restore)) {
+                    tabs_->setCurrentIndex(restore);
+                } else {
+                    tabs_->setCurrentIndex(0);
+                }
+            }
+        }
+    }
+    syncRangeEnabled();
+}
+
 void AxisSettingsDialog::syncRightYTab()
 {
+    if (charts_.isEmpty() || current_pane_ < 0) {
+        tabs_->setTabEnabled(2, false);
+        return;
+    }
     bool has_right = current_range_.hasRightY;
     for (const AxisDialogChart &chart : charts_) {
         if (chart.pane_index == current_pane_) {
@@ -694,6 +756,7 @@ void AxisSettingsDialog::onChartChanged(int index)
     current_range_ = charts_[index].range;
     loadRangeEditors(current_range_, true);
     syncRightYTab();
+    syncRangeAvailability();
 }
 
 void AxisSettingsDialog::onAutoXToggled(bool checked)
