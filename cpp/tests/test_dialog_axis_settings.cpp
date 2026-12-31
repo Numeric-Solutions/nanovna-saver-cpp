@@ -65,6 +65,7 @@ using nanovna::scenario::axisSnapshotHook;
 using nanovna::scenario::captureAxisUiSnapshot;
 using nanovna::scenario::captureThenCloseRestore;
 using nanovna::scenario::changeLogMagPlotTypeToPhase;
+using nanovna::scenario::changeTdrPlotTypeToSmith;
 using nanovna::scenario::changeLogMagYUnitsToLinear;
 using nanovna::scenario::changeTdrXUnitsToFeet;
 using nanovna::scenario::clearProcessSettings;
@@ -201,6 +202,7 @@ private slots:
     void yAxisTabSurvivesEmptyChartListThenReturn();
     void openDialogDisablesThenReenablesRangeControlsAcrossLayouts();
     void selectedChartChangeShowsChartLimits();
+    void paneSmithChangeShowsRemainingChartLimits();
     void l2LayoutChangeThenCancelKeepsRebuiltChartRange();
     void l2LayoutChangeThenWindowCloseKeepsRebuiltChartRange();
     void l2LayoutChangeThenRetypeYThenCancelKeepsRebuiltChartRange();
@@ -216,6 +218,51 @@ private slots:
 };
 
 namespace {
+
+QString axisRangeEditorTexts(AxisSettingsDialog *dialog, QString *xmin, QString *xmax, QString *ymin,
+                             QString *ymax)
+{
+    if (dialog == nullptr || xmin == nullptr || xmax == nullptr || ymin == nullptr || ymax == nullptr) {
+        return QStringLiteral("axis dialog missing while reading range editors");
+    }
+    auto *x_min = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin"));
+    auto *x_max = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax"));
+    auto *y_min = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin"));
+    auto *y_max = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax"));
+    if (x_min == nullptr || x_max == nullptr || y_min == nullptr || y_max == nullptr) {
+        return QStringLiteral("axis dialog range editors missing");
+    }
+    *xmin = x_min->text();
+    *xmax = x_max->text();
+    *ymin = y_min->text();
+    *ymax = y_max->text();
+    return {};
+}
+
+QString rejectUnexpectedAxisRangeMismatch(AxisSettingsDialog *dialog, const QString &match, bool expect_empty)
+{
+    if (match.isEmpty()) {
+        return {};
+    }
+    if (!match.contains(QStringLiteral("axis dialog range editors did not refresh to the chart"))) {
+        return match;
+    }
+    QString xmin;
+    QString xmax;
+    QString ymin;
+    QString ymax;
+    const QString read_error = axisRangeEditorTexts(dialog, &xmin, &xmax, &ymin, &ymax);
+    if (!read_error.isEmpty()) {
+        return read_error;
+    }
+    const bool empty_fields = xmin.isEmpty() && xmax.isEmpty() && ymin.isEmpty() && ymax.isEmpty();
+    const bool default_fields = xmin == QStringLiteral("0") && xmax == QStringLiteral("1")
+        && ymin == QStringLiteral("0") && ymax == QStringLiteral("1");
+    if (expect_empty ? empty_fields : default_fields) {
+        return {};
+    }
+    return match;
+}
 
 QString seedAxisAndManualY(MainWindow &window)
 {
@@ -2623,16 +2670,56 @@ void TestDialogAxisSettings::selectedChartChangeShowsChartLimits()
     QString match;
     if (error.isEmpty()) {
         match = requireAxisDialogMatchesChart(*window, kAxisPaneLogMag);
-        if (!match.isEmpty()
-            && !match.contains(QStringLiteral("axis dialog range editors did not refresh to the chart"))) {
-            error = match;
-        }
+        error = rejectUnexpectedAxisRangeMismatch(dialog, match, true);
     }
     closeAndDestroy(window);
     QVERIFY2(error.isEmpty(), qPrintable(error));
     // TODO: the L1 fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.
     QEXPECT_FAIL("",
                  "Selected chart change leaves Axis Settings range fields empty instead of the chart limits",
+                 Continue);
+    QVERIFY2(match.isEmpty(), qPrintable(match));
+}
+
+void TestDialogAxisSettings::paneSmithChangeShowsRemainingChartLimits()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    AxisSettingsDialog *dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    if (error.isEmpty()) {
+        error = selectAxisChartPane(dialog, kAxisPaneTdr);
+    }
+    if (error.isEmpty() && (dialog == nullptr || dialog->currentPaneIndex() != kAxisPaneTdr)) {
+        error = QStringLiteral("Axis Settings did not select pane %1").arg(kAxisPaneTdr);
+    }
+    if (error.isEmpty()) {
+        error = changeTdrPlotTypeToSmith(*window);
+    }
+    dialog = window ? visibleAxisSettingsDialog(*window) : nullptr;
+    ChartWidget *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty() && (dialog == nullptr || chart == nullptr || !chart->hasCartesianAxes())) {
+        error = QStringLiteral("pane 3 Smith change did not leave a Cartesian pane 1 under the open dialog");
+    }
+    if (error.isEmpty() && dialog->currentPaneIndex() != kAxisPaneLogMag) {
+        error = QStringLiteral("selected chart did not change to pane %1 after pane 3 became Smith")
+                    .arg(kAxisPaneLogMag);
+    }
+    QString match;
+    if (error.isEmpty()) {
+        match = requireAxisDialogMatchesChart(*window, kAxisPaneLogMag);
+        error = rejectUnexpectedAxisRangeMismatch(dialog, match, false);
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    // TODO: the L1 fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.
+    QEXPECT_FAIL("",
+                 "Selected chart change leaves Axis Settings range fields at 0..1 instead of the chart limits",
                  Continue);
     QVERIFY2(match.isEmpty(), qPrintable(match));
 }

@@ -40,6 +40,7 @@
 #include <QFile>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPoint>
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
@@ -91,7 +92,11 @@ using nanovna::scenario::defaultMarkerPreviewEdit;
 using nanovna::scenario::diffUiSnapshots;
 using nanovna::scenario::diffUiSnapshotsPair;
 using nanovna::scenario::diffUiSnapshotsPairPersistedRestore;
+using nanovna::scenario::diffUiSnapshotsPrefix;
+using nanovna::scenario::driveChartPopup;
 using nanovna::scenario::findMenuAction;
+using nanovna::scenario::findSubMenu;
+using nanovna::scenario::firstVisibleTracePoint;
 using nanovna::scenario::hidePrimaryThenShowFromChartMenu;
 using nanovna::scenario::injectMarkerLiveSweep;
 using nanovna::scenario::isolatedSettingsPath;
@@ -389,6 +394,13 @@ QString requireSavedMarkerLiterals(const QString &when)
     return {};
 }
 
+QString requireOpenDialogSettingsMatchControl(const UiSnapshot &control_live, MainWindow &window,
+                                              const QString &when)
+{
+    return diffUiSnapshotsPrefix(control_live, captureMarkerUiSnapshot(window), QStringLiteral("settings."),
+                                 when);
+}
+
 QString runS4QuickEditCancel(const std::function<QString(MainWindow &)> &seed,
                              const std::function<QString(MainWindow &)> &quick_edit,
                              const std::function<QString(MainWindow &, const QString &)> &require_literal)
@@ -438,6 +450,10 @@ QString runS4QuickEditCancel(const std::function<QString(MainWindow &)> &seed,
         }
         if (error.isEmpty() && quick_edit) {
             error = quick_edit(*window);
+        }
+        if (error.isEmpty()) {
+            error = requireOpenDialogSettingsMatchControl(
+                control.live, *window, QStringLiteral("settings after S4 quick edit"));
         }
         if (error.isEmpty()) {
             error = closeMarkerStyleDialog(visibleMarkerStyleDialog(*window), MarkerStyleClosePath::CancelButton);
@@ -839,22 +855,28 @@ void TestDialogMarkerStyle::s4DisabledLineActionsOnMarkerOnlyTraceDoNothing()
         error = QStringLiteral("logmag pane missing");
     }
     if (error.isEmpty()) {
-        QMenu menu;
-        chart->fillTraceContextMenu(&menu, TraceStyleSlot::Primary);
-        QMenu *line_style = nanovna::scenario::findSubMenu(&menu, QStringLiteral("Line Style"));
-        QMenu *line_size = nanovna::scenario::findSubMenu(&menu, QStringLiteral("Line Size"));
-        QAction *dashed = findMenuAction(line_style, QStringLiteral("Dashed"));
-        QAction *size = findMenuAction(line_size, QStringLiteral("3.0 px"));
-        if (dashed == nullptr || size == nullptr) {
-            error = QStringLiteral("marker-only Line Style or Line Size action missing");
-        } else if (dashed->isEnabled() || size->isEnabled() || (line_style != nullptr && line_style->isEnabled())
-                   || (line_size != nullptr && line_size->isEnabled())) {
-            error = QStringLiteral("line actions stayed enabled on a marker-only trace");
-        } else {
+        const QPoint local = firstVisibleTracePoint(chart, TraceStyleSlot::Primary);
+        error = driveChartPopup(chart, local, [&](QMenu *popup) -> QString {
+            if (popup->objectName() != QStringLiteral("traceContextMenu")
+                && findSubMenu(popup, QStringLiteral("Mode")) == nullptr) {
+                return QStringLiteral("context menu was not the trace menu");
+            }
+            QMenu *line_style = findSubMenu(popup, QStringLiteral("Line Style"));
+            QMenu *line_size = findSubMenu(popup, QStringLiteral("Line Size"));
+            QAction *dashed = findMenuAction(line_style, QStringLiteral("Dashed"));
+            QAction *size = findMenuAction(line_size, QStringLiteral("3.0 px"));
+            if (dashed == nullptr || size == nullptr) {
+                return QStringLiteral("marker-only Line Style or Line Size action missing");
+            }
+            if (dashed->isEnabled() || size->isEnabled() || (line_style != nullptr && line_style->isEnabled())
+                || (line_size != nullptr && line_size->isEnabled())) {
+                return QStringLiteral("line actions stayed enabled on a marker-only trace");
+            }
             dashed->trigger();
             size->trigger();
             QApplication::processEvents();
-        }
+            return {};
+        });
     }
     if (error.isEmpty() && window->currentTraceStyles() != before) {
         error = QStringLiteral("triggering a disabled line action changed the marker-only trace");
@@ -916,6 +938,10 @@ void TestDialogMarkerStyle::s5aThemeChangeThenCancelKeepsThemeRetargetedDefaults
         }
         if (error.isEmpty()) {
             error = switchToLightTheme(*window);
+        }
+        if (error.isEmpty()) {
+            error = requireOpenDialogSettingsMatchControl(
+                control.live, *window, QStringLiteral("settings after theme change"));
         }
         if (error.isEmpty()) {
             error = closeMarkerStyleDialog(visibleMarkerStyleDialog(*window), MarkerStyleClosePath::CancelButton);
@@ -1000,6 +1026,10 @@ void TestDialogMarkerStyle::s6LiveSweepWhileOpenThenCancelRestoresStyleNotFreque
         }
         if (error.isEmpty()) {
             error = requireMarkerM1Frequency(*window, QStringLiteral("while Marker Style was open"));
+        }
+        if (error.isEmpty()) {
+            error = requireOpenDialogSettingsMatchControl(
+                control.live, *window, QStringLiteral("settings after live sweep"));
         }
         if (error.isEmpty()) {
             error = closeMarkerStyleDialog(visibleMarkerStyleDialog(*window), MarkerStyleClosePath::CancelButton);
@@ -1112,6 +1142,10 @@ void TestDialogMarkerStyle::s6ReplaySweepWhileOpenThenCancelRestoresStyle()
         }
         if (error.isEmpty()) {
             error = requireMarkerM1Frequency(*window, QStringLiteral("while Marker Style was open"));
+        }
+        if (error.isEmpty()) {
+            error = requireOpenDialogSettingsMatchControl(
+                control.live, *window, QStringLiteral("settings after Replay sweep"));
         }
         if (error.isEmpty()) {
             error = closeMarkerStyleDialog(visibleMarkerStyleDialog(*window), MarkerStyleClosePath::CancelButton);
@@ -1416,32 +1450,44 @@ void TestDialogMarkerStyle::traceContextOtherCancelKeepsCustomMarkerOnlyColor()
             ModalScenarioWatch watch;
             bool started_at_marker = false;
             bool previewed = false;
-            watch.start([&]() -> QString {
-                auto *picker = qobject_cast<GnomeColorPickerDialog *>(QApplication::activeModalWidget());
-                if (picker == nullptr) {
-                    return QStringLiteral("Other… color picker did not open");
+            const QPoint local = firstVisibleTracePoint(chart, TraceStyleSlot::Primary);
+            const QString trigger = driveChartPopup(chart, local, [&](QMenu *popup) -> QString {
+                if (popup->objectName() != QStringLiteral("traceContextMenu")
+                    && findSubMenu(popup, QStringLiteral("Mode")) == nullptr) {
+                    return QStringLiteral("context menu was not the trace menu");
                 }
-                started_at_marker = picker->originalColor().rgb() == custom_marker.rgb();
-                QString swatch_error = clickPickerSwatch(picker, 3, 3);
-                if (!swatch_error.isEmpty()) {
-                    closeColorPicker(picker, PickerClosePath::CancelButton);
-                    return swatch_error;
+                QMenu *color_menu = findSubMenu(popup, QStringLiteral("Color"));
+                if (color_menu == nullptr) {
+                    return QStringLiteral("trace Color menu missing");
                 }
-                previewed = window->currentTraceStyles().primary.resolvedMarkerColor().rgb()
-                    == nanovna::colorPaletteSwatch(kDefaultColorPalette, 3, 3).rgb();
-                return closeColorPicker(picker, path);
+                color_menu->popup(popup->mapToGlobal(QPoint(8, 8)));
+                QApplication::processEvents();
+                QAction *other = findMenuAction(color_menu, QStringLiteral("Other…"));
+                watch.start([&]() -> QString {
+                    auto *picker = qobject_cast<GnomeColorPickerDialog *>(QApplication::activeModalWidget());
+                    if (picker == nullptr) {
+                        return QStringLiteral("Other… color picker did not open");
+                    }
+                    started_at_marker = picker->originalColor().rgb() == custom_marker.rgb();
+                    QString swatch_error = clickPickerSwatch(picker, 3, 3);
+                    if (!swatch_error.isEmpty()) {
+                        closeColorPicker(picker, PickerClosePath::CancelButton);
+                        return swatch_error;
+                    }
+                    previewed = window->currentTraceStyles().primary.resolvedMarkerColor().rgb()
+                        == nanovna::colorPaletteSwatch(kDefaultColorPalette, 3, 3).rgb();
+                    return closeColorPicker(picker, path);
+                });
+                const QString other_error = triggerEnabledAction(other, QStringLiteral("Other…"));
+                watch.stop();
+                QApplication::processEvents();
+                if (!other_error.isEmpty()) {
+                    return other_error;
+                }
+                return watch.finishError();
             });
-            QMenu menu;
-            chart->fillTraceContextMenu(&menu, TraceStyleSlot::Primary);
-            QMenu *color_menu = nanovna::scenario::findSubMenu(&menu, QStringLiteral("Color"));
-            QAction *other = color_menu != nullptr ? findMenuAction(color_menu, QStringLiteral("Other…")) : nullptr;
-            const QString trigger = triggerEnabledAction(other, QStringLiteral("Other…"));
-            watch.stop();
-            QApplication::processEvents();
             if (!trigger.isEmpty()) {
                 error = trigger;
-            } else {
-                error = watch.finishError();
             }
             if (error.isEmpty() && !started_at_marker) {
                 error = QStringLiteral("Other… picker did not start at the custom marker color");
