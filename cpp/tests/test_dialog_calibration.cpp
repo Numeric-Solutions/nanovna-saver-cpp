@@ -19,6 +19,7 @@
 
 #include "dialog_scenario.hpp"
 #include "scenario_settings.hpp"
+#include "typing_scenario.hpp"
 #include "session/VnaController.hpp"
 #include "ui/dialogs/CalibrationDialog.hpp"
 #include "ui/main_window.hpp"
@@ -352,16 +353,22 @@ QString typeLineEdit(QLineEdit *edit, const QString &text, const QString &name)
     if (QWidget *window = edit->window()) {
         nanovna::scenario::reactivateDialog(window);
     }
-    edit->setFocus();
-    QApplication::processEvents();
-    if (!edit->hasFocus()) {
-        return QStringLiteral("line edit %1 did not take focus").arg(name);
+    nanovna::scenario::TypingRequest request;
+    request.field.widget = edit;
+    request.field.name = name;
+    request.text = text;
+    request.require_committed_unchanged = false;
+    for (qsizetype i = 1; i <= text.size(); ++i) {
+        request.expected_visible.append(text.left(i));
     }
-    edit->selectAll();
-    QTest::keyClicks(edit, text);
-    QApplication::processEvents();
-    QTest::keyClick(edit, Qt::Key_Tab);
-    QApplication::processEvents();
+    QString error = nanovna::scenario::typeOneKeyAtATime(request);
+    if (!error.isEmpty()) {
+        return error;
+    }
+    error = nanovna::scenario::commitTypedField(edit, nanovna::scenario::TypingCommit::Tab, nullptr, name);
+    if (!error.isEmpty()) {
+        return error;
+    }
     if (edit->text() != text) {
         return QStringLiteral("line edit %1 did not take %2 (text %3)").arg(name, text, edit->text());
     }

@@ -20,6 +20,7 @@
 #include "axis_settings_scenario.hpp"
 #include "dialog_scenario.hpp"
 #include "scenario_settings.hpp"
+#include "typing_scenario.hpp"
 #include "ui/charts/LogMagChart.hpp"
 #include "ui/charts/TDRChart.hpp"
 #include "ui/dialogs/AxisSettingsDialog.hpp"
@@ -3533,22 +3534,25 @@ QString typeUnappliedDash(QLineEdit *edit, const QString &name, bool leave_focus
     if (!edit->isEnabled() || !edit->isVisible()) {
         return QStringLiteral("line edit %1 is hidden or disabled").arg(name);
     }
-    QTest::mouseClick(edit, Qt::LeftButton);
-    QApplication::processEvents();
-    edit->setFocus();
-    QApplication::processEvents();
-    if (!edit->hasFocus()) {
-        return QStringLiteral("line edit %1 did not take focus").arg(name);
+    nanovna::scenario::TypingRequest request;
+    request.field.widget = edit;
+    request.field.name = name;
+    request.text = QStringLiteral("-");
+    request.expected_visible = {QStringLiteral("-")};
+    request.require_committed_unchanged = false;
+    QString typed_error = nanovna::scenario::typeOneKeyAtATime(request);
+    if (!typed_error.isEmpty()) {
+        return typed_error;
     }
-    edit->selectAll();
-    QTest::keyClicks(edit, QStringLiteral("-"));
-    QApplication::processEvents();
     if (edit->text() != QStringLiteral("-")) {
         return QStringLiteral("line edit %1 shows %2 after typing '-'").arg(name, edit->text());
     }
     if (leave_focus) {
-        QTest::keyClick(edit, Qt::Key_Tab);
-        QApplication::processEvents();
+        typed_error = nanovna::scenario::commitTypedField(edit, nanovna::scenario::TypingCommit::Tab, nullptr,
+                                                          name);
+        if (!typed_error.isEmpty()) {
+            return typed_error;
+        }
         if (edit->hasFocus()) {
             return QStringLiteral("line edit %1 still had focus after Tab").arg(name);
         }

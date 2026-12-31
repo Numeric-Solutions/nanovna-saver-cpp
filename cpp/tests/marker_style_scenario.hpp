@@ -775,27 +775,31 @@ inline QString typeMarkerM1Frequency(MainWindow &window)
     if (!edit->isEnabled() || !edit->isVisible()) {
         return QStringLiteral("markerFreq_M1 is hidden or disabled");
     }
-    window.activateWindow();
-    window.raise();
-    edit->setFocus(Qt::OtherFocusReason);
-    QApplication::processEvents();
-    if (!edit->hasFocus()) {
-        QTest::mouseClick(edit, Qt::LeftButton);
-        QApplication::processEvents();
-    }
-    if (!edit->hasFocus()) {
-        return QStringLiteral("markerFreq_M1 did not take focus");
-    }
     auto *controller = window.findChild<VnaController *>();
     const auto before = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
     if (!before.has_value() || before->freq_hz == kTypedMarkerM1FreqHz) {
         return QStringLiteral("M1 frequency was already the typed 20 MHz before editing");
     }
-    edit->selectAll();
-    QTest::keyClicks(edit, QStringLiteral("20 MHz"));
-    QApplication::processEvents();
-    QTest::keyClick(edit, Qt::Key_Tab);
-    QApplication::processEvents();
+    TypingRequest request;
+    request.field.widget = edit;
+    request.field.name = QStringLiteral("markerFreq_M1");
+    request.field.committed_text = [controller]() {
+        const auto marker = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
+        return marker.has_value() ? QString::number(marker->freq_hz) : QStringLiteral("<missing>");
+    };
+    request.text = QStringLiteral("20 MHz");
+    request.committed_before = QString::number(before->freq_hz);
+    for (qsizetype i = 1; i <= request.text.size(); ++i) {
+        request.expected_visible.append(request.text.left(i));
+    }
+    QString typed_error = typeOneKeyAtATime(request);
+    if (!typed_error.isEmpty()) {
+        return typed_error;
+    }
+    typed_error = commitTypedField(edit, TypingCommit::Tab, nullptr, QStringLiteral("markerFreq_M1"));
+    if (!typed_error.isEmpty()) {
+        return typed_error;
+    }
     const auto marker = controller != nullptr ? controller->markers().marker(1) : std::nullopt;
     if (!marker.has_value() || marker->freq_hz != kTypedMarkerM1FreqHz) {
         return QStringLiteral("typed markerFreq_M1 did not commit 20 MHz (freq %1)")

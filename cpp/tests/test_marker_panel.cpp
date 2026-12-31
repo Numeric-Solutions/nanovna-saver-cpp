@@ -18,6 +18,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "scenario_settings.hpp"
+#include "typing_scenario.hpp"
 #include "core/Formatting.hpp"
 #include "session/VnaController.hpp"
 #include "ui/charts/ChartWidget.hpp"
@@ -300,8 +301,9 @@ void TestMarkerPanel::editMarkerFrequency()
 
     QLineEdit *freq = markerFreq(&panel, QStringLiteral("M1"));
     QVERIFY(freq != nullptr);
-    freq->setText(QStringLiteral("2 MHz"));
-    emit freq->editingFinished();
+    const QString typed = nanovna::scenario::typeLineEditKeys(
+        freq, QStringLiteral("2 MHz"), QStringLiteral("markerFreq_M1"), nanovna::scenario::TypingCommit::Tab);
+    QVERIFY2(typed.isEmpty(), qPrintable(typed));
     QApplication::processEvents();
 
     QCOMPARE(controller.markers().marker(1)->freq_hz, std::int64_t{2000000});
@@ -311,8 +313,10 @@ void TestMarkerPanel::editMarkerFrequency()
     QVERIFY(markerReadout(&panel, QStringLiteral("M1"))->text().contains(QStringLiteral("S11")));
     QVERIFY(markerDelta(&panel)->text().contains(QStringLiteral("Δ = M2 − M1")));
 
-    freq->setText(QStringLiteral("not-a-frequency"));
-    emit freq->editingFinished();
+    const QString invalid = nanovna::scenario::typeLineEditKeys(
+        freq, QStringLiteral("not-a-frequency"), QStringLiteral("markerFreq_M1"),
+        nanovna::scenario::TypingCommit::Tab);
+    QVERIFY2(invalid.isEmpty(), qPrintable(invalid));
     QCOMPARE(controller.markers().marker(1)->freq_hz, std::int64_t{2000000});
     QCOMPARE(nanovna::parseFrequency(markerFreq(&panel, QStringLiteral("M1"))->text()),
              std::int64_t{2000000});

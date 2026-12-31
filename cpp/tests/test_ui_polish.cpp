@@ -18,6 +18,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "scenario_settings.hpp"
+#include "typing_scenario.hpp"
 #include "session/DisplayLayout.hpp"
 #include "session/VnaController.hpp"
 #include "ui/FileExtension.hpp"
@@ -523,8 +524,9 @@ void TestUiPolish::sweepRevalidatePreservesCenterSpanErrorsAndHalfTypedInput()
     QVERIFY(validation->text().isEmpty());
 
     const auto committed = sweep.persistedSettings();
-    start->setFocus();
-    start->setText(QStringLiteral("1."));
+    const QString typed_partial = nanovna::scenario::typeLineEditKeys(
+        start, QStringLiteral("1."), QStringLiteral("sweepStart"), nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_partial.isEmpty(), qPrintable(typed_partial));
     controller.setDevicePoints(101);
     QTRY_COMPARE_WITH_TIMEOUT(controller.deviceInfo().datapoints, 101, 5000);
     QCOMPARE(start->text(), QStringLiteral("1."));

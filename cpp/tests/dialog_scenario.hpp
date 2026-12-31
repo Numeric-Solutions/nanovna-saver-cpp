@@ -45,6 +45,7 @@
 // not open. The watchdog still closes activePopupWidget().
 
 #include "scenario_settings.hpp"
+#include "typing_scenario.hpp"
 #include "ui/main_window.hpp"
 #include "ui_snapshot.hpp"
 
@@ -305,16 +306,10 @@ inline QString typeSpinValue(QDoubleSpinBox *spin, const QString &text, const QS
     if (edit == nullptr) {
         return QStringLiteral("spin %1 has no line edit").arg(name);
     }
-    edit->setFocus();
-    QApplication::processEvents();
-    if (!edit->hasFocus()) {
-        return QStringLiteral("spin %1 did not take focus").arg(name);
+    const QString typed_error = typeSpinKeys(spin, text, name, TypingCommit::Tab);
+    if (!typed_error.isEmpty()) {
+        return typed_error;
     }
-    edit->selectAll();
-    QTest::keyClicks(edit, text);
-    QApplication::processEvents();
-    QTest::keyClick(edit, Qt::Key_Tab);
-    QApplication::processEvents();
     bool ok = false;
     const double typed = text.toDouble(&ok);
     if (!ok) {

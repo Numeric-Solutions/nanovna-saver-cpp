@@ -18,6 +18,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "scenario_settings.hpp"
+#include "typing_scenario.hpp"
 #include "session/VnaController.hpp"
 #include "ui/charts/ChartPopoutWindow.hpp"
 #include "ui/charts/ChartWidget.hpp"
@@ -582,12 +583,10 @@ void TestPopoutTraceStyle::typingDecimalLineWidthKeepsFraction()
     QVERIFY(selectTraceNamed(dialog, QStringLiteral("Primary Trace")));
     auto *width = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"));
     QVERIFY(width != nullptr);
-    auto *edit = width->findChild<QLineEdit *>();
-    QVERIFY(edit != nullptr);
-    edit->setFocus();
-    edit->selectAll();
-    QTest::keyClicks(edit, QStringLiteral("3.5"));
-    QApplication::processEvents();
+    const QString typed =
+        nanovna::scenario::typeSpinKeys(width, QStringLiteral("3.5"), QStringLiteral("traceLineWidth"),
+                                        nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed.isEmpty(), qPrintable(typed));
     QCOMPARE(width->value(), 3.5);
     QCOMPARE(window.currentTraceStyles().primary.lineWidth, 3.5);
 }
@@ -745,12 +744,10 @@ void TestPopoutTraceStyle::pointMarkerAndHalfPixelSize()
     QCOMPARE(size->minimum(), nanovna::kTraceMarkerSizeMin);
 
     shape->setCurrentIndex(shape->findData(static_cast<int>(nanovna::PointMarkerShape::Point)));
-    auto *edit = size->findChild<QLineEdit *>();
-    QVERIFY(edit != nullptr);
-    edit->setFocus();
-    edit->selectAll();
-    QTest::keyClicks(edit, QStringLiteral("0.5"));
-    QApplication::processEvents();
+    const QString typed =
+        nanovna::scenario::typeSpinKeys(size, QStringLiteral("0.5"), QStringLiteral("traceMarkerSize"),
+                                        nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed.isEmpty(), qPrintable(typed));
     QCOMPARE(size->value(), 0.5);
     QCOMPARE(window.currentTraceStyles().primary.markerShape, nanovna::PointMarkerShape::Point);
     QCOMPARE(window.currentTraceStyles().primary.markerSize, 0.5);
@@ -945,22 +942,18 @@ void TestPopoutTraceStyle::typingExtraDecimalDoesNotSnapToMinimum()
     QVERIFY(width != nullptr);
     QVERIFY(size != nullptr);
 
-    auto *width_edit = width->findChild<QLineEdit *>();
-    QVERIFY(width_edit != nullptr);
-    width_edit->setFocus();
-    width_edit->selectAll();
-    QTest::keyClicks(width_edit, QStringLiteral("3.55"));
-    QApplication::processEvents();
+    const QString typed_width =
+        nanovna::scenario::typeSpinKeys(width, QStringLiteral("3.55"), QStringLiteral("traceLineWidth"),
+                                        nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_width.isEmpty(), qPrintable(typed_width));
     QCOMPARE(width->value(), 3.5);
     QVERIFY(width->value() != 0.5);
     QCOMPARE(window.currentTraceStyles().primary.lineWidth, 3.5);
 
-    auto *size_edit = size->findChild<QLineEdit *>();
-    QVERIFY(size_edit != nullptr);
-    size_edit->setFocus();
-    size_edit->selectAll();
-    QTest::keyClicks(size_edit, QStringLiteral("7.25"));
-    QApplication::processEvents();
+    const QString typed_size =
+        nanovna::scenario::typeSpinKeys(size, QStringLiteral("7.25"), QStringLiteral("traceMarkerSize"),
+                                        nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_size.isEmpty(), qPrintable(typed_size));
     QCOMPARE(size->value(), 7.2);
     QVERIFY(size->value() != 0.5);
     QCOMPARE(window.currentTraceStyles().primary.markerSize, 7.2);

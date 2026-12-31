@@ -420,6 +420,9 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
 - `test_dialog_marker_style` — Marker Style Cancel, reopen, Reset, trace
   quick-edits, theme/plot/sweep interrupts, color-picker Cancel/Esc/X,
   Color ▸ Other…, window close, OK, and Apply scenario helpers
+- `test_typing_scenarios` — key-at-a-time typing helper coverage for sweep,
+  marker, serial, Trace Style, Marker Style, Axis Settings, and Calibration
+  fields, with SweepUpdate / MarkerModelRefresh / ConnectRefresh interrupts
 - `test_dialog_calibration` — Calibration Save .cal Cancel, successful
   save of the typed parameters, failed write, declined overwrite,
   incomplete standards, refused Apply during a Continuous sweep, refused

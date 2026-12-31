@@ -18,6 +18,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "scenario_settings.hpp"
+#include "typing_scenario.hpp"
 #include "session/VnaController.hpp"
 #include "ui/charts/ChartWidget.hpp"
 #include "ui/charts/FrequencyChart.hpp"
@@ -712,18 +713,20 @@ bool typeMarkerSize(QDoubleSpinBox *size, const QString &text, nanovna::VnaContr
     if (edit == nullptr) {
         return false;
     }
-    edit->setFocus();
-    edit->selectAll();
-    QApplication::processEvents();
-    for (const QChar ch : text) {
-        QTest::keyClick(edit, ch.toLatin1());
-        QApplication::processEvents();
-        if (sweep_between_keys && controller != nullptr) {
+    nanovna::scenario::TypingRequest request;
+    request.field.widget = size;
+    request.field.name = QStringLiteral("markerStyleSize");
+    request.field.committed_updates_per_key = true;
+    request.text = text;
+    request.require_committed_unchanged = false;
+    if (sweep_between_keys && controller != nullptr) {
+        request.interrupt = [controller]() -> QString {
             controller->setLiveSweep(sampleS11(), sampleS21());
             QApplication::processEvents();
-        }
+            return {};
+        };
     }
-    return true;
+    return nanovna::scenario::typeOneKeyAtATime(request).isEmpty();
 }
 
 void TestMarkerDrag::markerStyleSizeAcceptsTypedDecimals()

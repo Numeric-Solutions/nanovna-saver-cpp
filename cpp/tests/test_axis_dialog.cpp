@@ -18,6 +18,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "scenario_settings.hpp"
+#include "typing_scenario.hpp"
 #include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/charts/ChartWidget.hpp"
@@ -153,11 +154,11 @@ void dragWithLeftButton(QWidget *widget, const QPoint &from, const QPoint &to)
     QTest::mouseRelease(widget, Qt::LeftButton, Qt::NoModifier, to);
 }
 
-void typeAxisValue(QLineEdit *edit, const QString &text)
+QString typeAxisValue(QLineEdit *edit, const QString &text)
 {
-    edit->setFocus();
-    edit->selectAll();
-    QTest::keyClicks(edit, text);
+    return nanovna::scenario::typeLineEditKeys(
+        edit, text, edit != nullptr ? edit->objectName() : QStringLiteral("axis"),
+        nanovna::scenario::TypingCommit::None);
 }
 
 }  // namespace
@@ -247,6 +248,7 @@ void TestAxisDialog::livePreviewDoesNotFightDecimalTyping()
 
     nanovna::AxisSettingsDialog *dialog = window.axisSettingsDialog();
     QVERIFY(dialog != nullptr);
+    dialog->focusChartAndAxis(firstCartesianIndex(window), 1);
     auto *auto_y = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"));
     auto *ymin = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin"));
     auto *ymax = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax"));
@@ -255,12 +257,8 @@ void TestAxisDialog::livePreviewDoesNotFightDecimalTyping()
     QVERIFY(ymax != nullptr);
     auto_y->setChecked(false);
     QApplication::processEvents();
-    ymin->setFocus();
-    ymin->selectAll();
-    QTest::keyClicks(ymin, QStringLiteral("-45.5"));
-    ymax->setFocus();
-    ymax->selectAll();
-    QTest::keyClicks(ymax, QStringLiteral("12.5"));
+    QVERIFY2(typeAxisValue(ymin, QStringLiteral("-45.5")).isEmpty(), "axisYMin did not take -45.5");
+    QVERIFY2(typeAxisValue(ymax, QStringLiteral("12.5")).isEmpty(), "axisYMax did not take 12.5");
     QApplication::processEvents();
     QCOMPARE(ymin->text(), QStringLiteral("-45.5"));
     QCOMPARE(ymax->text(), QStringLiteral("12.5"));
@@ -859,8 +857,8 @@ void TestAxisDialog::editedPaneFollowsExternalDragApplyAndReset()
     QVERIFY(apply != nullptr);
 
     auto_x->setChecked(false);
-    typeAxisValue(xmin, QStringLiteral("2e6"));
-    typeAxisValue(xmax, QStringLiteral("1.2e7"));
+    QVERIFY2(typeAxisValue(xmin, QStringLiteral("2e6")).isEmpty(), "axisXMin did not take 2e6");
+    QVERIFY2(typeAxisValue(xmax, QStringLiteral("1.2e7")).isEmpty(), "axisXMax did not take 1.2e7");
     QApplication::processEvents();
     xmax->clearFocus();
     QVERIFY(dialog->axisEdited(1, true));
@@ -880,8 +878,8 @@ void TestAxisDialog::editedPaneFollowsExternalDragApplyAndReset()
     QCOMPARE(chart->viewport().xMin(), 4.0e6);
     QCOMPARE(chart->viewport().xMax(), 1.6e7);
 
-    typeAxisValue(xmin, QStringLiteral("3e6"));
-    typeAxisValue(xmax, QStringLiteral("1.1e7"));
+    QVERIFY2(typeAxisValue(xmin, QStringLiteral("3e6")).isEmpty(), "axisXMin did not take 3e6");
+    QVERIFY2(typeAxisValue(xmax, QStringLiteral("1.1e7")).isEmpty(), "axisXMax did not take 1.1e7");
     QApplication::processEvents();
     xmax->clearFocus();
     apply->click();
@@ -897,8 +895,8 @@ void TestAxisDialog::editedPaneFollowsExternalDragApplyAndReset()
     QCOMPARE(chart->viewport().xMin(), 5.0e6);
     QCOMPARE(chart->viewport().xMax(), 1.8e7);
 
-    typeAxisValue(xmin, QStringLiteral("6e6"));
-    typeAxisValue(xmax, QStringLiteral("1.4e7"));
+    QVERIFY2(typeAxisValue(xmin, QStringLiteral("6e6")).isEmpty(), "axisXMin did not take 6e6");
+    QVERIFY2(typeAxisValue(xmax, QStringLiteral("1.4e7")).isEmpty(), "axisXMax did not take 1.4e7");
     QApplication::processEvents();
     xmax->clearFocus();
     QAction *reset_zoom = findAction(&window, QStringLiteral("Reset All Zooms"));
@@ -941,6 +939,7 @@ void TestAxisDialog::plotTypeAndUnitChangeRetakeSnapshots()
 
     nanovna::AxisSettingsDialog *dialog = window.axisSettingsDialog();
     QVERIFY(dialog != nullptr);
+    dialog->focusChartAndAxis(1, 1);
     auto *auto_y = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"));
     auto *ymin = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin"));
     auto *ymax = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax"));
@@ -949,12 +948,8 @@ void TestAxisDialog::plotTypeAndUnitChangeRetakeSnapshots()
     QVERIFY(ymax != nullptr);
     auto_y->setChecked(false);
     QApplication::processEvents();
-    ymin->setFocus();
-    ymin->selectAll();
-    QTest::keyClicks(ymin, QStringLiteral("-30"));
-    ymax->setFocus();
-    ymax->selectAll();
-    QTest::keyClicks(ymax, QStringLiteral("0"));
+    QVERIFY2(typeAxisValue(ymin, QStringLiteral("-30")).isEmpty(), "axisYMin did not take -30");
+    QVERIFY2(typeAxisValue(ymax, QStringLiteral("0")).isEmpty(), "axisYMax did not take 0");
     QApplication::processEvents();
     QCOMPARE(chart->viewport().yMin(), -30.0);
     QCOMPARE(chart->viewport().yMax(), 0.0);
@@ -986,6 +981,7 @@ void TestAxisDialog::plotTypeAndUnitChangeRetakeSnapshots()
 
     dialog = window.axisSettingsDialog();
     QVERIFY(dialog != nullptr);
+    dialog->focusChartAndAxis(1, 1);
     auto_y = dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"));
     ymin = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin"));
     ymax = dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax"));
@@ -994,8 +990,8 @@ void TestAxisDialog::plotTypeAndUnitChangeRetakeSnapshots()
     QVERIFY(ymax != nullptr);
     auto_y->setChecked(false);
     QApplication::processEvents();
-    typeAxisValue(ymin, QStringLiteral("-30"));
-    typeAxisValue(ymax, QStringLiteral("0"));
+    QVERIFY2(typeAxisValue(ymin, QStringLiteral("-30")).isEmpty(), "axisYMin did not take -30");
+    QVERIFY2(typeAxisValue(ymax, QStringLiteral("0")).isEmpty(), "axisYMax did not take 0");
     QApplication::processEvents();
     QCOMPARE(logmag->viewport().yMin(), -30.0);
     QCOMPARE(logmag->viewport().yMax(), 0.0);
@@ -1039,24 +1035,36 @@ void TestAxisDialog::liveSweepDoesNotClobberTypedAxisInput()
     auto_x->setChecked(false);
     QApplication::processEvents();
 
-    auto typeWithSweeps = [&](const QString &text) {
-        xmin->setFocus();
-        xmin->selectAll();
-        QString typed;
-        for (const QChar ch : text) {
-            QTest::keyClicks(xmin, QString(ch));
-            typed.append(ch);
+    auto typeWithSweeps = [&](const QString &text) -> QString {
+        nanovna::scenario::TypingRequest request;
+        request.field.widget = xmin;
+        request.field.name = QStringLiteral("axisXMin");
+        request.text = text;
+        request.require_committed_unchanged = false;
+        for (qsizetype i = 1; i <= text.size(); ++i) {
+            request.expected_visible.append(text.left(i));
+        }
+        request.interrupt = [&]() -> QString {
+            const QString kept = xmin->text();
             controller->setLiveSweep(shiftedSweep(), shiftedSweep());
             QApplication::processEvents();
-            QCOMPARE(xmin->text(), typed);
+            if (xmin->text() != kept) {
+                return QStringLiteral("axisXMin shows %1 after shifted sweep, expected %2")
+                    .arg(xmin->text(), kept);
+            }
             controller->setLiveSweep(sampleSweep(), sampleSweep());
             QApplication::processEvents();
-            QCOMPARE(xmin->text(), typed);
-        }
+            if (xmin->text() != kept) {
+                return QStringLiteral("axisXMin shows %1 after sample sweep, expected %2")
+                    .arg(xmin->text(), kept);
+            }
+            return {};
+        };
+        return nanovna::scenario::typeOneKeyAtATime(request);
     };
 
-    typeWithSweeps(QStringLiteral("100.5M"));
-    typeWithSweeps(QStringLiteral("100e6"));
+    QVERIFY2(typeWithSweeps(QStringLiteral("100.5M")).isEmpty(), "100.5M was rewritten during a live sweep");
+    QVERIFY2(typeWithSweeps(QStringLiteral("100e6")).isEmpty(), "100e6 was rewritten during a live sweep");
 }
 
 void TestAxisDialog::cancelAfterAutoYAndLiveSweepRestoresManualY()
@@ -1219,12 +1227,8 @@ void TestAxisDialog::typedNegativeFrequencyLimitsApply()
     QVERIFY(xmax != nullptr);
     auto_x->setChecked(false);
     QApplication::processEvents();
-    QTest::mouseClick(xmin, Qt::LeftButton);
-    xmin->selectAll();
-    QTest::keyClicks(xmin, QStringLiteral("-50M"));
-    QTest::mouseClick(xmax, Qt::LeftButton);
-    xmax->selectAll();
-    QTest::keyClicks(xmax, QStringLiteral("900M"));
+    QVERIFY2(typeAxisValue(xmin, QStringLiteral("-50M")).isEmpty(), "axisXMin did not take -50M");
+    QVERIFY2(typeAxisValue(xmax, QStringLiteral("900M")).isEmpty(), "axisXMax did not take 900M");
     QApplication::processEvents();
     xmax->clearFocus();
     QCOMPARE(chart->viewport().xMin(), -5.0e7);
