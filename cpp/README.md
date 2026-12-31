@@ -413,8 +413,9 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   then another-axis edit, bit-exact unedited X and Right Y drag restore, two-pane mixed
   edits, theme/plot/units/overlay/sweep interrupts, reopen after a later
   sweep or after OK, layout rebuild while the dialog is open, re-edit after
-  that rebuild, selected-chart changes that reload range fields, window
-  close, OK, and Apply scenario helpers
+  that rebuild, selected-chart changes that reload range fields, same-pane
+  Auto Range greyed-field refresh, window close, OK, and Apply scenario
+  helpers
 - `test_dialog_marker_style` — Marker Style Cancel, reopen, Reset, trace
   quick-edits, theme/plot/sweep interrupts, color-picker Cancel/Esc/X,
   Color ▸ Other…, window close, OK, and Apply scenario helpers

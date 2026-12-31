@@ -504,7 +504,10 @@ showing only **Smith**, the **Chart** list is empty and the range tabs and
 **Auto Range** controls stay disabled until a Cartesian chart returns. If
 the selected **Chart** changes because a layout or plot-type change rebuilds
 the panes, Minimum / Maximum and **Auto Range** reload from the newly
-selected chart. Axis
+selected chart. While **Auto Range** is on, a sweep or other
+same-pane refresh updates that axis's greyed Minimum / Maximum to the
+chart's current limits. Axes with **Auto Range** off keep their manual
+limits, including values typed in the dialog and not yet applied. Axis
 *style* (gridlines, ticks, font) persists; per-chart ranges are live view
 state.
 
