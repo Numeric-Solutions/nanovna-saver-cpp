@@ -17,6 +17,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include "scenario_settings.hpp"
 #include "core/version.hpp"
 #include "ui/dialogs/AboutDialog.hpp"
 #include "ui/main_window.hpp"
@@ -84,11 +85,7 @@ QMenu *helpMenu(nanovna::MainWindow &window)
 
 void TestHelpAbout::initTestCase()
 {
-    QStandardPaths::setTestModeEnabled(true);
-    QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
-    QApplication::setApplicationName(QStringLiteral("test_help_about"));
-    QSettings settings;
-    settings.clear();
+    nanovna::scenario::isolateProcessSettings(QStringLiteral("test_help_about"));
 }
 
 void TestHelpAbout::aboutDialogRichTextAndLinks()

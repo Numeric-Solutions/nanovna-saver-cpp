@@ -17,6 +17,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include "scenario_settings.hpp"
 #include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/charts/ChartWidget.hpp"
@@ -205,11 +206,7 @@ bool enableMatchLineColor(nanovna::MainWindow *window)
 
 void TestMatchLineColor::initTestCase()
 {
-    QStandardPaths::setTestModeEnabled(true);
-    QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
-    QApplication::setApplicationName(QStringLiteral("test_match_line_color"));
-    QSettings settings;
-    settings.clear();
+    nanovna::scenario::isolateProcessSettings(QStringLiteral("test_match_line_color"));
 }
 
 void TestMatchLineColor::init()

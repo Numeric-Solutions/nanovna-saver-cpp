@@ -17,6 +17,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include "scenario_settings.hpp"
 #include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/charts/FrequencyChart.hpp"
@@ -134,11 +135,7 @@ void prepareChart(nanovna::ChartWidget *chart)
 
 void TestOverlayUi::initTestCase()
 {
-    QStandardPaths::setTestModeEnabled(true);
-    QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
-    QApplication::setApplicationName(QStringLiteral("test_overlay_ui"));
-    QSettings settings;
-    settings.clear();
+    nanovna::scenario::isolateProcessSettings(QStringLiteral("test_overlay_ui"));
 }
 
 void TestOverlayUi::frequencyChartContextMenuHasOverlayActions()

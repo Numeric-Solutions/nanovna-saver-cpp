@@ -17,6 +17,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include "scenario_settings.hpp"
 #include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/charts/ChartTheme.hpp"
@@ -178,11 +179,7 @@ QPushButton *pickerOk(nanovna::GnomeColorPickerDialog *picker)
 
 void TestColorPickerPreview::initTestCase()
 {
-    QStandardPaths::setTestModeEnabled(true);
-    QApplication::setOrganizationName(QStringLiteral("nanovna-saver-cpp-tests"));
-    QApplication::setApplicationName(QStringLiteral("test_color_picker_preview"));
-    QSettings settings;
-    settings.clear();
+    nanovna::scenario::isolateProcessSettings(QStringLiteral("test_color_picker_preview"));
 }
 
 void TestColorPickerPreview::splitSwatchKeepsOriginalAndRestoresOnLeftClick()
