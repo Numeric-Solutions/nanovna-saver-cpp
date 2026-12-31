@@ -480,7 +480,8 @@ double-click an axis.
 Minimum / Maximum accept decimals and SI prefixes. **Apply**, **OK**,
 **Cancel**, and **Reset to Defaults** work as labeled. **Cancel** reverts
 only the axes and style you changed in the dialog. A drag, zoom, or
-auto/manual change on an axis you did not edit stays in place. Axis *style*
+auto/manual change on an axis you did not edit stays in place. If you then
+move that axis on the chart, **Cancel** keeps the chart's range. Axis *style*
 (gridlines, ticks, font) persists; per-chart ranges are live view state.
 
 ### Themes, display, and persistence

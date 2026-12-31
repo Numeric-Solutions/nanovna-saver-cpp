@@ -505,6 +505,13 @@ void AxisSettingsDialog::applySettings()
     ChartAxisRange range = current_range_;
     const bool parsed = parseRangeEditors(&range, true);
     if (parsed) {
+        // Unedited axes keep the live chart values. Focused fields are not
+        // refreshed when the chart moves, and formatAxisNumber() rounds to 12
+        // digits, so parsing those editors must not rewrite an axis the user
+        // did not change.
+        range = restoreEditedChartAxes(range, last_live_ranges_.value(current_pane_, range),
+                                       !axisEdited(current_pane_, true), !axisEdited(current_pane_, false),
+                                       !rightYEdited(current_pane_));
         current_range_ = range;
         for (AxisDialogChart &chart : charts_) {
             if (chart.pane_index == current_pane_) {

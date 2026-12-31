@@ -897,6 +897,41 @@ inline QString dragTdrXAxis(MainWindow &window)
     return dragCartesianXAxis(window, kAxisPaneTdr);
 }
 
+inline QString dragTdrYAxis(MainWindow &window)
+{
+    return dragCartesianYAxis(window, kAxisPaneTdr);
+}
+
+inline QString focusAxisXMinWithoutEditing(MainWindow &window)
+{
+    auto *dialog = visibleAxisSettingsDialog(window);
+    if (dialog == nullptr) {
+        return QStringLiteral("axis settings dialog missing while focusing X Minimum");
+    }
+    QString error = selectAxisTab(dialog, 0, QStringLiteral("X-Axis"));
+    if (!error.isEmpty()) {
+        return error;
+    }
+    auto *xmin = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin"));
+    if (xmin == nullptr) {
+        return QStringLiteral("axisXMin missing");
+    }
+    if (!xmin->isEnabled() || !xmin->isVisible()) {
+        return QStringLiteral("axisXMin is hidden or disabled");
+    }
+    if (QWidget *owner = xmin->window()) {
+        reactivateDialog(owner);
+    }
+    QTest::mouseClick(xmin, Qt::LeftButton);
+    QApplication::processEvents();
+    xmin->setFocus();
+    QApplication::processEvents();
+    if (!xmin->hasFocus()) {
+        return QStringLiteral("axisXMin did not take focus");
+    }
+    return {};
+}
+
 inline QString wheelZoomLogMag(MainWindow &window)
 {
     const QString prepared = prepareCartesianPane(window, kAxisPaneLogMag);
