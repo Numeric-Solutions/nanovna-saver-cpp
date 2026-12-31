@@ -871,7 +871,7 @@ void TestDialogCalibration::saveCalCancelLeavesWorkingCalibrationUnchanged()
     QVERIFY(cwd.isValid());
     RestoreCurrentDir restore_cwd;
     QVERIFY2(restore_cwd.enter(cwd.path()), "could not enter an empty temporary working directory");
-    QVERIFY2(QDir(cwd.path()).entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot).isEmpty(),
+    QVERIFY2(QDir(cwd.path()).entryList(QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty(),
              "temporary working directory was not empty");
     error = clickSaveCal(*dialog, SaveDialogAction::Cancel, dir.path(), QStringLiteral("cancelled.cal"));
     QVERIFY2(error.isEmpty(), qPrintable(error));
@@ -887,9 +887,9 @@ void TestDialogCalibration::saveCalCancelLeavesWorkingCalibrationUnchanged()
     error = diffUiSnapshotsPrefix(before, after, QStringLiteral("settings."),
                                   QStringLiteral("settings after Save .cal cancel"));
     QVERIFY2(error.isEmpty(), qPrintable(error));
-    QVERIFY2(QDir(dir.path()).entryList(QDir::Files | QDir::NoDotAndDotDot).isEmpty(),
+    QVERIFY2(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty(),
              "cancelled Save .cal wrote a file");
-    QVERIFY2(QDir(cwd.path()).entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot).isEmpty(),
+    QVERIFY2(QDir(cwd.path()).entryList(QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty(),
              "cancelled Save .cal wrote a file in the working directory");
 
     closeAndDestroy(window);
@@ -1153,7 +1153,7 @@ void TestDialogCalibration::saveCalIncompleteStandardsLeavesWorkingCalibration()
     const UiSnapshot after = captureUiSnapshot(*window);
     error = diffUiSnapshots(before, after, QStringLiteral("Save .cal incomplete standards"));
     QVERIFY2(error.isEmpty(), qPrintable(error));
-    QVERIFY2(QDir(dir.path()).entryList(QDir::Files | QDir::NoDotAndDotDot).isEmpty(),
+    QVERIFY2(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty(),
              "incomplete Save .cal wrote a file");
 
     closeAndDestroy(window);
