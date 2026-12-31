@@ -461,6 +461,25 @@ set_tests_properties(test_dialog_marker_style PROPERTIES
     TIMEOUT 180
 )
 
+qt_add_executable(test_dialog_calibration test_dialog_calibration.cpp)
+target_link_libraries(test_dialog_calibration
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_dialog_calibration
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_dialog_calibration)
+add_test(NAME test_dialog_calibration COMMAND test_dialog_calibration)
+set_tests_properties(test_dialog_calibration PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 120
+)
+
 qt_add_executable(test_help_about test_help_about.cpp)
 target_link_libraries(test_help_about
     PRIVATE

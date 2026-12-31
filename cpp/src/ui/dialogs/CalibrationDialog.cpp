@@ -363,7 +363,6 @@ void CalibrationDialog::resetCalibration()
 
 void CalibrationDialog::saveCal()
 {
-    applyParameters();
     const QString path = resolveSaveFilePath(
         this,
         QFileDialog::getSaveFileName(this, QStringLiteral("Save calibration"), {},
@@ -372,8 +371,15 @@ void CalibrationDialog::saveCal()
     if (path.isEmpty()) {
         return;
     }
+    // Keep a copy so a failed write cannot leave typed parameters, filled
+    // standard states, or freshly calculated error terms on the working
+    // calibration. A successful save still applies the typed fields first,
+    // matching the previous on-disk and in-memory result.
+    const Calibration previous = controller_->workingCalibration();
+    applyParameters();
     QString error;
     if (!controller_->saveCalibration(path, &error)) {
+        controller_->workingCalibration() = previous;
         showError(error);
         return;
     }
