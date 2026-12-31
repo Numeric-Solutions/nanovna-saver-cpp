@@ -3502,6 +3502,9 @@ void TestDialogAxisSettings::overlayChangeKeepsSelectedPaneAndRightYFields()
     if (error.isEmpty() && (dialog == nullptr || dialog->currentPaneIndex() != kAxisPaneTdr)) {
         error = QStringLiteral("overlay change on pane 1 moved Axis Settings off pane %1").arg(kAxisPaneTdr);
     }
+    if (error.isEmpty()) {
+        error = requireAxisDialogMatchesChart(*window, kAxisPaneTdr);
+    }
     if (error.isEmpty()
         && (right_min == nullptr || right_max == nullptr || right_min->text() != right_min_before
             || right_max->text() != right_max_before)) {
