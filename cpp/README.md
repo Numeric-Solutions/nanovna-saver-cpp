@@ -433,7 +433,8 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   and directories, Close without Apply, reopen of unapplied typed text,
   Reset as a committed clear, sweepFinished while a parameter field is
   focused, window close without Apply, theme and plot changes while
-  unapplied typed text is showing, and Return in a parameter field
+  unapplied typed text is showing, and Return in every parameter field
+  without capturing a standard or running Apply
 - `test_dialog_display_settings` — Display settings Cancel from View and
   the toolbar, Esc, title-bar close, OK of grid/theme/chart combos,
   and a sweep while the modal is open

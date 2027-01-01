@@ -218,6 +218,10 @@ QString runDisplayOk(DisplayEntry entry)
                                       QStringLiteral("settings after Display OK"));
     }
     if (error.isEmpty()) {
+        error = diffUiSnapshotsPrefix(control_ok, after_ok, QStringLiteral("live."),
+                                      QStringLiteral("live after Display OK"));
+    }
+    if (error.isEmpty()) {
         window->close();
         QApplication::processEvents();
         error = requireDisplayLayout(window->currentDisplayLayout(), editedDisplayLayout(),

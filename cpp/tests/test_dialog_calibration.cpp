@@ -46,6 +46,8 @@
 #include <QToolBar>
 #include <QtTest>
 
+#include <QVector>
+
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -359,20 +361,7 @@ QString workingCalibrationFingerprint(const Calibration &cal)
     return lines.join(QLatin1Char('\n'));
 }
 
-QString fingerprintWithoutShortMeasurements(const QString &fingerprint)
-{
-    QStringList kept;
-    const QStringList lines = fingerprint.split(QLatin1Char('\n'));
-    for (const QString &line : lines) {
-        if (line.contains(QLatin1String(" short."))) {
-            continue;
-        }
-        kept.append(line);
-    }
-    return kept.join(QLatin1Char('\n'));
-}
-
-QString typeLineEdit(QLineEdit *edit, const QString &text, const QString &name)
+QString typeLineEditUncommitted(QLineEdit *edit, const QString &text, const QString &name)
 {
     if (edit == nullptr) {
         return QStringLiteral("missing line edit %1").arg(name);
@@ -388,7 +377,12 @@ QString typeLineEdit(QLineEdit *edit, const QString &text, const QString &name)
     for (qsizetype i = 1; i <= text.size(); ++i) {
         request.expected_visible.append(text.left(i));
     }
-    QString error = nanovna::scenario::typeOneKeyAtATime(request);
+    return nanovna::scenario::typeOneKeyAtATime(request);
+}
+
+QString typeLineEdit(QLineEdit *edit, const QString &text, const QString &name)
+{
+    QString error = typeLineEditUncommitted(edit, text, name);
     if (!error.isEmpty()) {
         return error;
     }
@@ -400,6 +394,62 @@ QString typeLineEdit(QLineEdit *edit, const QString &text, const QString &name)
         return QStringLiteral("line edit %1 did not take %2 (text %3)").arg(name, text, edit->text());
     }
     return {};
+}
+
+struct CalibrationParameterField {
+    QString name;
+    QString typed;
+};
+
+QVector<CalibrationParameterField> calibrationParameterFields()
+{
+    return {
+        {QStringLiteral("calShortL0"), QStringLiteral("1.25e-12")},
+        {QStringLiteral("calShortL1"), QStringLiteral("1.1e-20")},
+        {QStringLiteral("calShortL2"), QStringLiteral("2.2e-30")},
+        {QStringLiteral("calShortL3"), QStringLiteral("3.3e-40")},
+        {QStringLiteral("calOpenC0"), QStringLiteral("4.4e-14")},
+        {QStringLiteral("calOpenC1"), QStringLiteral("5.5e-23")},
+        {QStringLiteral("calOpenC2"), QStringLiteral("6.6e-32")},
+        {QStringLiteral("calOpenC3"), QStringLiteral("7.7e-41")},
+        {QStringLiteral("calLoadR"), QStringLiteral("49.25")},
+        {QStringLiteral("calLoadL"), QStringLiteral("1.5e-9")},
+        {QStringLiteral("calLoadC"), QStringLiteral("2.5e-12")},
+        {QStringLiteral("calShortDelay"), QStringLiteral("12.5")},
+        {QStringLiteral("calOpenDelay"), QStringLiteral("3.25")},
+        {QStringLiteral("calLoadDelay"), QStringLiteral("4.5")},
+        {QStringLiteral("calThroughDelay"), QStringLiteral("6.75")},
+    };
+}
+
+QString calibrationStandardCounts(const Calibration &calibration)
+{
+    return QStringLiteral("short=%1 open=%2 load=%3 isolation=%4 through=%5 thrurefl=%6")
+        .arg(calibration.dataSize(QStringLiteral("short")))
+        .arg(calibration.dataSize(QStringLiteral("open")))
+        .arg(calibration.dataSize(QStringLiteral("load")))
+        .arg(calibration.dataSize(QStringLiteral("isolation")))
+        .arg(calibration.dataSize(QStringLiteral("through")))
+        .arg(calibration.dataSize(QStringLiteral("thrurefl")));
+}
+
+QString fingerprintStandardMeasurements(const QString &fingerprint)
+{
+    QStringList kept;
+    const QStringList lines = fingerprint.split(QLatin1Char('\n'));
+    for (const QString &line : lines) {
+        if (line.startsWith(QLatin1String("shortCount")) || line.startsWith(QLatin1String("openCount"))
+            || line.startsWith(QLatin1String("loadCount")) || line.contains(QLatin1String(" short."))
+            || line.contains(QLatin1String(" open.")) || line.contains(QLatin1String(" load."))
+            || line.contains(QLatin1String(" through.")) || line.contains(QLatin1String(" thrurefl."))
+            || line.contains(QLatin1String(" isolation.")) || line.contains(QLatin1String(" has_short"))
+            || line.contains(QLatin1String(" has_open")) || line.contains(QLatin1String(" has_load"))
+            || line.contains(QLatin1String(" has_through")) || line.contains(QLatin1String(" has_thrurefl"))
+            || line.contains(QLatin1String(" has_isolation"))) {
+            kept.append(line);
+        }
+    }
+    return kept.join(QLatin1Char('\n'));
 }
 
 QString requireLineEditText(CalibrationDialog &dialog, const QString &object_name, const QString &expected)
@@ -1930,81 +1980,80 @@ void TestDialogCalibration::s7WindowCloseWithoutApplyLeavesWorkingCalibrationUnc
 void TestDialogCalibration::returnInParameterFieldRecordsAction()
 {
     nanovna::scenario::clearProcessSettings();
+    auto tab_window = makeScenarioWindow();
+    QString error = prepareCalibrationDialog(*tab_window, true);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    CalibrationDialog *tab_dialog = tab_window->calibrationDialog();
+    QVERIFY(tab_dialog != nullptr);
+    auto *tab_controller = tab_window->findChild<VnaController *>();
+    QVERIFY(tab_controller != nullptr);
+    const QString tab_before_cal = workingCalibrationFingerprint(tab_controller->workingCalibration());
+
+    nanovna::scenario::clearProcessSettings();
     auto window = makeScenarioWindow();
-    QString error = prepareCalibrationDialog(*window, true);
+    error = prepareCalibrationDialog(*window, true);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 
     CalibrationDialog *dialog = window->calibrationDialog();
     QVERIFY(dialog != nullptr);
     auto *controller = window->findChild<VnaController *>();
     QVERIFY(controller != nullptr);
-    auto *edit = dialog->findChild<QLineEdit *>(QStringLiteral("calLoadR"));
-    QVERIFY(edit != nullptr);
     auto *error_label = dialog->findChild<QLabel *>(QStringLiteral("calError"));
     QVERIFY(error_label != nullptr);
-
-    const int short_before = controller->workingCalibration().dataSize(QStringLiteral("short"));
-    QVERIFY(controller->workingCalibration().dataset.contains(1000000));
-    const double short_re_before = controller->workingCalibration().dataset.at(1000000).short_m.real();
     const QString before_cal = workingCalibrationFingerprint(controller->workingCalibration());
-    error = typeLineEdit(edit, QStringLiteral("49.25"), QStringLiteral("calLoadR"));
-    QVERIFY2(error.isEmpty(), qPrintable(error));
-    edit->setFocus();
-    QApplication::processEvents();
-    QVERIFY2(edit->hasFocus(), "calLoadR did not take focus before Return");
-    QTest::keyClick(edit, Qt::Key_Return);
-    QApplication::processEvents();
+    const QString before_counts = calibrationStandardCounts(controller->workingCalibration());
 
-    const int short_after = controller->workingCalibration().dataSize(QStringLiteral("short"));
-    const double short_re_after = controller->workingCalibration().dataset.contains(1000000)
-                                      ? controller->workingCalibration().dataset.at(1000000).short_m.real()
-                                      : 0.0;
-    const QString after_cal = workingCalibrationFingerprint(controller->workingCalibration());
-    const QString field_after = edit->text();
-    const QString error_after = error_label->text();
-    const bool dialog_visible = dialog->isVisible();
-    const bool captured_short = short_after != short_before || short_re_after != short_re_before;
-    const bool applied = after_cal != before_cal && !captured_short;
-    const bool closed = !dialog_visible;
-    const QString capture_error =
-        QStringLiteral("Return in calLoadR captured Short: shortCount %1 -> %2, "
-                       "short.re 1 MHz %3 -> %4, calError '%5', field '%6'")
-            .arg(short_before)
-            .arg(short_after)
-            .arg(short_re_before, 0, 'g', 17)
-            .arg(short_re_after, 0, 'g', 17)
-            .arg(error_after, field_after);
+    for (const CalibrationParameterField &field : calibrationParameterFields()) {
+        auto *tab_edit = tab_dialog->findChild<QLineEdit *>(field.name);
+        QVERIFY2(tab_edit != nullptr, qPrintable(QStringLiteral("missing Tab field %1").arg(field.name)));
+        error = typeLineEditUncommitted(tab_edit, field.typed, field.name);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY2(tab_edit->hasFocus(),
+                 qPrintable(QStringLiteral("%1 did not take focus before Tab").arg(field.name)));
+        QSignalSpy tab_finished(tab_edit, &QLineEdit::editingFinished);
+        error = nanovna::scenario::commitTypedField(tab_edit, nanovna::scenario::TypingCommit::Tab, nullptr,
+                                                    field.name);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY2(tab_finished.count() >= 1,
+                 qPrintable(QStringLiteral("Tab in %1 did not emit editingFinished").arg(field.name)));
+        QCOMPARE(tab_edit->text(), field.typed);
+        QCOMPARE(workingCalibrationFingerprint(tab_controller->workingCalibration()), tab_before_cal);
 
-    closeAndDestroy(window);
+        auto *edit = dialog->findChild<QLineEdit *>(field.name);
+        QVERIFY2(edit != nullptr, qPrintable(QStringLiteral("missing Return field %1").arg(field.name)));
+        error = typeLineEditUncommitted(edit, field.typed, field.name);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY2(edit->hasFocus(),
+                 qPrintable(QStringLiteral("%1 did not take focus before Return").arg(field.name)));
+        QSignalSpy return_finished(edit, &QLineEdit::editingFinished);
+        QTest::keyClick(edit, Qt::Key_Return);
+        QApplication::processEvents();
 
-    QVERIFY2(!applied,
-             qPrintable(QStringLiteral("Return in calLoadR applied calibration without capturing Short")));
-    QVERIFY2(!closed, "Return in calLoadR closed the Calibration dialog");
-    QCOMPARE(field_after, QStringLiteral("49.25"));
-    const QString before_without_short = fingerprintWithoutShortMeasurements(before_cal);
-    const QString after_without_short = fingerprintWithoutShortMeasurements(after_cal);
-    QVERIFY2(before_without_short == after_without_short,
-             qPrintable(QStringLiteral("Return in calLoadR changed calibration fields other than Short "
-                                       "measurements:\nbefore:\n%1\nafter:\n%2")
-                            .arg(before_without_short, after_without_short)));
-    if (captured_short) {
-        const QString expected_capture = QStringLiteral(
-            "Return in calLoadR captured Short: shortCount 2 -> 2, "
-            "short.re 1 MHz -1 -> 0.22, calError '', field '49.25'");
-        if (capture_error != expected_capture) {
-            QVERIFY2(false, qPrintable(capture_error));
-        }
+        const QString after_cal = workingCalibrationFingerprint(controller->workingCalibration());
+        const QString after_counts = calibrationStandardCounts(controller->workingCalibration());
+        const QString field_after = edit->text();
+        const QString error_after = error_label->text();
+        const bool measurements_changed =
+            fingerprintStandardMeasurements(after_cal) != fingerprintStandardMeasurements(before_cal);
+        const bool applied = after_cal != before_cal && !measurements_changed;
+        QVERIFY2(dialog->isVisible(),
+                 qPrintable(QStringLiteral("Return in %1 closed the Calibration dialog").arg(field.name)));
+        QVERIFY2(error_after.isEmpty(),
+                 qPrintable(QStringLiteral("Return in %1 set calError '%2'").arg(field.name, error_after)));
+        QVERIFY2(!applied,
+                 qPrintable(QStringLiteral("Return in %1 ran Apply").arg(field.name)));
+        QVERIFY2(!measurements_changed && after_cal == before_cal,
+                 qPrintable(QStringLiteral("Return in %1 captured a standard or changed calibration: "
+                                           "counts %2 -> %3, calError '%4', field '%5'")
+                                .arg(field.name, before_counts, after_counts, error_after, field_after)));
+        QCOMPARE(field_after, tab_edit->text());
+        QCOMPARE(field_after, field.typed);
+        QVERIFY2(return_finished.count() >= 1,
+                 qPrintable(QStringLiteral("Return in %1 did not emit editingFinished").arg(field.name)));
     }
-    // Confirmed: Return in calLoadR activates Capture Short, which replaces
-    // the inserted literal Short measurement with the current Replay sweep.
-    QEXPECT_FAIL("",
-                 "TODO: Return in a Calibration parameter field must not activate Capture Short. "
-                 "Keep calLoadR at 49.25 and leave the working Short measurement unchanged. "
-                 "Likely fix: QPushButton::setAutoDefault(false) on the Calibration dialog buttons; "
-                 "the Python calibration window is a plain QWidget with no default button. "
-                 "The fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
-                 Continue);
-    QVERIFY2(!captured_short && after_cal == before_cal, qPrintable(capture_error));
+
+    closeAndDestroy(tab_window);
+    closeAndDestroy(window);
 }
 
 void TestDialogCalibration::s4QuickEditIsNotApplicable()

@@ -132,6 +132,9 @@ coefficients. Delays are in picoseconds. The default short delay is
 
 - Short delay, Open delay, Load delay, Through delay
 
+Pressing Return in a standard-parameter field finishes editing that field
+and does not run **Capture Short** or **Apply**.
+
 Then:
 
 - **Apply** — compute and apply calibration. While a sweep is running,
