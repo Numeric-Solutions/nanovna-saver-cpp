@@ -272,6 +272,9 @@ void MarkerControlWidget::syncRows()
 
 void MarkerControlWidget::rebuildRows()
 {
+    if (frequency_error_ != nullptr) {
+        frequency_error_->clear();
+    }
     rows_.clear();
     while (QLayoutItem *item = rows_layout_->takeAt(0)) {
         if (QWidget *widget = item->widget()) {

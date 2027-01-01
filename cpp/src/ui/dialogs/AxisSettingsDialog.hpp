@@ -76,7 +76,8 @@ public:
     [[nodiscard]] static bool parseAxisNumber(const QString &text, double *value,
                                               QString *error = nullptr,
                                               bool frequency_prefixes = false,
-                                              bool reject_uppercase_k = false);
+                                              bool reject_uppercase_k = false,
+                                              bool reject_trailing_exponent = false);
 
 signals:
     void previewChanged(const AxisStyleSettings &style, int pane_index, const ChartAxisRange &range,
@@ -117,9 +118,13 @@ private:
     void setRightYRangeError(const QString &error);
     void clearRangeErrors();
     void updateRangeErrors();
+    void commitRangeEditors();
+    void commitTrailingFrequencyExponent(QLineEdit *edit);
     void beginRangeEditIfNeeded(const QObject *source);
     void restoreRejectedAxisPreviews(ChartAxisRange *range) const;
     [[nodiscard]] bool axisEditorsRejected(bool x_axis, bool y_axis, bool right_y_axis) const;
+    [[nodiscard]] bool rangeTextStillTyping(const QString &text, bool frequency_axis) const;
+    void adoptExternalRangeBeforeEdit(bool x_changed, bool y_changed, bool right_y_changed);
     [[nodiscard]] static QString formatAxisNumber(double value);
     [[nodiscard]] static bool isIncompleteNumber(const QString &text);
     void markRangeEdited(bool x_axis, bool y_axis, bool right_y_axis = false);
@@ -145,6 +150,7 @@ private:
     const QObject *range_edit_source_ = nullptr;
     ChartAxisRange range_before_edit_{};
     bool has_range_before_edit_ = false;
+    bool commit_range_parse_ = false;
 
     QComboBox *chart_combo_ = nullptr;
     QTabWidget *tabs_ = nullptr;

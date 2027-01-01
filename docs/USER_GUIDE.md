@@ -384,7 +384,7 @@ Marker frequencies use the same case-strict prefixes as **Sweep control**:
 `k` kilo, `M` mega, `G` giga, `m` milli. Uppercase `K`, lowercase `g`,
 and every other prefix letter are rejected. A rejected marker frequency
 shows the reason in red under the marker rows and restores the previous
-frequency.
+frequency. Removing that marker clears the reason.
 While a marker frequency field has focus and unsaved typing, a marker
 refresh or sweep update leaves that half-typed value alone. Unfocused or
 unmodified marker frequency fields still follow the marker. After `Tab`,
@@ -517,11 +517,13 @@ Minimum / Maximum accept decimals and SI prefixes. Frequency axes accept
 only `k` kilo, `M` mega, `G` giga, and `m` milli, so `5m` and `5 m` are
 both 0.005 Hz and `5M` is 5 MHz. Uppercase `K`, lowercase `g`, and every
 other prefix letter, including `u`, `n`, `p`, `T`, `P`, and `E`, are
-rejected on a frequency axis. Unlike the Python NanoVNA-Saver, lowercase
-`m` means milli. Frequency-axis limits may be 0 Hz, negative, or below
-1 Hz. Distance axes keep metres (`5 m` with a space), millimetres
-(`5 mm`), and the other SI prefixes used today, including uppercase `K`
-as kilo. `5m` on a distance axis is 0.005. Y axes keep milli, micro, and
+rejected on a frequency axis. `5E` stays unfinished while typing, and
+focus-out, **Apply**, or **OK** rejects it. `1E6` and `1e6` are 1 MHz.
+`5mm` and `5MM` are not millimetres on a frequency axis. Unlike the Python
+NanoVNA-Saver, lowercase `m` means milli. Frequency-axis limits may be 0 Hz,
+negative, or below 1 Hz. Distance axes keep metres (`5 m` with a space),
+millimetres (`5 mm`), and the other SI prefixes used today, including
+uppercase `K` as kilo. `5m` on a distance axis is 0.005. Y axes keep milli, micro, and
 the other SI prefixes used today, for example `5 ms` of group delay.
 Uppercase `K` is rejected on Y axes; use lowercase `k` for kilo. A
 rejected prefix is shown on that axis tab. A valid edit on the other

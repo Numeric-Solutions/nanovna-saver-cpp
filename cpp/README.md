@@ -429,7 +429,8 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   `Alt+Arrows` leave that unsaved text alone and do not scroll the left
   panel. Frequency fields and frequency axes accept only `k`, `M`, `G`,
   and `m`. Y axes still accept milli and micro, and reject uppercase `K`.
-  Distance axes keep metres (`5 m`) and still accept `K` as kilo.
+  Distance axes keep metres (`5 m`) and millimetres (`5 mm`), and still
+  accept `K` as kilo. A frequency-axis `5E` is rejected on commit.
   Frequency-axis limits may be 0 Hz, negative, or sub-hertz.
   **Bandwidth** keeps a later committed or focused value when a
   reply for an earlier request arrives, and follows the device when the

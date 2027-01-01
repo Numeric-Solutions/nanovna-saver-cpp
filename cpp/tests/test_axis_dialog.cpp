@@ -688,6 +688,21 @@ void TestAxisDialog::siUnitParsing()
     QCOMPARE(value, 9.0e8);
     QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("900M"), &value));
     QCOMPARE(value, 9.0e8);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("1E6"), &value, nullptr, true));
+    QCOMPARE(value, 1.0e6);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("1e6"), &value, nullptr, true));
+    QCOMPARE(value, 1.0e6);
+    QString exponent_error;
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5E"), &value, &exponent_error,
+                                                          true, false, true));
+    QCOMPARE(exponent_error, QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m"));
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5EHz"), &value, &exponent_error,
+                                                          true));
+    QCOMPARE(exponent_error, QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m"));
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5MM"), &value, nullptr, true));
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5mm"), &value, nullptr, true));
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5 mm"), &value));
+    QCOMPARE(value, 0.005);
 }
 
 void TestAxisDialog::liveDragAndPlotTypeSwitchRefreshDialog()
