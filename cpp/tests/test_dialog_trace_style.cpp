@@ -353,11 +353,27 @@ void TestDialogTraceStyle::typedSpinRejectsValueThatDoesNotTake()
         auto *width = dialog != nullptr
                           ? dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"))
                           : nullptr;
-        const QString typed = typeSpinValue(width, QStringLiteral("99"), QStringLiteral("traceLineWidth"));
-        if (!typed.contains(QStringLiteral("did not take"))) {
-            error = typed.isEmpty() ? QStringLiteral("width 99 was accepted") : typed;
+        // 9 is above the line-width maximum, so the spin keeps the previous
+        // visible text. typeSpinKeys now checks that prefix and would fail
+        // before the original value assertion.
+        if (width == nullptr) {
+            error = QStringLiteral("missing spin traceLineWidth");
         } else {
-            error.clear();
+            nanovna::scenario::TypingRequest request;
+            request.field.widget = width;
+            request.field.name = QStringLiteral("traceLineWidth");
+            request.field.committed_updates_per_key = width->keyboardTracking();
+            request.text = QStringLiteral("99");
+            request.require_committed_unchanged = false;
+            error = nanovna::scenario::typeOneKeyAtATime(request);
+            if (error.isEmpty()) {
+                error = nanovna::scenario::commitTypedField(
+                    width, nanovna::scenario::TypingCommit::Tab, nullptr,
+                    QStringLiteral("traceLineWidth"));
+            }
+            if (error.isEmpty() && width->value() == 99.0) {
+                error = QStringLiteral("width 99 was accepted");
+            }
         }
     }
     closeAndDestroy(window);

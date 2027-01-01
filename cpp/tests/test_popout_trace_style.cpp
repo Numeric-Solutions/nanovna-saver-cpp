@@ -942,17 +942,28 @@ void TestPopoutTraceStyle::typingExtraDecimalDoesNotSnapToMinimum()
     QVERIFY(width != nullptr);
     QVERIFY(size != nullptr);
 
-    const QString typed_width =
-        nanovna::scenario::typeSpinKeys(width, QStringLiteral("3.55"), QStringLiteral("traceLineWidth"),
-                                        nanovna::scenario::TypingCommit::None);
+    // The extra decimal is rejected by the one-decimal spin, so the visible
+    // text never becomes "3.55 px". Type the keys without a prefix check and
+    // keep the original value assertions.
+    nanovna::scenario::TypingRequest width_request;
+    width_request.field.widget = width;
+    width_request.field.name = QStringLiteral("traceLineWidth");
+    width_request.field.committed_updates_per_key = true;
+    width_request.text = QStringLiteral("3.55");
+    width_request.require_committed_unchanged = false;
+    const QString typed_width = nanovna::scenario::typeOneKeyAtATime(width_request);
     QVERIFY2(typed_width.isEmpty(), qPrintable(typed_width));
     QCOMPARE(width->value(), 3.5);
     QVERIFY(width->value() != 0.5);
     QCOMPARE(window.currentTraceStyles().primary.lineWidth, 3.5);
 
-    const QString typed_size =
-        nanovna::scenario::typeSpinKeys(size, QStringLiteral("7.25"), QStringLiteral("traceMarkerSize"),
-                                        nanovna::scenario::TypingCommit::None);
+    nanovna::scenario::TypingRequest size_request;
+    size_request.field.widget = size;
+    size_request.field.name = QStringLiteral("traceMarkerSize");
+    size_request.field.committed_updates_per_key = true;
+    size_request.text = QStringLiteral("7.25");
+    size_request.require_committed_unchanged = false;
+    const QString typed_size = nanovna::scenario::typeOneKeyAtATime(size_request);
     QVERIFY2(typed_size.isEmpty(), qPrintable(typed_size));
     QCOMPARE(size->value(), 7.2);
     QVERIFY(size->value() != 0.5);

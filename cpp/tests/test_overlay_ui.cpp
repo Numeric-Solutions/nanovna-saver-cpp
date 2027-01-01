@@ -308,16 +308,14 @@ void TestOverlayUi::rightYDialogCancelAndResetZoom()
     QVERIFY(right_min != nullptr);
     QVERIFY(right_max != nullptr);
     auto_right->setChecked(false);
-    QVERIFY2(nanovna::scenario::typeLineEditKeys(right_min, QStringLiteral("1.0"),
-                                                 QStringLiteral("axisRightYMin"),
-                                                 nanovna::scenario::TypingCommit::None)
-                 .isEmpty(),
-             "axisRightYMin did not take 1.0");
-    QVERIFY2(nanovna::scenario::typeLineEditKeys(right_max, QStringLiteral("3.0"),
-                                                 QStringLiteral("axisRightYMax"),
-                                                 nanovna::scenario::TypingCommit::None)
-                 .isEmpty(),
-             "axisRightYMax did not take 3.0");
+    const QString typed_right_min = nanovna::scenario::typeLineEditKeys(
+        right_min, QStringLiteral("1.0"), QStringLiteral("axisRightYMin"),
+        nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_right_min.isEmpty(), qPrintable(typed_right_min));
+    const QString typed_right_max = nanovna::scenario::typeLineEditKeys(
+        right_max, QStringLiteral("3.0"), QStringLiteral("axisRightYMax"),
+        nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_right_max.isEmpty(), qPrintable(typed_right_max));
     QApplication::processEvents();
     dialog->revertAndReject();
     QApplication::processEvents();
@@ -606,14 +604,12 @@ void TestOverlayUi::overlayChangeKeepsAxisDialogCancelSnapshot()
     QVERIFY(ymin != nullptr);
     QVERIFY(ymax != nullptr);
     auto_y->setChecked(false);
-    QVERIFY2(nanovna::scenario::typeLineEditKeys(ymin, QStringLiteral("-45.5"), QStringLiteral("axisYMin"),
-                                                 nanovna::scenario::TypingCommit::None)
-                 .isEmpty(),
-             "axisYMin did not take -45.5");
-    QVERIFY2(nanovna::scenario::typeLineEditKeys(ymax, QStringLiteral("12.5"), QStringLiteral("axisYMax"),
-                                                 nanovna::scenario::TypingCommit::None)
-                 .isEmpty(),
-             "axisYMax did not take 12.5");
+    const QString typed_ymin = nanovna::scenario::typeLineEditKeys(
+        ymin, QStringLiteral("-45.5"), QStringLiteral("axisYMin"), nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_ymin.isEmpty(), qPrintable(typed_ymin));
+    const QString typed_ymax = nanovna::scenario::typeLineEditKeys(
+        ymax, QStringLiteral("12.5"), QStringLiteral("axisYMax"), nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_ymax.isEmpty(), qPrintable(typed_ymax));
     QApplication::processEvents();
     QCOMPARE(chart->viewport().yMin(), -45.5);
 
@@ -754,16 +750,14 @@ void TestOverlayUi::cancelAfterOverlaySignalChangeKeepsNewRightY()
     QVERIFY(right_min != nullptr);
     QVERIFY(right_max != nullptr);
     auto_right->setChecked(false);
-    QVERIFY2(nanovna::scenario::typeLineEditKeys(right_min, QStringLiteral("-10"),
-                                                 QStringLiteral("axisRightYMin"),
-                                                 nanovna::scenario::TypingCommit::None)
-                 .isEmpty(),
-             "axisRightYMin did not take -10");
-    QVERIFY2(nanovna::scenario::typeLineEditKeys(right_max, QStringLiteral("10"),
-                                                 QStringLiteral("axisRightYMax"),
-                                                 nanovna::scenario::TypingCommit::None)
-                 .isEmpty(),
-             "axisRightYMax did not take 10");
+    const QString typed_right_min = nanovna::scenario::typeLineEditKeys(
+        right_min, QStringLiteral("-10"), QStringLiteral("axisRightYMin"),
+        nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_right_min.isEmpty(), qPrintable(typed_right_min));
+    const QString typed_right_max = nanovna::scenario::typeLineEditKeys(
+        right_max, QStringLiteral("10"), QStringLiteral("axisRightYMax"),
+        nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_right_max.isEmpty(), qPrintable(typed_right_max));
     QApplication::processEvents();
     QVERIFY(!chart->viewport().autoRangeRightY());
     QCOMPARE(chart->viewport().rightYMin(), -10.0);

@@ -366,6 +366,9 @@ void TestSweepPanel::pointsSegStepsThroughValidDeviceCounts()
     QCOMPARE(serial.points(), 101);
     QCOMPARE(total->text(), QStringLiteral("101 pts"));
 
+    points->setValue(201);
+    QMetaObject::invokeMethod(points, "editingFinished");
+    QCOMPARE(serial.points(), 201);
     const QString typed_points = nanovna::scenario::typeSpinKeys(
         points, QStringLiteral("101"), QStringLiteral("serialPoints"), nanovna::scenario::TypingCommit::Tab);
     QVERIFY2(typed_points.isEmpty(), qPrintable(typed_points));
