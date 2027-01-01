@@ -63,6 +63,11 @@ struct DeviceInfo {
     std::int64_t max_freq_hz = 900000000;
     int datapoints = 101;
     int bandwidth_hz = 0;
+    // Allocated by VnaController::setDeviceBandwidth and echoed by the worker
+    // when that request finishes, including a no-op or a rejected set.
+    // SerialControlWidget accepts a bandwidth reply whose id is at least the
+    // id returned for the user's latest commit.
+    int bandwidth_request_id = 0;
     std::vector<int> valid_datapoints;
     bool replay = false;
 };
@@ -97,7 +102,7 @@ public:
     void setSweepMode(SweepMode mode, int averages = 3, int truncates = 0);
     void setAverageCombineMode(AverageCombineMode mode);
     void setDevicePoints(int points);
-    void setDeviceBandwidth(int bandwidth_hz);
+    int setDeviceBandwidth(int bandwidth_hz);
     void applyPendingDeviceSettings();
     [[nodiscard]] SweepSettings sweepSettings() const { return sweep_; }
 
@@ -247,6 +252,8 @@ private:
     double progress_ = 0.0;
     int pending_points_ = 0;
     int pending_bandwidth_hz_ = 0;
+    int pending_bandwidth_id_ = 0;
+    int bandwidth_request_seq_ = 0;
     bool connected_ = false;
     bool connecting_ = false;
     bool frozen_ = false;

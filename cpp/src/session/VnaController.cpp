@@ -422,7 +422,10 @@ void VnaController::disconnectDevice()
     device_ = DeviceInfo{};
     pending_points_ = 0;
     pending_bandwidth_hz_ = 0;
+    pending_bandwidth_id_ = 0;
 }
+
+
 
 void VnaController::setSweepRange(std::int64_t start_hz, std::int64_t stop_hz, int segments,
                                   int points)
@@ -452,12 +455,15 @@ void VnaController::setDevicePoints(int points)
     }
 }
 
-void VnaController::setDeviceBandwidth(int bandwidth_hz)
+int VnaController::setDeviceBandwidth(int bandwidth_hz)
 {
     pending_bandwidth_hz_ = bandwidth_hz;
+    const int request_id = ++bandwidth_request_seq_;
+    pending_bandwidth_id_ = request_id;
     if (!isSweeping() && !pending_start_) {
         applyPendingDeviceSettings();
     }
+    return request_id;
 }
 
 void VnaController::applyPendingDeviceSettings()
@@ -475,10 +481,15 @@ void VnaController::applyPendingDeviceSettings()
     }
     if (pending_bandwidth_hz_ > 0) {
         const int bandwidth_hz = pending_bandwidth_hz_;
+        const int request_id = pending_bandwidth_id_;
         QMetaObject::invokeMethod(
-            worker_, [this, bandwidth_hz]() { worker_->setDeviceBandwidth(bandwidth_hz); },
+            worker_,
+            [this, bandwidth_hz, request_id]() {
+                worker_->setDeviceBandwidth(bandwidth_hz, request_id);
+            },
             Qt::QueuedConnection);
         pending_bandwidth_hz_ = 0;
+        pending_bandwidth_id_ = 0;
     }
 }
 

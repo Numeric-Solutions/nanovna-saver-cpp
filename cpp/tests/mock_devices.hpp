@@ -95,13 +95,23 @@ public:
     std::atomic<int> data_delay_ms{0};
     std::atomic<int> s11_re_milli{100};
     std::atomic<int> data_reads{0};
+    std::atomic<bool> hold_bandwidth{false};
+    std::atomic<int> bandwidth_replies_to_allow{0};
+    std::atomic<int> bandwidth_commands{0};
+    std::atomic<bool> silence_bandwidth{false};
+    int reject_bandwidth_hz = 0;
+    int bandwidth_hz = 1000;
     int points = 11;
     std::int64_t start_hz = 1000000;
     std::int64_t stop_hz = 11000000;
     QByteArray last_command;
     nanovna::MockTransport *transport = nullptr;
 
-    ~V1Device() { setHoldDataRead(false); }
+    ~V1Device()
+    {
+        setHoldDataRead(false);
+        setHoldBandwidth(false);
+    }
 
     void attach(nanovna::MockTransport &port)
     {
@@ -114,9 +124,33 @@ public:
     void closePort()
     {
         setHoldDataRead(false);
+        setHoldBandwidth(false);
         if (transport != nullptr) {
             transport->close();
         }
+    }
+
+    void setHoldBandwidth(bool hold)
+    {
+        {
+            std::lock_guard<std::mutex> lock(bandwidth_hold_mutex_);
+            hold_bandwidth.store(hold);
+            if (!hold) {
+                bandwidth_replies_to_allow.store(0);
+            }
+        }
+        if (!hold) {
+            bandwidth_hold_cv_.notify_all();
+        }
+    }
+
+    void releaseOneBandwidthReply()
+    {
+        {
+            std::lock_guard<std::mutex> lock(bandwidth_hold_mutex_);
+            bandwidth_replies_to_allow.fetch_add(1);
+        }
+        bandwidth_hold_cv_.notify_all();
     }
 
     void setHoldDataRead(bool hold)
@@ -181,7 +215,17 @@ public:
         } else if (text == QLatin1String("bandwidth")) {
             response.append("bandwidth {10|33|50|100|200|250|333|500|1000|2000|4000}\r\n");
         } else if (text.startsWith(QLatin1String("bandwidth "))) {
-            // ttrftech success is empty payload
+            bandwidth_commands.fetch_add(1);
+            if (silence_bandwidth.load()) {
+                return;
+            }
+            waitForBandwidthReply();
+            const int requested = text.mid(QStringLiteral("bandwidth ").size()).toInt();
+            if (reject_bandwidth_hz > 0 && requested == reject_bandwidth_hz) {
+                response.append("invalid bandwidth\r\n");
+            } else {
+                bandwidth_hz = requested;
+            }
         } else if (text.startsWith(QLatin1String("sweep "))
                    || text.startsWith(QLatin1String("scan "))) {
             if (fail_sweep_command.load() && text.startsWith(QLatin1String("sweep "))) {
@@ -215,6 +259,17 @@ public:
         }
         response.append("ch> ");
         port.queueIncoming(response);
+    }
+
+    void waitForBandwidthReply()
+    {
+        std::unique_lock<std::mutex> lock(bandwidth_hold_mutex_);
+        bandwidth_hold_cv_.wait(lock, [this]() {
+            return !hold_bandwidth.load() || bandwidth_replies_to_allow.load() > 0;
+        });
+        if (hold_bandwidth.load() && bandwidth_replies_to_allow.load() > 0) {
+            bandwidth_replies_to_allow.fetch_sub(1);
+        }
     }
 
     void beginDataRead()
@@ -271,6 +326,8 @@ public:
 private:
     std::mutex hold_mutex_;
     std::condition_variable hold_cv_;
+    std::mutex bandwidth_hold_mutex_;
+    std::condition_variable bandwidth_hold_cv_;
 };
 
 class V2Device

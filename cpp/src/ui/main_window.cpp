@@ -435,7 +435,8 @@ bool MainWindow::handleMarkerShortcut(QKeyEvent *event)
     // Owner decision D1: ignore Alt+Arrow only while a marker frequency field
     // has unsaved typing. A focused but unmodified field still nudges.
     if (marker_panel_ != nullptr && marker_panel_->focusedFrequencyHasUnsavedTyping()) {
-        return false;
+        event->accept();
+        return true;
     }
     nudgeMarkers(percent, direction, all);
     event->accept();

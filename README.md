@@ -36,7 +36,8 @@ Plotting and UI upgrades in this fork:
   for momentary hover + crosshairs
 - Marker arrow-key stepping: 1% of the sweep span (`Left` / `Right`) and
   5% (`Up` / `Down`). `Alt+Arrows` work globally, except while a marker
-  frequency field has unsaved typing; chart-focused arrows work
+  frequency field has unsaved typing, in which case they also leave the
+  left panel scroll position alone; chart-focused arrows work
   while a chart has keyboard focus; `Shift` steps every enabled marker
 - Right-click **Plot Type** switcher on every chart
 - Smith Chart 3-way grid (**Impedance**, **Admittance**, **Both**) and
