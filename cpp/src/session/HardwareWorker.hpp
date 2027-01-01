@@ -58,7 +58,7 @@ public slots:
     void applySweepSettings(SweepSettings settings);
     void startSweep();
     void setDevicePoints(int points);
-    void setDeviceBandwidth(int bandwidth_hz);
+    void setDeviceBandwidth(int bandwidth_hz, int request_id);
     void loadReplayTouchstone(const QString &path);
 
 signals:

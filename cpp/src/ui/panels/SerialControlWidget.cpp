@@ -157,7 +157,8 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     bandwidth_spin_->setObjectName(QStringLiteral("serialBandwidth"));
     bandwidth_spin_->setToolTip(QStringLiteral(
         "Receiver IF bandwidth in hertz. Unsaved typing is kept while this field has focus. "
-        "A late device reply cannot restore the previous bandwidth after a committed change."));
+        "A reply for an earlier bandwidth request cannot restore that previous value after a "
+        "later committed change."));
     bandwidth_spin_->setRange(10, 100000);
     bandwidth_spin_->setKeyboardTracking(false);
     bandwidth_spin_->setValue(1000);
@@ -194,9 +195,10 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     });
     connect(bandwidth_spin_, &QSpinBox::editingFinished, this, [this]() {
         if (controller_ != nullptr && controller_->isConnected()) {
+            committed_bandwidth_hz_ = bandwidth_spin_->value();
+            bandwidth_request_id_at_commit_ =
+                controller_->setDeviceBandwidth(committed_bandwidth_hz_);
             awaiting_bandwidth_ = true;
-            bandwidth_request_id_at_commit_ = controller_->deviceInfo().bandwidth_request_id;
-            controller_->setDeviceBandwidth(bandwidth_spin_->value());
         }
     });
     if (controller_ != nullptr) {
@@ -377,6 +379,7 @@ void SerialControlWidget::refresh()
         bandwidth_spin_->setEnabled(false);
         load_replay_button_->setEnabled(false);
         status_label_->setText(QStringLiteral("Connecting…"));
+        awaiting_bandwidth_ = false;
         refreshing_ = false;
         return;
     }
@@ -427,9 +430,14 @@ void SerialControlWidget::refresh()
     emit pointsChanged(points_spin_->value());
     if (!bandwidthHasUnsavedTyping() && info.bandwidth_hz > 0) {
         if (awaiting_bandwidth_) {
-            if (info.bandwidth_request_id > bandwidth_request_id_at_commit_) {
+            if (info.bandwidth_request_id >= bandwidth_request_id_at_commit_) {
                 awaiting_bandwidth_ = false;
-                bandwidth_spin_->setValue(info.bandwidth_hz);
+                const bool focused_value_changed =
+                    bandwidth_spin_->hasFocus()
+                    && bandwidth_spin_->value() != committed_bandwidth_hz_;
+                if (!focused_value_changed) {
+                    bandwidth_spin_->setValue(info.bandwidth_hz);
+                }
             }
         } else if (!bandwidth_spin_->hasFocus()) {
             bandwidth_spin_->setValue(info.bandwidth_hz);

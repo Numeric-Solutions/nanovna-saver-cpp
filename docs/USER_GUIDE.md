@@ -45,10 +45,11 @@ segment is faster and avoids PLL re-settling when the VNA supports the
 desired point count in a single sweep. After connect, the maximum rises
 to the device's highest valid point count, up to 25601 on LiteVNA.
 **Bandwidth** (Hz) applies while connected. Unsaved typing is kept while the
-field has focus. After `Tab`, `Return`, or focus-out, a device reply that
-still reports the previous bandwidth does not rewrite the field. The field
-follows the device when that request finishes, including a confirmation, a
-clamp, or a rejection that leaves a different value.
+field has focus. After `Tab`, `Return`, or focus-out, a reply for an earlier
+bandwidth request does not rewrite the field. The field follows the device
+when the latest request finishes, including a confirmation, a clamp, or a
+rejection that leaves a different value. If the field still has focus and
+its value changed after that commit, the typed or stepped value stays.
 
 ### Open a Touchstone file or ReplayVNA
 

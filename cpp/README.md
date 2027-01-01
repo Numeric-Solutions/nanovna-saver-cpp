@@ -425,9 +425,9 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   fields, with SweepUpdate / MarkerModelRefresh / ConnectRefresh interrupts.
   Marker frequency fields keep unsaved typing across a marker refresh, and
   `Alt+Arrows` leave that unsaved text alone and do not scroll the left
-  panel. **Bandwidth** keeps a committed value when a stale DeviceInfo
-  reply still reports the previous hertz, and follows a later device
-  confirmation or a different value reported after that request
+  panel. **Bandwidth** keeps a later committed or focused value when a
+  reply for an earlier request arrives, and follows the device when the
+  latest request finishes, including a confirmation, clamp, or rejection
 - `test_dialog_calibration` — Calibration Save .cal Cancel, successful
   save of the typed parameters, failed write, declined overwrite,
   incomplete standards, refused Apply during a Continuous sweep, refused

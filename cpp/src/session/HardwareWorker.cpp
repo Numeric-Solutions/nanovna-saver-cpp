@@ -181,20 +181,20 @@ void HardwareWorker::setDevicePoints(int points)
     }
 }
 
-void HardwareWorker::setDeviceBandwidth(int bandwidth_hz)
+void HardwareWorker::setDeviceBandwidth(int bandwidth_hz, int request_id)
 {
     if (!vna_) {
         emit errorOccurred(QStringLiteral("No VNA connected"));
         return;
     }
+    bandwidth_request_id_ = request_id;
     try {
-        ++bandwidth_request_id_;
         if (vna_->bandwidth() != bandwidth_hz) {
             vna_->setBandwidth(bandwidth_hz);
         }
         // Always report the bandwidth the device actually holds. A clamp or a
-        // rejected set still advances bandwidth_request_id so the panel can
-        // show that later value instead of waiting forever for the request.
+        // rejected set still echoes request_id so the panel can show that
+        // later value instead of waiting forever for the request.
         emit deviceSettingsChanged(currentInfo());
     } catch (const std::exception &ex) {
         emit errorOccurred(QString::fromUtf8(ex.what()));

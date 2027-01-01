@@ -70,6 +70,7 @@ private:
     QSpinBox *points_spin_ = nullptr;
     QSpinBox *bandwidth_spin_ = nullptr;
     int bandwidth_request_id_at_commit_ = 0;
+    int committed_bandwidth_hz_ = 0;
     bool awaiting_bandwidth_ = false;
     bool refreshing_ = false;
 };
