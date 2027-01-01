@@ -211,12 +211,7 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
         }
         emit settingsCommitted(current_style_);
     });
-    connect(ok, &QPushButton::clicked, this, [this]() {
-        commitRangeEditors();
-        original_style_ = current_style_;
-        emit settingsCommitted(current_style_);
-        accept();
-    });
+    connect(ok, &QPushButton::clicked, this, &AxisSettingsDialog::finishOk);
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(reset, &QPushButton::clicked, this, &AxisSettingsDialog::resetToDefaults);
 
@@ -721,17 +716,6 @@ void AxisSettingsDialog::loadRangeEditors(const ChartAxisRange &range, bool forc
 void AxisSettingsDialog::loadRangeEditorsForExternalAxes(const ChartAxisRange &range, bool force_x, bool force_y,
                                                          bool force_right_y)
 {
-    // A focused field keeps rejected text, so that axis keeps its error until
-    // the chart reload rewrites the editors.
-    if (force_x && !x_min_->hasFocus() && !x_max_->hasFocus()) {
-        setRangeError({});
-    }
-    if (force_y && !y_min_->hasFocus() && !y_max_->hasFocus()) {
-        setYRangeError({});
-    }
-    if (force_right_y && !right_y_min_->hasFocus() && !right_y_max_->hasFocus()) {
-        setRightYRangeError({});
-    }
     const QSignalBlocker b1(auto_x_);
     const QSignalBlocker b2(auto_y_);
     const QSignalBlocker b3(auto_right_y_);
@@ -755,6 +739,17 @@ void AxisSettingsDialog::loadRangeEditorsForExternalAxes(const ChartAxisRange &r
     }
     if (force_right_y && !right_y_max_->hasFocus()) {
         right_y_max_->setText(formatAxisNumber(range.rightYMax));
+    }
+    // Recompute from the text now in the two fields. A reloaded rejected
+    // value clears that axis's message; a still-focused rejected value keeps it.
+    if (force_x) {
+        recomputeReloadedAxisError(true, false, false);
+    }
+    if (force_y) {
+        recomputeReloadedAxisError(false, true, false);
+    }
+    if (force_right_y) {
+        recomputeReloadedAxisError(false, false, true);
     }
     syncRangeEnabled();
 }
@@ -1148,6 +1143,135 @@ void AxisSettingsDialog::updateRangeErrors()
     setRightYRangeError(!right_ymin_error.isEmpty() ? right_ymin_error : right_ymax_error);
 }
 
+namespace {
+
+bool trailingFrequencyExponent(const QString &text)
+{
+    const QString trimmed = text.trimmed();
+    return trimmed.endsWith(QLatin1Char('e')) || trimmed.endsWith(QLatin1Char('E'))
+        || trimmed.endsWith(QLatin1String("e-")) || trimmed.endsWith(QLatin1String("e+"))
+        || trimmed.endsWith(QLatin1String("E-")) || trimmed.endsWith(QLatin1String("E+"));
+}
+
+QString trailingExponentMessage(const QString &body)
+{
+    const QString hint = frequencyPrefixHint(body);
+    if (!hint.isEmpty()) {
+        return hint;
+    }
+    if (body.contains(QLatin1Char('e'))) {
+        return QStringLiteral("'e' is not a recognized prefix; use k, M, G, or m");
+    }
+    return QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m");
+}
+
+}  // namespace
+
+void AxisSettingsDialog::recomputeReloadedAxisError(bool x_axis, bool y_axis, bool right_y_axis)
+{
+    const auto field_error = [this](QLineEdit *edit, QLabel *label, bool frequency_prefixes,
+                                    bool reject_uppercase_k) -> QString {
+        if (edit == nullptr) {
+            return {};
+        }
+        QString error;
+        double unused = 0.0;
+        const bool frequency_x = frequency_prefixes;
+        const bool still_typing_exponent =
+            frequency_x && trailingFrequencyExponent(edit->text()) && edit->hasFocus()
+            && (label == nullptr || label->text().isEmpty()) && !commit_range_parse_;
+        if (still_typing_exponent) {
+            return {};
+        }
+        static_cast<void>(parseAxisNumber(edit->text(), &unused, &error, frequency_prefixes,
+                                          reject_uppercase_k, frequency_prefixes || commit_range_parse_));
+        return error;
+    };
+
+    if (x_axis) {
+        if (auto_x_->isChecked()) {
+            setRangeError({});
+        } else {
+            const bool frequency_x = currentChartUsesFrequencyX();
+            const QString xmin_error =
+                field_error(x_min_, range_error_, frequency_x, false);
+            const QString xmax_error =
+                field_error(x_max_, range_error_, frequency_x, false);
+            setRangeError(!xmin_error.isEmpty() ? xmin_error : xmax_error);
+        }
+    }
+    if (y_axis) {
+        if (auto_y_->isChecked()) {
+            setYRangeError({});
+        } else {
+            const QString ymin_error = field_error(y_min_, y_range_error_, false, true);
+            const QString ymax_error = field_error(y_max_, y_range_error_, false, true);
+            setYRangeError(!ymin_error.isEmpty() ? ymin_error : ymax_error);
+        }
+    }
+    if (right_y_axis) {
+        if (auto_right_y_->isChecked()) {
+            setRightYRangeError({});
+        } else {
+            const QString ymin_error = field_error(right_y_min_, right_y_range_error_, false, true);
+            const QString ymax_error = field_error(right_y_max_, right_y_range_error_, false, true);
+            setRightYRangeError(!ymin_error.isEmpty() ? ymin_error : ymax_error);
+        }
+    }
+}
+
+void AxisSettingsDialog::restoreRejectedRangeEditors(bool x_axis, bool y_axis, bool right_y_axis)
+{
+    const QSignalBlocker b1(x_min_);
+    const QSignalBlocker b2(x_max_);
+    const QSignalBlocker b3(y_min_);
+    const QSignalBlocker b4(y_max_);
+    const QSignalBlocker b5(right_y_min_);
+    const QSignalBlocker b6(right_y_max_);
+    if (x_axis) {
+        x_min_->setText(formatAxisNumber(current_range_.xMin));
+        x_max_->setText(formatAxisNumber(current_range_.xMax));
+    }
+    if (y_axis) {
+        y_min_->setText(formatAxisNumber(current_range_.yMin));
+        y_max_->setText(formatAxisNumber(current_range_.yMax));
+    }
+    if (right_y_axis) {
+        right_y_min_->setText(formatAxisNumber(current_range_.rightYMin));
+        right_y_max_->setText(formatAxisNumber(current_range_.rightYMax));
+    }
+}
+
+void AxisSettingsDialog::finishOk()
+{
+    if (auto *edit = qobject_cast<QLineEdit *>(focusWidget())) {
+        commitTrailingFrequencyExponent(edit);
+    }
+    commit_range_parse_ = true;
+    updateRangeErrors();
+    const QString x_error = range_error_ != nullptr ? range_error_->text() : QString();
+    const QString y_error = y_range_error_ != nullptr ? y_range_error_->text() : QString();
+    const QString right_y_error =
+        right_y_range_error_ != nullptr ? right_y_range_error_->text() : QString();
+    const bool x_rejected = axisEditorsRejected(true, false, false);
+    const bool y_rejected = axisEditorsRejected(false, true, false);
+    const bool right_y_rejected = axisEditorsRejected(false, false, true);
+    const bool rejected = x_rejected || y_rejected || right_y_rejected;
+    commitRangeEditors();
+    if (rejected) {
+        restoreRejectedRangeEditors(x_rejected, y_rejected, right_y_rejected);
+        setRangeError(x_error);
+        setYRangeError(y_error);
+        setRightYRangeError(right_y_error);
+        commit_range_parse_ = false;
+        return;
+    }
+    commit_range_parse_ = false;
+    original_style_ = current_style_;
+    emit settingsCommitted(current_style_);
+    accept();
+}
+
 void AxisSettingsDialog::beginRangeEditIfNeeded(const QObject *source)
 {
     if (source == nullptr || range_edit_source_ == source) {
@@ -1220,30 +1344,6 @@ void AxisSettingsDialog::restoreRejectedAxisPreviews(ChartAxisRange *range) cons
         range->rightYMax = range_before_edit_.rightYMax;
     }
 }
-
-namespace {
-
-bool trailingFrequencyExponent(const QString &text)
-{
-    const QString trimmed = text.trimmed();
-    return trimmed.endsWith(QLatin1Char('e')) || trimmed.endsWith(QLatin1Char('E'))
-        || trimmed.endsWith(QLatin1String("e-")) || trimmed.endsWith(QLatin1String("e+"))
-        || trimmed.endsWith(QLatin1String("E-")) || trimmed.endsWith(QLatin1String("E+"));
-}
-
-QString trailingExponentMessage(const QString &body)
-{
-    const QString hint = frequencyPrefixHint(body);
-    if (!hint.isEmpty()) {
-        return hint;
-    }
-    if (body.contains(QLatin1Char('e'))) {
-        return QStringLiteral("'e' is not a recognized prefix; use k, M, G, or m");
-    }
-    return QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m");
-}
-
-}  // namespace
 
 void AxisSettingsDialog::commitTrailingFrequencyExponent(QLineEdit *edit)
 {
@@ -1359,6 +1459,12 @@ bool AxisSettingsDialog::parseAxisNumber(const QString &text, double *value, QSt
         && (reject_trailing_exponent || !trailingFrequencyExponent(text))) {
         if (error != nullptr) {
             *error = trailingExponentMessage(raw);
+        }
+        return false;
+    }
+    if (frequency_prefixes && raw.endsWith(QStringLiteral("mm"), Qt::CaseInsensitive)) {
+        if (error != nullptr) {
+            *error = QStringLiteral("'mm' is not a frequency unit; use m for milli or M for mega");
         }
         return false;
     }

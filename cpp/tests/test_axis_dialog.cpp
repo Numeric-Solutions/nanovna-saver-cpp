@@ -701,6 +701,15 @@ void TestAxisDialog::siUnitParsing()
     QCOMPARE(exponent_error, QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m"));
     QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5MM"), &value, nullptr, true));
     QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5mm"), &value, nullptr, true));
+    QString millimetre_error;
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5MM"), &value, &millimetre_error,
+                                                          true));
+    QCOMPARE(millimetre_error,
+             QStringLiteral("'mm' is not a frequency unit; use m for milli or M for mega"));
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5mm"), &value, &millimetre_error,
+                                                          true));
+    QCOMPARE(millimetre_error,
+             QStringLiteral("'mm' is not a frequency unit; use m for milli or M for mega"));
     QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5 mm"), &value));
     QCOMPARE(value, 0.005);
 }

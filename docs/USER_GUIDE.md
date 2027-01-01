@@ -519,7 +519,9 @@ both 0.005 Hz and `5M` is 5 MHz. Uppercase `K`, lowercase `g`, and every
 other prefix letter, including `u`, `n`, `p`, `T`, `P`, and `E`, are
 rejected on a frequency axis. `5E` stays unfinished while typing, and
 focus-out, **Apply**, or **OK** rejects it. `1E6` and `1e6` are 1 MHz.
-`5mm` and `5MM` are not millimetres on a frequency axis. Unlike the Python
+`5mm` and `5MM` are not millimetres on a frequency axis; the tab shows
+that `mm` is not a frequency unit and to use `m` for milli or `M` for
+mega. Unlike the Python
 NanoVNA-Saver, lowercase `m` means milli. Frequency-axis limits may be 0 Hz,
 negative, or below 1 Hz. Distance axes keep metres (`5 m` with a space),
 millimetres (`5 mm`), and the other SI prefixes used today, including
@@ -529,7 +531,9 @@ Uppercase `K` is rejected on Y axes; use lowercase `k` for kilo. A
 rejected prefix is shown on that axis tab. A valid edit on the other
 axis still applies.
 **Apply**, **OK**,
-**Cancel**, and **Reset to Defaults** work as labeled. **Cancel** reverts
+**Cancel**, and **Reset to Defaults** work as labeled. If **OK** or Enter
+rejects a Minimum / Maximum value, **Axis Settings…** stays open, restores
+that field, and shows the reason; press **OK** again to close. **Cancel** reverts
 only the axes and style you changed in the dialog. A drag, zoom, or
 auto/manual change on an axis you did not edit stays in place. If you change
 an axis in the dialog and then drag, zoom, or reset it on the chart,
