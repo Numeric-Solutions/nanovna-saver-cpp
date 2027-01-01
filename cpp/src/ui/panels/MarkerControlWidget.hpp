@@ -46,6 +46,7 @@ public:
     [[nodiscard]] int activeMarkerId() const noexcept { return active_marker_id_; }
     void setActiveMarkerId(int id);
     bool nudgeMarkers(int percent, int direction, bool all_enabled);
+    [[nodiscard]] bool focusedFrequencyHasUnsavedTyping() const;
 
 signals:
     void activeMarkerChanged(int id);

@@ -96,7 +96,7 @@ private slots:
     void s3ResetCommitsClearedCalibration();
     void s6SweepFinishedKeepsFocusedTypedText();
     void s7WindowCloseWithoutApplyLeavesWorkingCalibrationUnchanged();
-    void returnInParameterFieldRecordsAction();
+    void returnInParameterFieldOnlyCommits();
     void s4QuickEditIsNotApplicable();
     void s5ThemeAndPlotKeepUnappliedTypedText();
     void s9ApplyThenCancelIsNotApplicable();
@@ -1977,7 +1977,7 @@ void TestDialogCalibration::s7WindowCloseWithoutApplyLeavesWorkingCalibrationUnc
     closeAndDestroy(window);
 }
 
-void TestDialogCalibration::returnInParameterFieldRecordsAction()
+void TestDialogCalibration::returnInParameterFieldOnlyCommits()
 {
     nanovna::scenario::clearProcessSettings();
     auto tab_window = makeScenarioWindow();
@@ -2050,6 +2050,39 @@ void TestDialogCalibration::returnInParameterFieldRecordsAction()
         QCOMPARE(field_after, field.typed);
         QVERIFY2(return_finished.count() >= 1,
                  qPrintable(QStringLiteral("Return in %1 did not emit editingFinished").arg(field.name)));
+
+        error = typeLineEditUncommitted(edit, field.typed, field.name);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY2(edit->hasFocus(),
+                 qPrintable(QStringLiteral("%1 did not take focus before keypad Enter").arg(field.name)));
+        QSignalSpy keypad_finished(edit, &QLineEdit::editingFinished);
+        QTest::keyClick(edit, Qt::Key_Enter, Qt::KeypadModifier);
+        QApplication::processEvents();
+
+        const QString keypad_after_cal = workingCalibrationFingerprint(controller->workingCalibration());
+        const QString keypad_after_counts = calibrationStandardCounts(controller->workingCalibration());
+        const QString keypad_field_after = edit->text();
+        const QString keypad_error_after = error_label->text();
+        const bool keypad_measurements_changed =
+            fingerprintStandardMeasurements(keypad_after_cal)
+            != fingerprintStandardMeasurements(before_cal);
+        const bool keypad_applied = keypad_after_cal != before_cal && !keypad_measurements_changed;
+        QVERIFY2(dialog->isVisible(),
+                 qPrintable(QStringLiteral("Keypad Enter in %1 closed the Calibration dialog").arg(field.name)));
+        QVERIFY2(keypad_error_after.isEmpty(),
+                 qPrintable(QStringLiteral("Keypad Enter in %1 set calError '%2'")
+                                .arg(field.name, keypad_error_after)));
+        QVERIFY2(!keypad_applied,
+                 qPrintable(QStringLiteral("Keypad Enter in %1 ran Apply").arg(field.name)));
+        QVERIFY2(!keypad_measurements_changed && keypad_after_cal == before_cal,
+                 qPrintable(QStringLiteral("Keypad Enter in %1 captured a standard or changed calibration: "
+                                           "counts %2 -> %3, calError '%4', field '%5'")
+                                .arg(field.name, before_counts, keypad_after_counts, keypad_error_after,
+                                     keypad_field_after)));
+        QCOMPARE(keypad_field_after, tab_edit->text());
+        QCOMPARE(keypad_field_after, field.typed);
+        QVERIFY2(keypad_finished.count() >= 1,
+                 qPrintable(QStringLiteral("Keypad Enter in %1 did not emit editingFinished").arg(field.name)));
     }
 
     closeAndDestroy(tab_window);

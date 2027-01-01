@@ -369,6 +369,10 @@ The **Markers** panel starts with **M1** at 10 MHz and **M2** at 20 MHz.
 **Add** inserts a marker at the last marker frequency. **Remove** deletes
 the last marker. **Marker Style…** opens the marker appearance dialog.
 Each row has an enable checkbox, a frequency field, and a live RF readout.
+While a marker frequency field has focus and unsaved typing, a marker
+refresh or sweep update leaves that half-typed value alone. Unfocused or
+unmodified marker frequency fields still follow the marker. After `Tab`,
+`Return`, or focus-out, the field shows the committed frequency.
 **Min S11**, **Max S21**, and **Min SWR** snap the first marker.
 **Δ = M2 − M1** shows the delta when both markers exist and are enabled.
 Click a marker row to make it the active marker (highlighted). Drag a
@@ -400,6 +404,8 @@ shortcuts also work inside a focused pop-out chart window.
 | Chart-focused `Shift+Arrows` | Focused chart, including a pop-out | Step every enabled marker |
 
 Plain `Left` / `Right` still move the cursor in a marker frequency field.
+`Alt+Arrows` are ignored while that field has unsaved typing; they still
+step the marker when the field is focused but unmodified.
 Chart-focused arrows apply only while a chart has keyboard focus.
 
 ## Styling and configuration
