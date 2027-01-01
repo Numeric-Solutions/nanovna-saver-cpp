@@ -429,8 +429,15 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   Apply while the sweep is still stopping, Apply that stops the sweep
   inside applyCalibration and installs the typed parameters, Reset of the -34.2 ps short delay
   and the 0 ps open delay, `.cal` load of files that do not store
-  those delays, and empty-directory checks that include hidden files
-  and directories
+  those delays, empty-directory checks that include hidden files
+  and directories, Close without Apply, reopen of unapplied typed text,
+  Reset as a committed clear, sweepFinished while a parameter field is
+  focused, window close without Apply, and Return in a parameter field
+- `test_dialog_display_settings` — Display settings Cancel from View and
+  the toolbar, Esc, close after Cancel, OK of grid/theme/chart combos,
+  and a sweep while the modal is open
+- `test_dialog_analysis_about` — Sweep analysis Close, reopen, sweep
+  without Run, and window close; About Close, reopen, and window close
 - `test_help_about` — Help → About rich text and links, Help → User Guide
   action wiring, and URL open without spawning a browser
 - `test_menu_tooltips` — menu action tooltips on the menu bar and chart

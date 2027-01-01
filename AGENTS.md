@@ -75,6 +75,7 @@ These rules come from recurring review findings. Apply them on every UI, docs, a
   - Put legitimate non-UI terms in `scripts/doc_names_allowlist.txt` with a `#` reason. The name check cannot catch a wrong description of behavior.
   - `Menu → Item` nesting is checked only when that parent is a menu whose children are all string literals in `addMenu` / `addAction`. Separate bold names (`**Grid ▸** **Quit**`) are not nesting-checked. Paths whose parent is not a menu, or whose menu also gets a non-literal or `%1` child, are not verified.
 - **Typing:** never reload a field that has focus or is being edited. Validate on commit. Keep arrow and Page keys working while connected.
+- **Scenario helpers:** drive every new dialog with `dialog_scenario.hpp` (Cancel, reopen, Reset, quick edit, theme/plot/units/overlay, sweep, window close, OK). Drive every new editable numeric or text field with `typing_scenario.hpp` (one key at a time, interrupt between keys, partial text, Enter/focus-out commit, arrow/Page keys on spin boxes). Snapshot compare must name the differing field. A sequence that does not apply needs a one-line reason in the test.
 - **Reference / file spec:** match the Python reference and the format spec. Check golden vectors as described below. Do not edit `cpp/tests/golden/*.json` by hand.
 - **Memory / lifetime / threads:** disconnect before destroy. Do not keep raw pointers past the owner's lifetime (see coding conventions).
   - Open and use the serial port on the thread it lives on. `SerialTransport::movePortToThread()` can move it. Hand results to the GUI with queued signals.
@@ -85,6 +86,8 @@ These rules come from recurring review findings. Apply them on every UI, docs, a
 - **Hidden / disabled:** hidden or disabled items must be inactive (no hover, hit test, menu, or shortcut). Call `setToolTipsVisible(true)` on menus that set action tooltips.
 - **Tests:** a new test for a bug must fail when the fix is reverted; verify by reverting. Do not depend on sleeps or wall-clock timing.
   - Prefer real key and mouse events over setters. Cover every entry path the user can take, including the View menu and the chart menu.
+  - New dialogs and fields are incomplete until the scenario helpers cover them.
+  - A `QEXPECT_FAIL` for a known bug must be narrowed to that exact failure and be deterministic.
 
 ## Phased roadmap
 
