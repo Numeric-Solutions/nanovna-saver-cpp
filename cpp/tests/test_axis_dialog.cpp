@@ -696,6 +696,18 @@ void TestAxisDialog::siUnitParsing()
     QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5E"), &value, &exponent_error,
                                                           true, false, true));
     QCOMPARE(exponent_error, QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m"));
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5E"), &value, &exponent_error,
+                                                          false, true, true));
+    QCOMPARE(exponent_error, QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m"));
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5e"), &value, &exponent_error,
+                                                          false, true, true));
+    QCOMPARE(exponent_error, QStringLiteral("'e' is not a recognized prefix; use k, M, G, or m"));
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("1e3"), &value, nullptr, false,
+                                                         true, true));
+    QCOMPARE(value, 1.0e3);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("1E-3"), &value, nullptr, false,
+                                                         true, true));
+    QCOMPARE(value, 1.0e-3);
     QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5EHz"), &value, &exponent_error,
                                                           true));
     QCOMPARE(exponent_error, QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m"));

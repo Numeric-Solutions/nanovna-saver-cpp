@@ -122,6 +122,7 @@ private:
     void commitRangeEditors();
     void finishOk();
     void restoreRejectedRangeEditors(bool x_axis, bool y_axis, bool right_y_axis);
+    void showRejectedAxisTab(bool x_axis, bool y_axis, bool right_y_axis);
     void commitTrailingFrequencyExponent(QLineEdit *edit);
     void beginRangeEditIfNeeded(const QObject *source);
     void restoreRejectedAxisPreviews(ChartAxisRange *range) const;

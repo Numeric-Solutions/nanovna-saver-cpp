@@ -710,6 +710,12 @@ void AxisSettingsDialog::loadRangeEditors(const ChartAxisRange &range, bool forc
     if (force_text || !right_y_max_->hasFocus()) {
         right_y_max_->setText(formatAxisNumber(range.rightYMax));
     }
+    // Preview reloads rewrite unfocused editors after the axis error was
+    // computed from the typed text. Recompute from both fields now so a
+    // restored sibling cannot leave a stale prefix message.
+    if (!force_text) {
+        recomputeReloadedAxisError(true, true, true);
+    }
     syncRangeEnabled();
 }
 
@@ -986,6 +992,11 @@ void AxisSettingsDialog::onRangeTextEdited()
     markRangeEdited(source == x_min_ || source == x_max_, source == y_min_ || source == y_max_,
                     source == right_y_min_ || source == right_y_max_);
     applySettings();
+    // applySettings() may preview-reload an unfocused sibling. Recompute this
+    // axis from both fields' current text; a still-focused rejected value keeps
+    // its message.
+    recomputeReloadedAxisError(source == x_min_ || source == x_max_, source == y_min_ || source == y_max_,
+                               source == right_y_min_ || source == right_y_max_);
 }
 
 void AxisSettingsDialog::onStyleEdited()
@@ -1030,15 +1041,16 @@ bool AxisSettingsDialog::parseRangeEditors(ChartAxisRange *range, bool require_c
         }
     }
     if (!range->autoRangeY) {
-        if (isIncompleteNumber(y_min_->text()) || isIncompleteNumber(y_max_->text())) {
+        if (rangeTextStillTyping(y_min_->text(), false) || rangeTextStillTyping(y_max_->text(), false)) {
             y_ok = !require_complete;
         } else {
             double ymin = range->yMin;
             double ymax = range->yMax;
             QString ymin_error;
             QString ymax_error;
-            if (!parseAxisNumber(y_min_->text(), &ymin, &ymin_error, false, true)
-                || !parseAxisNumber(y_max_->text(), &ymax, &ymax_error, false, true) || !(ymax > ymin)) {
+            if (!parseAxisNumber(y_min_->text(), &ymin, &ymin_error, false, true, commit_range_parse_)
+                || !parseAxisNumber(y_max_->text(), &ymax, &ymax_error, false, true, commit_range_parse_)
+                || !(ymax > ymin)) {
                 y_ok = false;
             } else {
                 range->yMin = ymin;
@@ -1047,15 +1059,17 @@ bool AxisSettingsDialog::parseRangeEditors(ChartAxisRange *range, bool require_c
         }
     }
     if (!range->autoRangeRightY) {
-        if (isIncompleteNumber(right_y_min_->text()) || isIncompleteNumber(right_y_max_->text())) {
+        if (rangeTextStillTyping(right_y_min_->text(), false)
+            || rangeTextStillTyping(right_y_max_->text(), false)) {
             right_y_ok = !require_complete;
         } else {
             double ymin = range->rightYMin;
             double ymax = range->rightYMax;
             QString ymin_error;
             QString ymax_error;
-            if (!parseAxisNumber(right_y_min_->text(), &ymin, &ymin_error, false, true)
-                || !parseAxisNumber(right_y_max_->text(), &ymax, &ymax_error, false, true)
+            if (!parseAxisNumber(right_y_min_->text(), &ymin, &ymin_error, false, true, commit_range_parse_)
+                || !parseAxisNumber(right_y_max_->text(), &ymax, &ymax_error, false, true,
+                                    commit_range_parse_)
                 || !(ymax > ymin)) {
                 right_y_ok = false;
             } else {
@@ -1131,12 +1145,16 @@ void AxisSettingsDialog::updateRangeErrors()
                                           commit_range_parse_));
     }
     if (!auto_y_->isChecked()) {
-        static_cast<void>(parseAxisNumber(y_min_->text(), &unused, &ymin_error, false, true));
-        static_cast<void>(parseAxisNumber(y_max_->text(), &unused, &ymax_error, false, true));
+        static_cast<void>(
+            parseAxisNumber(y_min_->text(), &unused, &ymin_error, false, true, commit_range_parse_));
+        static_cast<void>(
+            parseAxisNumber(y_max_->text(), &unused, &ymax_error, false, true, commit_range_parse_));
     }
     if (!auto_right_y_->isChecked()) {
-        static_cast<void>(parseAxisNumber(right_y_min_->text(), &unused, &right_ymin_error, false, true));
-        static_cast<void>(parseAxisNumber(right_y_max_->text(), &unused, &right_ymax_error, false, true));
+        static_cast<void>(parseAxisNumber(right_y_min_->text(), &unused, &right_ymin_error, false, true,
+                                          commit_range_parse_));
+        static_cast<void>(parseAxisNumber(right_y_max_->text(), &unused, &right_ymax_error, false, true,
+                                          commit_range_parse_));
     }
     setRangeError(!xmin_error.isEmpty() ? xmin_error : xmax_error);
     setYRangeError(!ymin_error.isEmpty() ? ymin_error : ymax_error);
@@ -1176,15 +1194,14 @@ void AxisSettingsDialog::recomputeReloadedAxisError(bool x_axis, bool y_axis, bo
         }
         QString error;
         double unused = 0.0;
-        const bool frequency_x = frequency_prefixes;
         const bool still_typing_exponent =
-            frequency_x && trailingFrequencyExponent(edit->text()) && edit->hasFocus()
+            trailingFrequencyExponent(edit->text()) && edit->hasFocus()
             && (label == nullptr || label->text().isEmpty()) && !commit_range_parse_;
         if (still_typing_exponent) {
             return {};
         }
         static_cast<void>(parseAxisNumber(edit->text(), &unused, &error, frequency_prefixes,
-                                          reject_uppercase_k, frequency_prefixes || commit_range_parse_));
+                                          reject_uppercase_k, commit_range_parse_));
         return error;
     };
 
@@ -1260,9 +1277,12 @@ void AxisSettingsDialog::finishOk()
     commitRangeEditors();
     if (rejected) {
         restoreRejectedRangeEditors(x_rejected, y_rejected, right_y_rejected);
-        setRangeError(x_error);
-        setYRangeError(y_error);
-        setRightYRangeError(right_y_error);
+        const QString general =
+            QStringLiteral("Enter valid numbers with Minimum below Maximum");
+        setRangeError(x_rejected && x_error.isEmpty() ? general : x_error);
+        setYRangeError(y_rejected && y_error.isEmpty() ? general : y_error);
+        setRightYRangeError(right_y_rejected && right_y_error.isEmpty() ? general : right_y_error);
+        showRejectedAxisTab(x_rejected, y_rejected, right_y_rejected);
         commit_range_parse_ = false;
         return;
     }
@@ -1299,24 +1319,27 @@ bool AxisSettingsDialog::axisEditorsRejected(bool x_axis, bool y_axis, bool righ
         }
     }
     if (y_axis && !auto_y_->isChecked()) {
-        if (isIncompleteNumber(y_min_->text()) || isIncompleteNumber(y_max_->text())) {
+        if (rangeTextStillTyping(y_min_->text(), false) || rangeTextStillTyping(y_max_->text(), false)) {
             return false;
         }
         double ymin = 0.0;
         double ymax = 0.0;
-        if (!parseAxisNumber(y_min_->text(), &ymin, nullptr, false, true)
-            || !parseAxisNumber(y_max_->text(), &ymax, nullptr, false, true) || !(ymax > ymin)) {
+        if (!parseAxisNumber(y_min_->text(), &ymin, nullptr, false, true, commit_range_parse_)
+            || !parseAxisNumber(y_max_->text(), &ymax, nullptr, false, true, commit_range_parse_)
+            || !(ymax > ymin)) {
             return true;
         }
     }
     if (right_y_axis && !auto_right_y_->isChecked()) {
-        if (isIncompleteNumber(right_y_min_->text()) || isIncompleteNumber(right_y_max_->text())) {
+        if (rangeTextStillTyping(right_y_min_->text(), false)
+            || rangeTextStillTyping(right_y_max_->text(), false)) {
             return false;
         }
         double ymin = 0.0;
         double ymax = 0.0;
-        if (!parseAxisNumber(right_y_min_->text(), &ymin, nullptr, false, true)
-            || !parseAxisNumber(right_y_max_->text(), &ymax, nullptr, false, true) || !(ymax > ymin)) {
+        if (!parseAxisNumber(right_y_min_->text(), &ymin, nullptr, false, true, commit_range_parse_)
+            || !parseAxisNumber(right_y_max_->text(), &ymax, nullptr, false, true, commit_range_parse_)
+            || !(ymax > ymin)) {
             return true;
         }
     }
@@ -1345,9 +1368,33 @@ void AxisSettingsDialog::restoreRejectedAxisPreviews(ChartAxisRange *range) cons
     }
 }
 
+void AxisSettingsDialog::showRejectedAxisTab(bool x_axis, bool y_axis, bool right_y_axis)
+{
+    if (tabs_ == nullptr) {
+        return;
+    }
+    const int tab = tabs_->currentIndex();
+    if ((x_axis && tab == 0) || (y_axis && tab == 1) || (right_y_axis && tab == 2)) {
+        return;
+    }
+    if (x_axis && tabs_->isTabEnabled(0)) {
+        tabs_->setCurrentIndex(0);
+        return;
+    }
+    if (y_axis && tabs_->isTabEnabled(1)) {
+        tabs_->setCurrentIndex(1);
+        return;
+    }
+    if (right_y_axis && tabs_->isTabEnabled(2)) {
+        tabs_->setCurrentIndex(2);
+    }
+}
+
 void AxisSettingsDialog::commitTrailingFrequencyExponent(QLineEdit *edit)
 {
-    if (edit == nullptr || (edit != x_min_ && edit != x_max_) || !currentChartUsesFrequencyX()
+    const bool x_field = edit == x_min_ || edit == x_max_;
+    const bool y_field = edit == y_min_ || edit == y_max_ || edit == right_y_min_ || edit == right_y_max_;
+    if (edit == nullptr || (!x_field && !y_field) || (x_field && !currentChartUsesFrequencyX())
         || !trailingFrequencyExponent(edit->text())) {
         return;
     }
@@ -1371,7 +1418,8 @@ bool AxisSettingsDialog::rangeTextStillTyping(const QString &text, bool frequenc
     }
     // "5E" stays unfinished while the user may still type "1E6". Focus-out,
     // Apply, and OK reject that trailing exponent instead.
-    if (frequency_axis && commit_range_parse_ && trailingFrequencyExponent(text)) {
+    static_cast<void>(frequency_axis);
+    if (commit_range_parse_ && trailingFrequencyExponent(text)) {
         return false;
     }
     return true;
@@ -1410,7 +1458,7 @@ bool AxisSettingsDialog::parseAxisNumber(const QString &text, double *value, QSt
         error->clear();
     }
     QString raw = text.trimmed();
-    if (frequency_prefixes && reject_trailing_exponent && trailingFrequencyExponent(raw)) {
+    if (reject_trailing_exponent && trailingFrequencyExponent(raw)) {
         if (error != nullptr) {
             *error = trailingExponentMessage(raw);
         }
@@ -1455,7 +1503,7 @@ bool AxisSettingsDialog::parseAxisNumber(const QString &text, double *value, QSt
         raw = raw.trimmed();
     }
 
-    if (frequency_prefixes && trailingFrequencyExponent(raw)
+    if (trailingFrequencyExponent(raw)
         && (reject_trailing_exponent || !trailingFrequencyExponent(text))) {
         if (error != nullptr) {
             *error = trailingExponentMessage(raw);
