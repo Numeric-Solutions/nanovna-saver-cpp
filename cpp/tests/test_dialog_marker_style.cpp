@@ -19,6 +19,7 @@
 
 #include "dialog_scenario.hpp"
 #include "marker_style_scenario.hpp"
+#include "typing_scenario.hpp"
 #include "scenario_settings.hpp"
 #include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
@@ -573,24 +574,19 @@ void TestDialogMarkerStyle::markerStyleSizeAcceptsTypedKeys()
         if (edit == nullptr) {
             error = QStringLiteral("markerStyleSize line edit missing");
         } else {
-            edit->setFocus();
-            QApplication::processEvents();
-            if (!edit->hasFocus()) {
-                error = QStringLiteral("markerStyleSize did not take focus");
-            } else {
-                edit->selectAll();
-                QTest::keyClick(edit, '7');
-                QApplication::processEvents();
-                QTest::keyClick(edit, '.');
-                QApplication::processEvents();
-                QTest::keyClick(edit, '5');
-                QApplication::processEvents();
-                QTest::keyClick(edit, Qt::Key_Tab);
-                QApplication::processEvents();
-                if (size->value() != 7.5) {
-                    error = QStringLiteral("markerStyleSize did not take typed 7.5 (value %1)")
-                                .arg(size->value());
-                }
+            nanovna::scenario::TypingRequest request;
+            request.field.widget = size;
+            request.field.name = QStringLiteral("markerStyleSize");
+            request.field.committed_updates_per_key = true;
+            request.text = QStringLiteral("7.5");
+            request.require_committed_unchanged = false;
+            error = nanovna::scenario::typeOneKeyAtATime(request);
+            if (error.isEmpty()) {
+                error = nanovna::scenario::commitTypedField(size, nanovna::scenario::TypingCommit::Tab,
+                                                            nullptr, QStringLiteral("markerStyleSize"));
+            }
+            if (error.isEmpty() && size->value() != 7.5) {
+                error = QStringLiteral("markerStyleSize did not take typed 7.5 (value %1)").arg(size->value());
             }
         }
     }

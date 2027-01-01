@@ -340,21 +340,25 @@ inline QString typeAxisLineEdit(QLineEdit *edit, const QString &text, const QStr
     if (!edit->isEnabled() || !edit->isVisible()) {
         return QStringLiteral("line edit %1 is hidden or disabled").arg(name);
     }
-    QTest::mouseClick(edit, Qt::LeftButton);
-    QApplication::processEvents();
-    edit->setFocus();
-    QApplication::processEvents();
-    if (!edit->hasFocus()) {
-        return QStringLiteral("line edit %1 did not take focus").arg(name);
+    TypingRequest request;
+    request.field.widget = edit;
+    request.field.name = name;
+    request.text = text;
+    request.require_committed_unchanged = false;
+    for (qsizetype i = 1; i <= text.size(); ++i) {
+        request.expected_visible.append(text.left(i));
     }
-    edit->selectAll();
-    QTest::keyClicks(edit, text);
-    QApplication::processEvents();
+    QString error = typeOneKeyAtATime(request);
+    if (!error.isEmpty()) {
+        return error;
+    }
     if (edit->text() != text) {
         return QStringLiteral("line edit %1 shows %2 after typing %3").arg(name, edit->text(), text);
     }
-    QTest::keyClick(edit, Qt::Key_Tab);
-    QApplication::processEvents();
+    error = commitTypedField(edit, TypingCommit::Tab, nullptr, name);
+    if (!error.isEmpty()) {
+        return error;
+    }
     if (edit->text() != text) {
         return QStringLiteral("line edit %1 changed to %2 after Tab, typed %3")
             .arg(name, edit->text(), text);
@@ -374,16 +378,10 @@ inline QString typeSpinIntValue(QSpinBox *spin, const QString &text, const QStri
     if (edit == nullptr) {
         return QStringLiteral("spin %1 has no line edit").arg(name);
     }
-    edit->setFocus();
-    QApplication::processEvents();
-    if (!edit->hasFocus()) {
-        return QStringLiteral("spin %1 did not take focus").arg(name);
+    const QString typed_error = typeSpinKeys(spin, text, name, TypingCommit::Tab);
+    if (!typed_error.isEmpty()) {
+        return typed_error;
     }
-    edit->selectAll();
-    QTest::keyClicks(edit, text);
-    QApplication::processEvents();
-    QTest::keyClick(edit, Qt::Key_Tab);
-    QApplication::processEvents();
     bool ok = false;
     const int typed = text.toInt(&ok);
     if (!ok) {

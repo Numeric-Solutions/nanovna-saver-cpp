@@ -480,6 +480,25 @@ set_tests_properties(test_dialog_calibration PROPERTIES
     TIMEOUT 120
 )
 
+qt_add_executable(test_typing_scenarios test_typing_scenarios.cpp)
+target_link_libraries(test_typing_scenarios
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_typing_scenarios
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_typing_scenarios)
+add_test(NAME test_typing_scenarios COMMAND test_typing_scenarios)
+set_tests_properties(test_typing_scenarios PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 180
+)
+
 qt_add_executable(test_help_about test_help_about.cpp)
 target_link_libraries(test_help_about
     PRIVATE

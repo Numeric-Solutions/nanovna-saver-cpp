@@ -18,6 +18,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "scenario_settings.hpp"
+#include "typing_scenario.hpp"
 #include "session/SessionSettings.hpp"
 #include "session/VnaController.hpp"
 #include "ui/charts/FrequencyChart.hpp"
@@ -307,12 +308,14 @@ void TestOverlayUi::rightYDialogCancelAndResetZoom()
     QVERIFY(right_min != nullptr);
     QVERIFY(right_max != nullptr);
     auto_right->setChecked(false);
-    right_min->setFocus();
-    right_min->selectAll();
-    QTest::keyClicks(right_min, QStringLiteral("1.0"));
-    right_max->setFocus();
-    right_max->selectAll();
-    QTest::keyClicks(right_max, QStringLiteral("3.0"));
+    const QString typed_right_min = nanovna::scenario::typeLineEditKeys(
+        right_min, QStringLiteral("1.0"), QStringLiteral("axisRightYMin"),
+        nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_right_min.isEmpty(), qPrintable(typed_right_min));
+    const QString typed_right_max = nanovna::scenario::typeLineEditKeys(
+        right_max, QStringLiteral("3.0"), QStringLiteral("axisRightYMax"),
+        nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_right_max.isEmpty(), qPrintable(typed_right_max));
     QApplication::processEvents();
     dialog->revertAndReject();
     QApplication::processEvents();
@@ -601,12 +604,12 @@ void TestOverlayUi::overlayChangeKeepsAxisDialogCancelSnapshot()
     QVERIFY(ymin != nullptr);
     QVERIFY(ymax != nullptr);
     auto_y->setChecked(false);
-    ymin->setFocus();
-    ymin->selectAll();
-    QTest::keyClicks(ymin, QStringLiteral("-45.5"));
-    ymax->setFocus();
-    ymax->selectAll();
-    QTest::keyClicks(ymax, QStringLiteral("12.5"));
+    const QString typed_ymin = nanovna::scenario::typeLineEditKeys(
+        ymin, QStringLiteral("-45.5"), QStringLiteral("axisYMin"), nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_ymin.isEmpty(), qPrintable(typed_ymin));
+    const QString typed_ymax = nanovna::scenario::typeLineEditKeys(
+        ymax, QStringLiteral("12.5"), QStringLiteral("axisYMax"), nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_ymax.isEmpty(), qPrintable(typed_ymax));
     QApplication::processEvents();
     QCOMPARE(chart->viewport().yMin(), -45.5);
 
@@ -747,12 +750,14 @@ void TestOverlayUi::cancelAfterOverlaySignalChangeKeepsNewRightY()
     QVERIFY(right_min != nullptr);
     QVERIFY(right_max != nullptr);
     auto_right->setChecked(false);
-    right_min->setFocus();
-    right_min->selectAll();
-    QTest::keyClicks(right_min, QStringLiteral("-10"));
-    right_max->setFocus();
-    right_max->selectAll();
-    QTest::keyClicks(right_max, QStringLiteral("10"));
+    const QString typed_right_min = nanovna::scenario::typeLineEditKeys(
+        right_min, QStringLiteral("-10"), QStringLiteral("axisRightYMin"),
+        nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_right_min.isEmpty(), qPrintable(typed_right_min));
+    const QString typed_right_max = nanovna::scenario::typeLineEditKeys(
+        right_max, QStringLiteral("10"), QStringLiteral("axisRightYMax"),
+        nanovna::scenario::TypingCommit::None);
+    QVERIFY2(typed_right_max.isEmpty(), qPrintable(typed_right_max));
     QApplication::processEvents();
     QVERIFY(!chart->viewport().autoRangeRightY());
     QCOMPARE(chart->viewport().rightYMin(), -10.0);
