@@ -305,7 +305,8 @@ The main window provides:
   Disconnect, optional Replay Touchstone load, device model / firmware /
   frequency limits, **Points/Seg** and bandwidth
 - Sweep panel: Start / Stop / Center / Span with 64-bit SI sync and
-  case-strict prefixes (`k`, `M`, `G`, `m`; `K` and `g` rejected), segments,
+  case-strict prefixes (only `k`, `M`, `G`, `m`; every other prefix letter
+  rejected), segments,
   live **Total** `N pts`, Single / Continuous / Averaged modes, across-sweep
   **Mean** / **Trimmed Mean** / **Median** combining, Sweep / Stop,
   oscilloscope-style Freeze / Pause (hidden in **Single** mode), and a
@@ -426,7 +427,9 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   fields, with SweepUpdate / MarkerModelRefresh / ConnectRefresh interrupts.
   Marker frequency fields keep unsaved typing across a marker refresh, and
   `Alt+Arrows` leave that unsaved text alone and do not scroll the left
-  panel. Frequency fields treat `m` as milli and reject `K` and `g`.
+  panel. Frequency fields and frequency axes accept only `k`, `M`, `G`,
+  and `m`. Y axes still accept milli and micro, and reject uppercase `K`.
+  Distance axes keep metres (`5 m`) and still accept `K` as kilo.
   Frequency-axis limits may be 0 Hz, negative, or sub-hertz.
   **Bandwidth** keeps a later committed or focused value when a
   reply for an earlier request arrives, and follows the device when the

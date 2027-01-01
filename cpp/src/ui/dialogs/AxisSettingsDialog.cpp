@@ -62,11 +62,11 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
     x_min_ = new QLineEdit(x_page);
     x_min_->setObjectName(QStringLiteral("axisXMin"));
     x_min_->setToolTip(QStringLiteral(
-        "X-axis minimum; decimals and SI prefixes are accepted. Frequency axes use case-strict prefixes: k kilo, M mega, G giga, m milli. K and g are rejected. 0 Hz and negative limits are allowed."));
+        "X-axis minimum; decimals and SI prefixes are accepted. Frequency axes accept only k kilo, M mega, G giga, and m milli. Other prefix letters are rejected. 0 Hz and negative limits are allowed. Distance axes keep metres."));
     x_max_ = new QLineEdit(x_page);
     x_max_->setObjectName(QStringLiteral("axisXMax"));
     x_max_->setToolTip(QStringLiteral(
-        "X-axis maximum; must be greater than the minimum. Frequency axes use case-strict prefixes: k kilo, M mega, G giga, m milli. K and g are rejected."));
+        "X-axis maximum; must be greater than the minimum. Frequency axes accept only k kilo, M mega, G giga, and m milli. Other prefix letters are rejected. Distance axes keep metres."));
     show_vertical_grid_ = new QCheckBox(QStringLiteral("Show Vertical Gridlines"), x_page);
     show_vertical_grid_->setObjectName(QStringLiteral("axisShowVerticalGrid"));
     show_minor_x_ = new QCheckBox(QStringLiteral("Show X Minor Ticks"), x_page);
@@ -90,10 +90,12 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
     auto_y_->setToolTip(QStringLiteral("Fit the Y axis to the current sweep"));
     y_min_ = new QLineEdit(y_page);
     y_min_->setObjectName(QStringLiteral("axisYMin"));
-    y_min_->setToolTip(QStringLiteral("Y-axis minimum; decimals and SI prefixes are accepted"));
+    y_min_->setToolTip(QStringLiteral(
+        "Y-axis minimum; decimals and SI prefixes are accepted. Uppercase K is rejected; use lowercase k for kilo."));
     y_max_ = new QLineEdit(y_page);
     y_max_->setObjectName(QStringLiteral("axisYMax"));
-    y_max_->setToolTip(QStringLiteral("Y-axis maximum; must be greater than the minimum"));
+    y_max_->setToolTip(QStringLiteral(
+        "Y-axis maximum; must be greater than the minimum. Uppercase K is rejected; use lowercase k for kilo."));
     show_horizontal_grid_ = new QCheckBox(QStringLiteral("Show Horizontal Gridlines"), y_page);
     show_horizontal_grid_->setObjectName(QStringLiteral("axisShowHorizontalGrid"));
     show_minor_y_ = new QCheckBox(QStringLiteral("Show Y Minor Ticks"), y_page);
@@ -103,6 +105,11 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
     y_form->addRow(QStringLiteral("Maximum"), y_max_);
     y_form->addRow(show_horizontal_grid_);
     y_form->addRow(show_minor_y_);
+    y_range_error_ = new QLabel(y_page);
+    y_range_error_->setObjectName(QStringLiteral("axisYRangeError"));
+    y_range_error_->setStyleSheet(QStringLiteral("color: #c62828;"));
+    y_range_error_->setWordWrap(true);
+    y_form->addRow(y_range_error_);
     tabs_->addTab(y_page, QStringLiteral("Y-Axis"));
 
     right_y_page_ = new QWidget(this);
@@ -112,13 +119,20 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
     auto_right_y_->setToolTip(QStringLiteral("Fit the Right Y axis to the overlay sweep"));
     right_y_min_ = new QLineEdit(right_y_page_);
     right_y_min_->setObjectName(QStringLiteral("axisRightYMin"));
-    right_y_min_->setToolTip(QStringLiteral("Right Y-axis minimum; decimals and SI prefixes are accepted"));
+    right_y_min_->setToolTip(QStringLiteral(
+        "Right Y-axis minimum; decimals and SI prefixes are accepted. Uppercase K is rejected; use lowercase k for kilo."));
     right_y_max_ = new QLineEdit(right_y_page_);
     right_y_max_->setObjectName(QStringLiteral("axisRightYMax"));
-    right_y_max_->setToolTip(QStringLiteral("Right Y-axis maximum; must be greater than the minimum"));
+    right_y_max_->setToolTip(QStringLiteral(
+        "Right Y-axis maximum; must be greater than the minimum. Uppercase K is rejected; use lowercase k for kilo."));
     right_y_form->addRow(auto_right_y_);
     right_y_form->addRow(QStringLiteral("Minimum"), right_y_min_);
     right_y_form->addRow(QStringLiteral("Maximum"), right_y_max_);
+    right_y_range_error_ = new QLabel(right_y_page_);
+    right_y_range_error_->setObjectName(QStringLiteral("axisRightYRangeError"));
+    right_y_range_error_->setStyleSheet(QStringLiteral("color: #c62828;"));
+    right_y_range_error_->setWordWrap(true);
+    right_y_form->addRow(right_y_range_error_);
     tabs_->addTab(right_y_page_, QStringLiteral("Right Y-Axis"));
     tabs_->setTabEnabled(2, false);
 
@@ -165,6 +179,16 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
     connect(y_max_, &QLineEdit::textEdited, this, &AxisSettingsDialog::onRangeTextEdited);
     connect(right_y_min_, &QLineEdit::textEdited, this, &AxisSettingsDialog::onRangeTextEdited);
     connect(right_y_max_, &QLineEdit::textEdited, this, &AxisSettingsDialog::onRangeTextEdited);
+    const auto end_range_edit = [this]() {
+        range_edit_source_ = nullptr;
+        has_range_before_edit_ = false;
+    };
+    connect(x_min_, &QLineEdit::editingFinished, this, end_range_edit);
+    connect(x_max_, &QLineEdit::editingFinished, this, end_range_edit);
+    connect(y_min_, &QLineEdit::editingFinished, this, end_range_edit);
+    connect(y_max_, &QLineEdit::editingFinished, this, end_range_edit);
+    connect(right_y_min_, &QLineEdit::editingFinished, this, end_range_edit);
+    connect(right_y_max_, &QLineEdit::editingFinished, this, end_range_edit);
     connect(show_vertical_grid_, &QCheckBox::toggled, this, [this](bool) { onStyleEdited(); });
     connect(show_horizontal_grid_, &QCheckBox::toggled, this, [this](bool) { onStyleEdited(); });
     connect(show_minor_x_, &QCheckBox::toggled, this, [this](bool) { onStyleEdited(); });
@@ -192,6 +216,18 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
 
     loadStyleEditors(defaultAxisStyleSettings());
     syncRangeAvailability();
+}
+
+AxisSettingsDialog::~AxisSettingsDialog()
+{
+    // QDialog hides the window from its destructor and that focus-out still
+    // delivers editingFinished. Disconnect first so the slot cannot touch
+    // members after this derived object has started destroying.
+    for (QLineEdit *edit : {x_min_, x_max_, y_min_, y_max_, right_y_min_, right_y_max_}) {
+        if (edit != nullptr) {
+            edit->disconnect(this);
+        }
+    }
 }
 
 void AxisSettingsDialog::setStyle(const AxisStyleSettings &style)
@@ -335,6 +371,9 @@ void AxisSettingsDialog::focusChartAndAxis(int pane_index, int axis)
 
 void AxisSettingsDialog::beginEdit()
 {
+    clearRangeErrors();
+    range_edit_source_ = nullptr;
+    has_range_before_edit_ = false;
     original_style_ = style();
     current_style_ = original_style_;
     original_ranges_.clear();
@@ -538,7 +577,12 @@ void AxisSettingsDialog::applySettings()
     current_style_ = style();
     ChartAxisRange range = current_range_;
     const bool parsed = parseRangeEditors(&range, true);
-    if (parsed) {
+    const bool restored_rejected =
+        axisEditorsRejected(true, false, false) || axisEditorsRejected(false, true, false)
+        || axisEditorsRejected(false, false, true);
+    restoreRejectedAxisPreviews(&range);
+    updateRangeErrors();
+    if (parsed || restored_rejected) {
         // Unedited axes keep the live chart values. Focused fields are not
         // refreshed when the chart moves, and formatAxisNumber() rounds to 12
         // digits, so parsing those editors must not rewrite an axis the user
@@ -554,7 +598,8 @@ void AxisSettingsDialog::applySettings()
         }
     }
     preview_applying_ = true;
-    emit previewChanged(current_style_, current_pane_, current_range_, parsed && rangeEdited(current_pane_));
+    emit previewChanged(current_style_, current_pane_, current_range_,
+                        (parsed || restored_rejected) && rangeEdited(current_pane_));
     preview_applying_ = false;
 }
 
@@ -626,6 +671,11 @@ void AxisSettingsDialog::loadStyleEditors(const AxisStyleSettings &style)
 
 void AxisSettingsDialog::loadRangeEditors(const ChartAxisRange &range, bool force_text)
 {
+    if (force_text) {
+        clearRangeErrors();
+        range_edit_source_ = nullptr;
+        has_range_before_edit_ = false;
+    }
     const QSignalBlocker b1(auto_x_);
     const QSignalBlocker b2(auto_y_);
     const QSignalBlocker b3(auto_right_y_);
@@ -656,6 +706,9 @@ void AxisSettingsDialog::loadRangeEditors(const ChartAxisRange &range, bool forc
 void AxisSettingsDialog::loadRangeEditorsForExternalAxes(const ChartAxisRange &range, bool force_x, bool force_y,
                                                          bool force_right_y)
 {
+    if (force_x || force_y || force_right_y) {
+        clearRangeErrors();
+    }
     const QSignalBlocker b1(auto_x_);
     const QSignalBlocker b2(auto_y_);
     const QSignalBlocker b3(auto_right_y_);
@@ -837,6 +890,10 @@ void AxisSettingsDialog::onAutoXToggled(bool checked)
             }
         }
         loadRangeEditors(current_range_, true);
+    } else {
+        setRangeError({});
+        range_edit_source_ = nullptr;
+        has_range_before_edit_ = false;
     }
     syncRangeEnabled();
     markRangeEdited(true, false);
@@ -858,6 +915,10 @@ void AxisSettingsDialog::onAutoYToggled(bool checked)
             }
         }
         loadRangeEditors(current_range_, true);
+    } else {
+        setYRangeError({});
+        range_edit_source_ = nullptr;
+        has_range_before_edit_ = false;
     }
     syncRangeEnabled();
     markRangeEdited(false, true);
@@ -879,6 +940,10 @@ void AxisSettingsDialog::onAutoRightYToggled(bool checked)
             }
         }
         loadRangeEditors(current_range_, true);
+    } else {
+        setRightYRangeError({});
+        range_edit_source_ = nullptr;
+        has_range_before_edit_ = false;
     }
     syncRangeEnabled();
     markRangeEdited(false, false, true);
@@ -890,19 +955,15 @@ void AxisSettingsDialog::onRangeTextEdited()
     if (applying_) {
         return;
     }
+    beginRangeEditIfNeeded(sender());
     ChartAxisRange range = current_range_;
-    if (!parseRangeEditors(&range, true)) {
-        QString xmin_error;
-        QString xmax_error;
-        double unused = 0.0;
-        const bool frequency_x = currentChartUsesFrequencyX();
-        static_cast<void>(parseAxisNumber(x_min_->text(), &unused, &xmin_error, frequency_x));
-        static_cast<void>(parseAxisNumber(x_max_->text(), &unused, &xmax_error, frequency_x));
-        setRangeError(!xmin_error.isEmpty() ? xmin_error : xmax_error);
+    const bool parsed = parseRangeEditors(&range, true);
+    restoreRejectedAxisPreviews(&range);
+    updateRangeErrors();
+    if (!parsed && !has_range_before_edit_) {
         return;
     }
     current_range_ = range;
-    setRangeError({});
     const QObject *source = sender();
     markRangeEdited(source == x_min_ || source == x_max_, source == y_min_ || source == y_max_,
                     source == right_y_min_ || source == right_y_max_);
@@ -953,8 +1014,10 @@ bool AxisSettingsDialog::parseRangeEditors(ChartAxisRange *range, bool require_c
         } else {
             double ymin = range->yMin;
             double ymax = range->yMax;
-            if (!parseAxisNumber(y_min_->text(), &ymin) || !parseAxisNumber(y_max_->text(), &ymax)
-                || !(ymax > ymin)) {
+            QString ymin_error;
+            QString ymax_error;
+            if (!parseAxisNumber(y_min_->text(), &ymin, &ymin_error, false, true)
+                || !parseAxisNumber(y_max_->text(), &ymax, &ymax_error, false, true) || !(ymax > ymin)) {
                 y_ok = false;
             } else {
                 range->yMin = ymin;
@@ -968,7 +1031,10 @@ bool AxisSettingsDialog::parseRangeEditors(ChartAxisRange *range, bool require_c
         } else {
             double ymin = range->rightYMin;
             double ymax = range->rightYMax;
-            if (!parseAxisNumber(right_y_min_->text(), &ymin) || !parseAxisNumber(right_y_max_->text(), &ymax)
+            QString ymin_error;
+            QString ymax_error;
+            if (!parseAxisNumber(right_y_min_->text(), &ymin, &ymin_error, false, true)
+                || !parseAxisNumber(right_y_max_->text(), &ymax, &ymax_error, false, true)
                 || !(ymax > ymin)) {
                 right_y_ok = false;
             } else {
@@ -977,9 +1043,7 @@ bool AxisSettingsDialog::parseRangeEditors(ChartAxisRange *range, bool require_c
             }
         }
     }
-    if (require_complete) {
-        return x_ok && y_ok && right_y_ok;
-    }
+    static_cast<void>(require_complete);
     return x_ok || y_ok || right_y_ok;
 }
 
@@ -1008,8 +1072,127 @@ void AxisSettingsDialog::setRangeError(const QString &error)
     }
 }
 
+void AxisSettingsDialog::setYRangeError(const QString &error)
+{
+    if (y_range_error_ != nullptr) {
+        y_range_error_->setText(error);
+    }
+}
+
+void AxisSettingsDialog::setRightYRangeError(const QString &error)
+{
+    if (right_y_range_error_ != nullptr) {
+        right_y_range_error_->setText(error);
+    }
+}
+
+void AxisSettingsDialog::clearRangeErrors()
+{
+    setRangeError({});
+    setYRangeError({});
+    setRightYRangeError({});
+}
+
+void AxisSettingsDialog::updateRangeErrors()
+{
+    QString xmin_error;
+    QString xmax_error;
+    QString ymin_error;
+    QString ymax_error;
+    QString right_ymin_error;
+    QString right_ymax_error;
+    double unused = 0.0;
+    const bool frequency_x = currentChartUsesFrequencyX();
+    if (!auto_x_->isChecked()) {
+        static_cast<void>(parseAxisNumber(x_min_->text(), &unused, &xmin_error, frequency_x));
+        static_cast<void>(parseAxisNumber(x_max_->text(), &unused, &xmax_error, frequency_x));
+    }
+    if (!auto_y_->isChecked()) {
+        static_cast<void>(parseAxisNumber(y_min_->text(), &unused, &ymin_error, false, true));
+        static_cast<void>(parseAxisNumber(y_max_->text(), &unused, &ymax_error, false, true));
+    }
+    if (!auto_right_y_->isChecked()) {
+        static_cast<void>(parseAxisNumber(right_y_min_->text(), &unused, &right_ymin_error, false, true));
+        static_cast<void>(parseAxisNumber(right_y_max_->text(), &unused, &right_ymax_error, false, true));
+    }
+    setRangeError(!xmin_error.isEmpty() ? xmin_error : xmax_error);
+    setYRangeError(!ymin_error.isEmpty() ? ymin_error : ymax_error);
+    setRightYRangeError(!right_ymin_error.isEmpty() ? right_ymin_error : right_ymax_error);
+}
+
+void AxisSettingsDialog::beginRangeEditIfNeeded(const QObject *source)
+{
+    if (source == nullptr || range_edit_source_ == source) {
+        return;
+    }
+    range_edit_source_ = source;
+    range_before_edit_ = current_range_;
+    has_range_before_edit_ = true;
+}
+
+bool AxisSettingsDialog::axisEditorsRejected(bool x_axis, bool y_axis, bool right_y_axis) const
+{
+    if (x_axis && !auto_x_->isChecked()) {
+        if (isIncompleteNumber(x_min_->text()) || isIncompleteNumber(x_max_->text())) {
+            return false;
+        }
+        double xmin = 0.0;
+        double xmax = 0.0;
+        const bool frequency_x = currentChartUsesFrequencyX();
+        if (!parseAxisNumber(x_min_->text(), &xmin, nullptr, frequency_x)
+            || !parseAxisNumber(x_max_->text(), &xmax, nullptr, frequency_x) || !(xmax > xmin)) {
+            return true;
+        }
+    }
+    if (y_axis && !auto_y_->isChecked()) {
+        if (isIncompleteNumber(y_min_->text()) || isIncompleteNumber(y_max_->text())) {
+            return false;
+        }
+        double ymin = 0.0;
+        double ymax = 0.0;
+        if (!parseAxisNumber(y_min_->text(), &ymin, nullptr, false, true)
+            || !parseAxisNumber(y_max_->text(), &ymax, nullptr, false, true) || !(ymax > ymin)) {
+            return true;
+        }
+    }
+    if (right_y_axis && !auto_right_y_->isChecked()) {
+        if (isIncompleteNumber(right_y_min_->text()) || isIncompleteNumber(right_y_max_->text())) {
+            return false;
+        }
+        double ymin = 0.0;
+        double ymax = 0.0;
+        if (!parseAxisNumber(right_y_min_->text(), &ymin, nullptr, false, true)
+            || !parseAxisNumber(right_y_max_->text(), &ymax, nullptr, false, true) || !(ymax > ymin)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void AxisSettingsDialog::restoreRejectedAxisPreviews(ChartAxisRange *range) const
+{
+    if (range == nullptr || !has_range_before_edit_) {
+        return;
+    }
+    if (axisEditorsRejected(true, false, false)) {
+        range->autoRangeX = range_before_edit_.autoRangeX;
+        range->xMin = range_before_edit_.xMin;
+        range->xMax = range_before_edit_.xMax;
+    }
+    if (axisEditorsRejected(false, true, false)) {
+        range->autoRangeY = range_before_edit_.autoRangeY;
+        range->yMin = range_before_edit_.yMin;
+        range->yMax = range_before_edit_.yMax;
+    }
+    if (axisEditorsRejected(false, false, true)) {
+        range->autoRangeRightY = range_before_edit_.autoRangeRightY;
+        range->rightYMin = range_before_edit_.rightYMin;
+        range->rightYMax = range_before_edit_.rightYMax;
+    }
+}
+
 bool AxisSettingsDialog::parseAxisNumber(const QString &text, double *value, QString *error,
-                                         bool frequency_prefixes)
+                                         bool frequency_prefixes, bool reject_uppercase_k)
 {
     if (value == nullptr) {
         return false;
@@ -1044,8 +1227,9 @@ bool AxisSettingsDialog::parseAxisNumber(const QString &text, double *value, QSt
         raw.chop(2);
         raw = raw.trimmed();
         unit_scale = 1.0e-3;
-    } else if (text.trimmed().endsWith(QStringLiteral(" m"), Qt::CaseSensitive)
-               || text.trimmed().endsWith(QStringLiteral("\tm"))) {
+    } else if (!frequency_prefixes
+               && (text.trimmed().endsWith(QStringLiteral(" m"), Qt::CaseSensitive)
+                   || text.trimmed().endsWith(QStringLiteral("\tm")))) {
         if (raw.endsWith(QLatin1Char('m'))) {
             raw.chop(1);
             raw = raw.trimmed();
@@ -1070,6 +1254,11 @@ bool AxisSettingsDialog::parseAxisNumber(const QString &text, double *value, QSt
             }
             return false;
         }
+    } else if ((reject_uppercase_k || frequency_prefixes) && last == QLatin1Char('K')) {
+        if (error != nullptr) {
+            *error = QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo");
+        }
+        return false;
     }
     if (last == QLatin1Char('G')) {
         prefix = 1.0e9;
@@ -1077,7 +1266,8 @@ bool AxisSettingsDialog::parseAxisNumber(const QString &text, double *value, QSt
     } else if (last == QLatin1Char('M')) {
         prefix = 1.0e6;
         raw.chop(1);
-    } else if (last == QLatin1Char('k') || (!frequency_prefixes && last == QLatin1Char('K'))) {
+    } else if (last == QLatin1Char('k')
+               || (!frequency_prefixes && !reject_uppercase_k && last == QLatin1Char('K'))) {
         prefix = 1.0e3;
         raw.chop(1);
     } else if (last == QLatin1Char('m')) {

@@ -82,6 +82,12 @@ MarkerControlWidget::MarkerControlWidget(VnaController *controller, QWidget *par
     delta_label_->setWordWrap(true);
     layout->addWidget(delta_label_);
 
+    frequency_error_ = new QLabel(this);
+    frequency_error_->setObjectName(QStringLiteral("markerFrequencyError"));
+    frequency_error_->setStyleSheet(QStringLiteral("color: #c62828;"));
+    frequency_error_->setWordWrap(true);
+    layout->addWidget(frequency_error_);
+
     connect(add, &QPushButton::clicked, this, [this]() {
         if (controller_ == nullptr) {
             return;
@@ -291,10 +297,12 @@ void MarkerControlWidget::rebuildRows()
         row.frequency =
             new QLineEdit(formatFrequencyInputs(static_cast<double>(marker.freq_hz)), row.container);
         row.frequency->setObjectName(QStringLiteral("markerFreq_%1").arg(marker.name));
-        row.frequency->setToolTip(
+        row.default_tooltip =
             QStringLiteral("Marker %1 frequency. Unsaved typing is kept while this field has focus. "
-                           "Prefixes are case-strict: k kilo, M mega, G giga, m milli. Use k, not K.")
-                .arg(marker.name));
+                           "Prefixes are case-strict: k kilo, M mega, G giga, m milli. Other prefix "
+                           "letters are rejected. Use k, not K.")
+                .arg(marker.name);
+        row.frequency->setToolTip(row.default_tooltip);
         row.readout = new QLabel(this);
         row.readout->setObjectName(QStringLiteral("markerReadout_%1").arg(marker.name));
         row.readout->setWordWrap(true);
@@ -336,6 +344,7 @@ void MarkerControlWidget::updateRowsInPlace()
             if (!keep_unsaved_typing) {
                 const QSignalBlocker blocker(row.frequency);
                 row.frequency->setText(formatFrequencyInputs(static_cast<double>(marker.freq_hz)));
+                clearFrequencyFeedback(row);
             }
         }
     }
@@ -375,25 +384,42 @@ void MarkerControlWidget::applyFrequency(int id)
         if (const auto marker = controller_->markers().marker(id)) {
             const QSignalBlocker blocker(row->frequency);
             row->frequency->setText(formatFrequencyInputs(static_cast<double>(marker->freq_hz)));
-            row->frequency->setStyleSheet(QString());
-            row->frequency->setToolTip(
-                QStringLiteral("Marker %1 frequency. Unsaved typing is kept while this field has focus. "
-                               "Prefixes are case-strict: k kilo, M mega, G giga, m milli. Use k, not K.")
-                    .arg(marker->name));
+            clearFrequencyFeedback(*row);
         }
         notifyMarkersChanged();
     } else if (const auto marker = controller_->markers().marker(id)) {
         const QSignalBlocker blocker(row->frequency);
         row->frequency->setText(formatFrequencyInputs(static_cast<double>(marker->freq_hz)));
-        if (!hint.isEmpty()) {
-            row->frequency->setStyleSheet(QStringLiteral("QLineEdit { color: #c62828; }"));
-            row->frequency->setToolTip(hint);
-        } else if (sub_hz) {
-            row->frequency->setStyleSheet(QStringLiteral("QLineEdit { color: #c62828; }"));
-            row->frequency->setToolTip(QStringLiteral("Frequency is below 1 Hz"));
-        } else {
-            row->frequency->setStyleSheet(QString());
+        QString reason = hint;
+        if (reason.isEmpty() && sub_hz) {
+            reason = QStringLiteral("Frequency is below 1 Hz");
         }
+        if (reason.isEmpty()) {
+            reason = QStringLiteral("Could not parse marker frequency");
+        }
+        showFrequencyRejection(*row, reason);
+    }
+}
+
+void MarkerControlWidget::clearFrequencyFeedback(MarkerRow &row)
+{
+    if (row.frequency != nullptr) {
+        row.frequency->setStyleSheet(QString());
+        row.frequency->setToolTip(row.default_tooltip);
+    }
+    if (frequency_error_ != nullptr) {
+        frequency_error_->clear();
+    }
+}
+
+void MarkerControlWidget::showFrequencyRejection(MarkerRow &row, const QString &reason)
+{
+    if (row.frequency != nullptr) {
+        row.frequency->setStyleSheet(QStringLiteral("QLineEdit { color: #c62828; }"));
+        row.frequency->setToolTip(reason);
+    }
+    if (frequency_error_ != nullptr) {
+        frequency_error_->setText(reason);
     }
 }
 

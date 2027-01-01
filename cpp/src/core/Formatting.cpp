@@ -214,11 +214,28 @@ QString frequencyPrefixHint(const QString &text)
         return {};
     }
     const QChar last = token.back();
+    const QString body = token.left(token.size() - 1);
+    bool body_is_number = body.isEmpty();
+    if (!body_is_number) {
+        bool ok = false;
+        static_cast<void>(body.toDouble(&ok));
+        body_is_number = ok;
+    }
+    if (!body_is_number) {
+        return {};
+    }
     if (last == QLatin1Char('K')) {
         return QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo");
     }
     if (last == QLatin1Char('g')) {
         return QStringLiteral("'g' is not a recognized prefix; use 'G' for giga");
+    }
+    if (last == QLatin1Char('k') || last == QLatin1Char('M') || last == QLatin1Char('G')
+        || last == QLatin1Char('m')) {
+        return {};
+    }
+    if (last.isLetter() || last == QChar(0x00B5) || last == QChar(0x03BC)) {
+        return QStringLiteral("'%1' is not a recognized prefix; use k, M, G, or m").arg(last);
     }
     return {};
 }

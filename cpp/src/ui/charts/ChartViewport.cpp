@@ -157,10 +157,9 @@ void ChartViewport::setMaxSpan(double max_x_span, double max_y_span)
 void ChartViewport::setFrequencyAxisLimits(bool enabled)
 {
     // Frequency axes accept 0 Hz, negative limits, and sub-hertz spans so a
-    // user can pull a sweep away from the Y axis. Keep the same tiny floor
-    // used by distance axes; do not clamp the span to 1 Hz.
-    static_cast<void>(enabled);
-    if (min_x_span_ <= 1.0) {
+    // user can pull a sweep away from the Y axis. Distance axes keep the
+    // same tiny floor. Neither path clamps the span to 1 Hz.
+    if (enabled || min_x_span_ <= 1.0) {
         min_x_span_ = 1e-12;
     }
 }

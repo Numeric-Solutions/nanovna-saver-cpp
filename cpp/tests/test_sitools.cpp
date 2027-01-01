@@ -99,6 +99,17 @@ void TestSiTools::strictFrequencyPrefixes()
              QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo"));
     QCOMPARE(nanovna::frequencyPrefixHint(QStringLiteral("5g")),
              QStringLiteral("'g' is not a recognized prefix; use 'G' for giga"));
+    QCOMPARE(nanovna::parseFrequency(QStringLiteral("0.7")), std::int64_t{-1});
+    QVERIFY(nanovna::parseFrequencyHz(QStringLiteral("0.7")).has_value());
+    QCOMPARE(*nanovna::parseFrequencyHz(QStringLiteral("0.7")), 0.7);
+    QCOMPARE(nanovna::parseFrequency(QStringLiteral("5T")), std::int64_t{-1});
+    QCOMPARE(nanovna::parseFrequency(QStringLiteral("5P")), std::int64_t{-1});
+    QCOMPARE(nanovna::parseFrequency(QStringLiteral("5E")), std::int64_t{-1});
+    QCOMPARE(nanovna::parseFrequency(QStringLiteral("5u")), std::int64_t{-1});
+    QCOMPARE(nanovna::frequencyPrefixHint(QStringLiteral("5T")),
+             QStringLiteral("'T' is not a recognized prefix; use k, M, G, or m"));
+    QCOMPARE(nanovna::frequencyPrefixHint(QStringLiteral("5u")),
+             QStringLiteral("'u' is not a recognized prefix; use k, M, G, or m"));
 }
 
 void TestSiTools::extraFormatting()

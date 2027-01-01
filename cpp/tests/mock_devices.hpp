@@ -96,7 +96,6 @@ public:
     std::atomic<int> s11_re_milli{100};
     std::atomic<int> data_reads{0};
     std::atomic<bool> hold_bandwidth{false};
-    std::atomic<bool> in_bandwidth_wait{false};
     std::atomic<int> bandwidth_replies_to_allow{0};
     std::atomic<int> bandwidth_commands{0};
     std::atomic<bool> silence_bandwidth{false};
@@ -264,7 +263,6 @@ public:
 
     void waitForBandwidthReply()
     {
-        in_bandwidth_wait.store(true);
         std::unique_lock<std::mutex> lock(bandwidth_hold_mutex_);
         bandwidth_hold_cv_.wait(lock, [this]() {
             return !hold_bandwidth.load() || bandwidth_replies_to_allow.load() > 0;
@@ -272,7 +270,6 @@ public:
         if (hold_bandwidth.load() && bandwidth_replies_to_allow.load() > 0) {
             bandwidth_replies_to_allow.fetch_sub(1);
         }
-        in_bandwidth_wait.store(false);
     }
 
     void beginDataRead()

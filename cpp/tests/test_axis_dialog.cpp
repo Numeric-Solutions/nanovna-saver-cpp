@@ -659,6 +659,27 @@ void TestAxisDialog::siUnitParsing()
     QCOMPARE(prefix_error, QStringLiteral("'g' is not a recognized prefix; use 'G' for giga"));
     QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5 m"), &value));
     QCOMPARE(value, 5.0);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5 m"), &value, nullptr, true));
+    QCOMPARE(value, 0.005);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5K"), &value));
+    QCOMPARE(value, 5000.0);
+    QString y_prefix_error;
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5K"), &value, &y_prefix_error,
+                                                          false, true));
+    QCOMPARE(y_prefix_error,
+             QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo"));
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5u"), &value, nullptr, false,
+                                                         true));
+    QCOMPARE(value, 5.0e-6);
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5u"), &value, &prefix_error,
+                                                          true));
+    QCOMPARE(prefix_error, QStringLiteral("'u' is not a recognized prefix; use k, M, G, or m"));
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5n"), &value, &prefix_error,
+                                                          true));
+    QCOMPARE(prefix_error, QStringLiteral("'n' is not a recognized prefix; use k, M, G, or m"));
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5p"), &value, &prefix_error,
+                                                          true));
+    QCOMPARE(prefix_error, QStringLiteral("'p' is not a recognized prefix; use k, M, G, or m"));
     QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("500 mm"), &value));
     QCOMPARE(value, 0.5);
     QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("50 ns"), &value));
