@@ -353,13 +353,15 @@ void TestDialogTraceStyle::typedSpinRejectsValueThatDoesNotTake()
         auto *width = dialog != nullptr
                           ? dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"))
                           : nullptr;
-        // 9 is above the line-width maximum, so the spin keeps the previous
-        // visible text. Type those keys without a prefix check and keep the
-        // original assertion that 99 is not accepted. "0" can be typed and is
-        // below the minimum, so typeSpinValue must report that it did not take.
+        // 99 is above the line-width maximum, so the spin keeps the previous
+        // visible text. Type those keys without a prefix check and require
+        // that the rejected typing left the captured width unchanged. "0" can
+        // be typed and is below the minimum, so typeSpinValue must report that
+        // it did not take.
         if (width == nullptr) {
             error = QStringLiteral("missing spin traceLineWidth");
         } else {
+            const double width_before = width->value();
             nanovna::scenario::TypingRequest request;
             request.field.widget = width;
             request.field.name = QStringLiteral("traceLineWidth");
@@ -372,8 +374,10 @@ void TestDialogTraceStyle::typedSpinRejectsValueThatDoesNotTake()
                     width, nanovna::scenario::TypingCommit::Tab, nullptr,
                     QStringLiteral("traceLineWidth"));
             }
-            if (error.isEmpty() && width->value() == 99.0) {
-                error = QStringLiteral("width 99 was accepted");
+            if (error.isEmpty() && width->value() != width_before) {
+                error = QStringLiteral("rejected typing changed the line width from %1 to %2")
+                            .arg(width_before)
+                            .arg(width->value());
             }
             if (error.isEmpty()) {
                 const QString typed =

@@ -1123,9 +1123,9 @@ void TestTypingScenarios::serialBandwidthStaleDeviceInfoRestoresOldValue()
                  "TODO: a late DeviceInfo reply restores the old serialBandwidth after Tab. "
                  "This test assumes the fix is in the panel: SerialControlWidget must keep the "
                  "committed 2000 Hz when that stale reply arrives. A VnaController-side fix that "
-                 "stops emitting the stale reply would fail with \"stale DeviceInfo never "
-                 "arrived\"; adapt the wait to the new reply contract in that case. The fix PR "
-                 "must delete this QEXPECT_FAIL and keep the QVERIFY2.",
+                 "stops emitting the stale reply would fail with \"stale DeviceInfo with 201 "
+                 "points and 1000 Hz never arrived\"; adapt the wait to the new reply contract "
+                 "in that case. The fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
                  Continue);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
