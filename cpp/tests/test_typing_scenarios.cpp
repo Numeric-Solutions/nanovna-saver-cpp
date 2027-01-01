@@ -35,6 +35,7 @@
 #include "ui/dialogs/CalibrationDialog.hpp"
 #include "ui/dialogs/MarkerStyleDialog.hpp"
 #include "ui/dialogs/TraceStyleDialog.hpp"
+#include "session/SessionSettings.hpp"
 #include "ui/main_window.hpp"
 #include "ui/panels/SweepControlWidget.hpp"
 
@@ -48,6 +49,7 @@
 #include <QLocale>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSettings>
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QSpinBox>
@@ -152,9 +154,22 @@ private slots:
     void axisFrequencyMillimetresAreNotMilliHz();
     void axisRejectedEditKeepsZoomAndAppliedLimit();
     void axisYZoomKeepsRejectedXError();
+    void axisReloadedRejectedFieldClearsError();
+    void axisFocusedRejectedFieldKeepsErrorWhenOtherAxisMoves();
     void markerFrequencyErrorClearsWhenMarkerRemoved();
     void axisRightYRejectsUppercaseK();
     void axisYErrorClearsOnValidEditAndAutoRange();
+    void axisRightYErrorClearsOnValidEditAndAutoRange();
+    void axisYRejectedEditKeepsZoom();
+    void axisRightYRejectedEditKeepsZoom();
+    void axisRejectedOkShowsReasonAndSwitchesTab();
+    void axisRejectedOkKeepsYRightYAndCancelRestores();
+    void axisYRejectsTrailingExponentOnCommit();
+    void axisSiblingEditClearsStalePrefixError();
+    void axisMouseApplyKeepsRejectedReason();
+    void axisDistanceRejectsTrailingExponentOnCommit();
+    void axisRejectedOkRightYAndEnterRestore();
+    void axisGeneralRejectMessageClearsOnValidEdit();
     void calibrationTyping_data();
     void calibrationTyping();
     void replaySweepDoesNotClobberTypedStart();
@@ -174,6 +189,79 @@ QStringList prefixVisibles(const QString &text, const QString &suffix = {})
 VnaController *controllerOf(MainWindow &window)
 {
     return window.findChild<VnaController *>();
+}
+
+struct AxisDialogUi {
+    std::unique_ptr<MainWindow> window;
+    AxisSettingsDialog *dialog = nullptr;
+    nanovna::ChartWidget *chart = nullptr;
+};
+
+QString openAxisDialogUi(AxisDialogUi *ui, int pane = kAxisPaneLogMag, bool right_y = false)
+{
+    if (ui == nullptr) {
+        return QStringLiteral("axis dialog ui missing");
+    }
+    ui->window = makeScenarioWindow();
+    auto *controller = ui->window ? controllerOf(*ui->window) : nullptr;
+    if (controller == nullptr) {
+        return QStringLiteral("VnaController missing");
+    }
+    controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+    QApplication::processEvents();
+    if (right_y) {
+        const QString overlay = setLogMagOverlay(*ui->window, OverlaySignal::S11Swr, OverlayAxis::RightY);
+        if (!overlay.isEmpty()) {
+            return overlay;
+        }
+    }
+    QString error = openAxisSettingsFromView(*ui->window);
+    if (!error.isEmpty()) {
+        return error;
+    }
+    ui->dialog = ui->window->findChild<AxisSettingsDialog *>();
+    if (pane != kAxisPaneLogMag) {
+        error = selectAxisChartPane(ui->dialog, pane);
+        if (!error.isEmpty()) {
+            return error;
+        }
+    }
+    ui->chart = ui->window->chartPane(pane);
+    if (ui->dialog == nullptr || ui->chart == nullptr) {
+        return QStringLiteral("Axis Settings dialog or chart missing");
+    }
+    return {};
+}
+
+QString typeAxisText(QLineEdit *edit, const QString &text, const QString &name)
+{
+    TypingRequest request;
+    request.field.widget = edit;
+    request.field.name = name;
+    request.text = text;
+    request.expected_visible = prefixVisibles(text);
+    request.require_committed_unchanged = false;
+    return typeOneKeyAtATime(request);
+}
+
+QString commitAxisText(QLineEdit *edit, const QString &text, const QString &name)
+{
+    const QString typed = typeAxisText(edit, text, name);
+    if (!typed.isEmpty()) {
+        return typed;
+    }
+    return commitTypedField(edit, TypingCommit::Tab, nullptr, name);
+}
+
+QString mouseClickNamed(QWidget *root, const QString &object_name)
+{
+    auto *widget = root != nullptr ? root->findChild<QWidget *>(object_name) : nullptr;
+    if (widget == nullptr) {
+        return QStringLiteral("missing widget %1").arg(object_name);
+    }
+    QTest::mouseClick(widget, Qt::LeftButton);
+    QApplication::processEvents();
+    return {};
 }
 
 SweepControlWidget *sweepPanel(MainWindow &window)
@@ -3073,6 +3161,9 @@ void TestTypingScenarios::axisFrequencyRejectsFiveKThenOkKeepsPreviousLimit()
         auto *ok = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsOk"));
         error = nanovna::scenario::clickWidget(ok, QStringLiteral("axisSettingsOk"));
     }
+    if (error.isEmpty() && (dialog == nullptr || !dialog->isVisible())) {
+        error = QStringLiteral("Axis Settings closed after OK rejected '5K'");
+    }
     if (error.isEmpty() && chart->viewport().xMin() != -2.0e7) {
         error = QStringLiteral("OK committed %1 Hz after rejected '5K', expected -20000000")
                     .arg(chart->viewport().xMin(), 0, 'g', 17);
@@ -3447,13 +3538,29 @@ void TestTypingScenarios::axisFrequencyRejectsTrailingExponentOnCommit()
         auto *ok = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsOk"));
         error = nanovna::scenario::clickWidget(ok, QStringLiteral("axisSettingsOk"));
     }
+    if (error.isEmpty() && (dialog == nullptr || !dialog->isVisible())) {
+        error = QStringLiteral("Axis Settings closed after OK rejected '5E'");
+    }
     if (error.isEmpty() && range_error->text() != exponent_hint) {
         error = QStringLiteral("axisRangeError shows '%1' after OK on '5E', expected the E hint")
                     .arg(range_error->text());
     }
+    if (error.isEmpty() && (range_error == nullptr || !range_error->isVisible())) {
+        error = QStringLiteral("axisRangeError was not visible after OK rejected '5E'");
+    }
+    if (error.isEmpty() && xmin->text() == QStringLiteral("5E")) {
+        error = QStringLiteral("axisXMin still shows '5E' after OK rejected it");
+    }
     if (error.isEmpty() && chart->viewport().xMin() != -2.0e7) {
         error = QStringLiteral("OK committed %1 Hz after '5E', expected -20000000")
                     .arg(chart->viewport().xMin(), 0, 'g', 17);
+    }
+    if (error.isEmpty()) {
+        auto *ok = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsOk"));
+        error = nanovna::scenario::clickWidget(ok, QStringLiteral("axisSettingsOk"));
+    }
+    if (error.isEmpty() && dialog != nullptr && dialog->isVisible()) {
+        error = QStringLiteral("second OK did not close Axis Settings after the restored field");
     }
     if (error.isEmpty()) {
         error = openAxisSettingsFromView(*window);
@@ -3524,6 +3631,36 @@ void TestTypingScenarios::axisFrequencyRejectsTrailingExponentOnCommit()
         error = QStringLiteral("axisXMin committed %1 Hz for '1e6', expected 1000000")
                     .arg(chart->viewport().xMin(), 0, 'g', 17);
     }
+    if (error.isEmpty()) {
+        error = commit_x(xmin, QStringLiteral("-20M"), QStringLiteral("axisXMin"));
+    }
+    if (error.isEmpty()) {
+        TypingRequest request;
+        request.field.widget = xmin;
+        request.field.name = QStringLiteral("axisXMin");
+        request.text = QStringLiteral("5E");
+        request.expected_visible = prefixVisibles(QStringLiteral("5E"));
+        request.require_committed_unchanged = false;
+        error = typeOneKeyAtATime(request);
+    }
+    if (error.isEmpty()) {
+        QTest::keyClick(xmin, Qt::Key_Return);
+        QApplication::processEvents();
+    }
+    if (error.isEmpty() && (dialog == nullptr || !dialog->isVisible())) {
+        error = QStringLiteral("Axis Settings closed after Enter rejected '5E'");
+    }
+    if (error.isEmpty() && range_error->text() != exponent_hint) {
+        error = QStringLiteral("axisRangeError shows '%1' after Enter on '5E', expected the E hint")
+                    .arg(range_error->text());
+    }
+    if (error.isEmpty() && chart->viewport().xMin() != -2.0e7) {
+        error = QStringLiteral("Enter committed %1 Hz after '5E', expected -20000000")
+                    .arg(chart->viewport().xMin(), 0, 'g', 17);
+    }
+    if (error.isEmpty() && xmin->text() == QStringLiteral("5E")) {
+        error = QStringLiteral("axisXMin still shows '5E' after Enter rejected it");
+    }
     closeAndDestroy(window);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
@@ -3548,7 +3685,11 @@ void TestTypingScenarios::axisFrequencyMillimetresAreNotMilliHz()
                                      : nullptr;
     auto *xmin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
     auto *xmax = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax")) : nullptr;
-    if (error.isEmpty() && (chart == nullptr || auto_x == nullptr || xmin == nullptr || xmax == nullptr)) {
+    auto *range_error =
+        dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisRangeError")) : nullptr;
+    if (error.isEmpty()
+        && (chart == nullptr || auto_x == nullptr || xmin == nullptr || xmax == nullptr
+            || range_error == nullptr)) {
         error = QStringLiteral("Axis Settings millimetre editors missing");
     }
     if (error.isEmpty()) {
@@ -3583,6 +3724,12 @@ void TestTypingScenarios::axisFrequencyMillimetresAreNotMilliHz()
         error = QStringLiteral("frequency axisXMin left %1 Hz after '5MM', expected -20000000")
                     .arg(chart->viewport().xMin(), 0, 'g', 17);
     }
+    const QString millimetre_hint =
+        QStringLiteral("'mm' is not a frequency unit; use m for milli or M for mega");
+    if (error.isEmpty() && range_error->text() != millimetre_hint) {
+        error = QStringLiteral("axisRangeError shows '%1' after '5MM', expected the mm hint")
+                    .arg(range_error->text());
+    }
     if (error.isEmpty()) {
         error = commit_x(xmin, QStringLiteral("5mm"), QStringLiteral("axisXMin"));
     }
@@ -3592,6 +3739,10 @@ void TestTypingScenarios::axisFrequencyMillimetresAreNotMilliHz()
     if (error.isEmpty() && chart->viewport().xMin() != -2.0e7) {
         error = QStringLiteral("frequency axisXMin left %1 Hz after '5mm', expected -20000000")
                     .arg(chart->viewport().xMin(), 0, 'g', 17);
+    }
+    if (error.isEmpty() && range_error->text() != millimetre_hint) {
+        error = QStringLiteral("axisRangeError shows '%1' after '5mm', expected the mm hint")
+                    .arg(range_error->text());
     }
     if (error.isEmpty()) {
         error = selectAxisChartPane(dialog, kAxisPaneTdr);
@@ -3772,6 +3923,130 @@ void TestTypingScenarios::axisRejectedEditKeepsZoomAndAppliedLimit()
                     .arg(chart->viewport().xMin(), 0, 'g', 17);
     }
     closeAndDestroy(window);
+
+    const auto apply_keeping_focus = [&](const QString &rejected) -> QString {
+        QString apply_error;
+        window = makeScenarioWindow();
+        controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            apply_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (apply_error.isEmpty()) {
+            apply_error = openAxisSettingsFromView(*window);
+        }
+        dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+        auto_x = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"))
+                                   : nullptr;
+        xmin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+        xmax = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax")) : nullptr;
+        if (apply_error.isEmpty()
+            && (chart == nullptr || auto_x == nullptr || xmin == nullptr || xmax == nullptr)) {
+            apply_error = QStringLiteral("Axis Settings focused-Apply editors missing");
+        }
+        if (apply_error.isEmpty()) {
+            apply_error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
+        }
+        const auto commit_focused = [&](QLineEdit *edit, const QString &text, const QString &name) -> QString {
+            TypingRequest request;
+            request.field.widget = edit;
+            request.field.name = name;
+            request.text = text;
+            request.expected_visible = prefixVisibles(text);
+            request.require_committed_unchanged = false;
+            QString typed = typeOneKeyAtATime(request);
+            if (!typed.isEmpty()) {
+                return typed;
+            }
+            return commitTypedField(edit, TypingCommit::Tab, nullptr, name);
+        };
+        if (apply_error.isEmpty()) {
+            apply_error = commit_focused(xmax, QStringLiteral("40M"), QStringLiteral("axisXMax"));
+        }
+        if (apply_error.isEmpty()) {
+            apply_error = commit_focused(xmin, QStringLiteral("-20M"), QStringLiteral("axisXMin"));
+        }
+        if (apply_error.isEmpty()) {
+            TypingRequest request;
+            request.field.widget = xmin;
+            request.field.name = QStringLiteral("axisXMin");
+            request.text = QStringLiteral("3M");
+            request.expected_visible = prefixVisibles(QStringLiteral("3M"));
+            request.require_committed_unchanged = false;
+            apply_error = typeOneKeyAtATime(request);
+        }
+        if (apply_error.isEmpty() && (xmin == nullptr || !xmin->hasFocus())) {
+            apply_error = QStringLiteral("axisXMin lost focus before focused Apply");
+        }
+        if (apply_error.isEmpty()) {
+            auto *apply = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsApply"));
+            if (apply == nullptr) {
+                apply_error = QStringLiteral("axisSettingsApply missing");
+            } else {
+                apply->click();
+                QApplication::processEvents();
+            }
+        }
+        if (apply_error.isEmpty() && (xmin == nullptr || !xmin->hasFocus())) {
+            apply_error = QStringLiteral("axisXMin lost focus after apply->click()");
+        }
+        if (apply_error.isEmpty() && chart->viewport().xMin() != 3.0e6) {
+            apply_error = QStringLiteral("focused Apply committed %1 Hz for '3M', expected 3000000")
+                              .arg(chart->viewport().xMin(), 0, 'g', 17);
+        }
+        if (apply_error.isEmpty()) {
+            TypingRequest request;
+            request.field.widget = xmin;
+            request.field.name = QStringLiteral("axisXMin");
+            request.text = rejected;
+            request.expected_visible = prefixVisibles(rejected);
+            request.require_committed_unchanged = false;
+            apply_error = typeOneKeyAtATime(request);
+        }
+        if (apply_error.isEmpty() && rejected == QStringLiteral("5E")) {
+            auto *apply = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsApply"));
+            if (apply == nullptr) {
+                apply_error = QStringLiteral("axisSettingsApply missing for '5E'");
+            } else {
+                apply->click();
+                QApplication::processEvents();
+            }
+        }
+        if (apply_error.isEmpty() && rejected == QStringLiteral("5E")) {
+            auto *range_error = dialog->findChild<QLabel *>(QStringLiteral("axisRangeError"));
+            if (range_error == nullptr
+                || range_error->text()
+                    != QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m")) {
+                apply_error = QStringLiteral("focused Apply left axisRangeError '%1' after '5E'")
+                                  .arg(range_error != nullptr ? range_error->text()
+                                                              : QStringLiteral("<missing>"));
+            }
+        }
+        if (apply_error.isEmpty() && chart->viewport().xMin() != 3.0e6) {
+            apply_error = QStringLiteral("rejected '%1' after focused Apply left %2 Hz, expected 3000000")
+                              .arg(rejected)
+                              .arg(chart->viewport().xMin(), 0, 'g', 17);
+        }
+        if (apply_error.isEmpty()) {
+            apply_error = nanovna::scenario::closeAxisSettingsDialog(
+                dialog, nanovna::scenario::AxisSettingsClosePath::CancelButton);
+        }
+        if (apply_error.isEmpty() && chart->viewport().xMin() != 3.0e6) {
+            apply_error = QStringLiteral("Cancel after focused Apply left %1 Hz, expected 3000000")
+                              .arg(chart->viewport().xMin(), 0, 'g', 17);
+        }
+        closeAndDestroy(window);
+        return apply_error;
+    };
+    if (error.isEmpty()) {
+        error = apply_keeping_focus(QStringLiteral("5K"));
+    }
+    if (error.isEmpty()) {
+        error = apply_keeping_focus(QStringLiteral("5E"));
+    }
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -3838,6 +4113,584 @@ void TestTypingScenarios::axisYZoomKeepsRejectedXError()
         error = QStringLiteral("axisXMin shows '%1' after Y drag, expected '5K'").arg(xmin->text());
     }
     closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::axisReloadedRejectedFieldClearsError()
+{
+    const QString kilo_hint =
+        QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo");
+    const QString exponent_hint =
+        QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m");
+    QString error;
+
+    const auto reload_x = [&](const QString &rejected, const QString &hint) -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        auto *auto_x = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"))
+                                         : nullptr;
+        auto *xmin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+        auto *xmax = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax")) : nullptr;
+        auto *range_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisRangeError")) : nullptr;
+        if (case_error.isEmpty()
+            && (auto_x == nullptr || xmin == nullptr || xmax == nullptr || range_error == nullptr)) {
+            case_error = QStringLiteral("Axis Settings X reload widgets missing");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
+        }
+        if (case_error.isEmpty()) {
+            TypingRequest request;
+            request.field.widget = xmin;
+            request.field.name = QStringLiteral("axisXMin");
+            request.text = rejected;
+            request.expected_visible = prefixVisibles(rejected);
+            request.require_committed_unchanged = false;
+            case_error = typeOneKeyAtATime(request);
+            if (case_error.isEmpty()) {
+                case_error = commitTypedField(xmin, TypingCommit::Tab, nullptr, QStringLiteral("axisXMin"));
+            }
+        }
+        if (case_error.isEmpty() && range_error->text() != hint) {
+            case_error = QStringLiteral("axisRangeError shows '%1' after '%2'")
+                             .arg(range_error->text(), rejected);
+        }
+        if (case_error.isEmpty() && (xmax == nullptr || !xmax->hasFocus())) {
+            case_error = QStringLiteral("Tab did not move focus to axisXMax");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::wheelZoomLogMag(*window);
+        }
+        if (case_error.isEmpty() && xmin->text() == rejected) {
+            case_error = QStringLiteral("axisXMin still shows '%1' after the X zoom reload").arg(rejected);
+        }
+        if (case_error.isEmpty() && !range_error->text().isEmpty()) {
+            case_error = QStringLiteral("axisRangeError still shows '%1' after the rejected X field reloaded")
+                             .arg(range_error->text());
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    const auto reload_y = [&]() -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(dialog, 1, QStringLiteral("Y-Axis"));
+        }
+        auto *auto_y = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"))
+                                         : nullptr;
+        auto *ymin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin")) : nullptr;
+        auto *ymax = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax")) : nullptr;
+        auto *y_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisYRangeError")) : nullptr;
+        if (case_error.isEmpty()
+            && (auto_y == nullptr || ymin == nullptr || ymax == nullptr || y_error == nullptr)) {
+            case_error = QStringLiteral("Axis Settings Y reload widgets missing");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::setCheckBox(auto_y, false, QStringLiteral("axisAutoRangeY"));
+        }
+        if (case_error.isEmpty()) {
+            TypingRequest request;
+            request.field.widget = ymin;
+            request.field.name = QStringLiteral("axisYMin");
+            request.text = QStringLiteral("5K");
+            request.expected_visible = prefixVisibles(QStringLiteral("5K"));
+            request.require_committed_unchanged = false;
+            case_error = typeOneKeyAtATime(request);
+            if (case_error.isEmpty()) {
+                case_error = commitTypedField(ymin, TypingCommit::Tab, nullptr, QStringLiteral("axisYMin"));
+            }
+        }
+        if (case_error.isEmpty() && y_error->text() != kilo_hint) {
+            case_error = QStringLiteral("axisYRangeError shows '%1' after Y '5K'").arg(y_error->text());
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::wheelZoomLogMagYAxis(*window);
+        }
+        if (case_error.isEmpty() && ymin->text() == QStringLiteral("5K")) {
+            case_error = QStringLiteral("axisYMin still shows '5K' after the Y zoom reload");
+        }
+        if (case_error.isEmpty() && !y_error->text().isEmpty()) {
+            case_error = QStringLiteral("axisYRangeError still shows '%1' after the rejected Y field reloaded")
+                             .arg(y_error->text());
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    const auto reload_right_y = [&]() -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = setLogMagOverlay(*window, OverlaySignal::S11Swr, OverlayAxis::RightY);
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(dialog, 2, QStringLiteral("Right Y-Axis"));
+        }
+        auto *auto_right =
+            dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeRightY"))
+                              : nullptr;
+        auto *ymin =
+            dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMin")) : nullptr;
+        auto *ymax =
+            dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMax")) : nullptr;
+        auto *right_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisRightYRangeError"))
+                              : nullptr;
+        if (case_error.isEmpty()
+            && (auto_right == nullptr || ymin == nullptr || ymax == nullptr || right_error == nullptr)) {
+            case_error = QStringLiteral("Right Y reload widgets missing");
+        }
+        if (case_error.isEmpty() && auto_right->isChecked()) {
+            case_error =
+                nanovna::scenario::setCheckBox(auto_right, false, QStringLiteral("axisAutoRangeRightY"));
+        }
+        if (case_error.isEmpty()) {
+            TypingRequest request;
+            request.field.widget = ymin;
+            request.field.name = QStringLiteral("axisRightYMin");
+            request.text = QStringLiteral("5K");
+            request.expected_visible = prefixVisibles(QStringLiteral("5K"));
+            request.require_committed_unchanged = false;
+            case_error = typeOneKeyAtATime(request);
+            if (case_error.isEmpty()) {
+                case_error =
+                    commitTypedField(ymin, TypingCommit::Tab, nullptr, QStringLiteral("axisRightYMin"));
+            }
+        }
+        if (case_error.isEmpty() && right_error->text() != kilo_hint) {
+            case_error = QStringLiteral("axisRightYRangeError shows '%1' after Right Y '5K'")
+                             .arg(right_error->text());
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::wheelZoomLogMagRightYAxis(*window);
+        }
+        if (case_error.isEmpty() && ymin->text() == QStringLiteral("5K")) {
+            case_error = QStringLiteral("axisRightYMin still shows '5K' after the Right Y zoom reload");
+        }
+        if (case_error.isEmpty() && !right_error->text().isEmpty()) {
+            case_error =
+                QStringLiteral("axisRightYRangeError still shows '%1' after the rejected Right Y field reloaded")
+                    .arg(right_error->text());
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    error = reload_x(QStringLiteral("5K"), kilo_hint);
+    if (error.isEmpty()) {
+        error = reload_x(QStringLiteral("5E"), exponent_hint);
+    }
+    if (error.isEmpty()) {
+        error = reload_y();
+    }
+    if (error.isEmpty()) {
+        error = reload_right_y();
+    }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::axisFocusedRejectedFieldKeepsErrorWhenOtherAxisMoves()
+{
+    const QString kilo_hint =
+        QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo");
+    const QString exponent_hint =
+        QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m");
+    QString error;
+
+    const auto keep_y = [&]() -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(dialog, 1, QStringLiteral("Y-Axis"));
+        }
+        auto *auto_y = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"))
+                                         : nullptr;
+        auto *ymin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin")) : nullptr;
+        auto *y_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisYRangeError")) : nullptr;
+        if (case_error.isEmpty() && (auto_y == nullptr || ymin == nullptr || y_error == nullptr)) {
+            case_error = QStringLiteral("Y keep-error widgets missing");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::setCheckBox(auto_y, false, QStringLiteral("axisAutoRangeY"));
+        }
+        if (case_error.isEmpty()) {
+            TypingRequest request;
+            request.field.widget = ymin;
+            request.field.name = QStringLiteral("axisYMin");
+            request.text = QStringLiteral("5K");
+            request.expected_visible = prefixVisibles(QStringLiteral("5K"));
+            request.require_committed_unchanged = false;
+            case_error = typeOneKeyAtATime(request);
+        }
+        if (case_error.isEmpty() && y_error->text() != kilo_hint) {
+            case_error = QStringLiteral("axisYRangeError shows '%1' after Y '5K'").arg(y_error->text());
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::dragLogMagXAxis(*window);
+        }
+        if (case_error.isEmpty() && y_error->text() != kilo_hint) {
+            case_error = QStringLiteral("X drag cleared axisYRangeError, now '%1'").arg(y_error->text());
+        }
+        if (case_error.isEmpty() && ymin->text() != QStringLiteral("5K")) {
+            case_error = QStringLiteral("axisYMin shows '%1' after X drag, expected '5K'").arg(ymin->text());
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    const auto keep_right_y = [&]() -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = setLogMagOverlay(*window, OverlaySignal::S11Swr, OverlayAxis::RightY);
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(dialog, 2, QStringLiteral("Right Y-Axis"));
+        }
+        auto *auto_right =
+            dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeRightY"))
+                              : nullptr;
+        auto *ymin =
+            dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMin")) : nullptr;
+        auto *right_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisRightYRangeError"))
+                              : nullptr;
+        if (case_error.isEmpty() && (auto_right == nullptr || ymin == nullptr || right_error == nullptr)) {
+            case_error = QStringLiteral("Right Y keep-error widgets missing");
+        }
+        if (case_error.isEmpty() && auto_right->isChecked()) {
+            case_error =
+                nanovna::scenario::setCheckBox(auto_right, false, QStringLiteral("axisAutoRangeRightY"));
+        }
+        if (case_error.isEmpty()) {
+            TypingRequest request;
+            request.field.widget = ymin;
+            request.field.name = QStringLiteral("axisRightYMin");
+            request.text = QStringLiteral("5K");
+            request.expected_visible = prefixVisibles(QStringLiteral("5K"));
+            request.require_committed_unchanged = false;
+            case_error = typeOneKeyAtATime(request);
+        }
+        if (case_error.isEmpty() && right_error->text() != kilo_hint) {
+            case_error = QStringLiteral("axisRightYRangeError shows '%1' after Right Y '5K'")
+                             .arg(right_error->text());
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::dragLogMagYAxis(*window);
+        }
+        if (case_error.isEmpty() && right_error->text() != kilo_hint) {
+            case_error = QStringLiteral("Y drag cleared axisRightYRangeError, now '%1'")
+                             .arg(right_error->text());
+        }
+        if (case_error.isEmpty() && ymin->text() != QStringLiteral("5K")) {
+            case_error =
+                QStringLiteral("axisRightYMin shows '%1' after Y drag, expected '5K'").arg(ymin->text());
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    const auto keep_x_own_zoom = [&]() -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        auto *auto_x = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"))
+                                         : nullptr;
+        auto *xmin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+        auto *range_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisRangeError")) : nullptr;
+        if (case_error.isEmpty() && (auto_x == nullptr || xmin == nullptr || range_error == nullptr)) {
+            case_error = QStringLiteral("X keep-error widgets missing");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
+        }
+        if (case_error.isEmpty()) {
+            TypingRequest request;
+            request.field.widget = xmin;
+            request.field.name = QStringLiteral("axisXMin");
+            request.text = QStringLiteral("5K");
+            request.expected_visible = prefixVisibles(QStringLiteral("5K"));
+            request.require_committed_unchanged = false;
+            case_error = typeOneKeyAtATime(request);
+        }
+        if (case_error.isEmpty() && range_error->text() != kilo_hint) {
+            case_error = QStringLiteral("axisRangeError shows '%1' after X '5K'").arg(range_error->text());
+        }
+        if (case_error.isEmpty() && (xmin == nullptr || !xmin->hasFocus())) {
+            case_error = QStringLiteral("axisXMin lost focus before the X zoom");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::wheelZoomLogMag(*window);
+        }
+        if (case_error.isEmpty() && (xmin == nullptr || !xmin->hasFocus())) {
+            case_error = QStringLiteral("axisXMin lost focus after the X zoom");
+        }
+        if (case_error.isEmpty() && range_error->text() != kilo_hint) {
+            case_error = QStringLiteral("X zoom cleared axisRangeError, now '%1'").arg(range_error->text());
+        }
+        if (case_error.isEmpty() && xmin->text() != QStringLiteral("5K")) {
+            case_error = QStringLiteral("axisXMin shows '%1' after X zoom, expected '5K'").arg(xmin->text());
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    const auto keep_y_own_zoom = [&]() -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(dialog, 1, QStringLiteral("Y-Axis"));
+        }
+        auto *auto_y = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"))
+                                         : nullptr;
+        auto *ymin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin")) : nullptr;
+        auto *y_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisYRangeError")) : nullptr;
+        if (case_error.isEmpty() && (auto_y == nullptr || ymin == nullptr || y_error == nullptr)) {
+            case_error = QStringLiteral("Y keep-error widgets missing");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::setCheckBox(auto_y, false, QStringLiteral("axisAutoRangeY"));
+        }
+        if (case_error.isEmpty()) {
+            TypingRequest request;
+            request.field.widget = ymin;
+            request.field.name = QStringLiteral("axisYMin");
+            request.text = QStringLiteral("5K");
+            request.expected_visible = prefixVisibles(QStringLiteral("5K"));
+            request.require_committed_unchanged = false;
+            case_error = typeOneKeyAtATime(request);
+        }
+        if (case_error.isEmpty() && y_error->text() != kilo_hint) {
+            case_error = QStringLiteral("axisYRangeError shows '%1' after Y '5K'").arg(y_error->text());
+        }
+        if (case_error.isEmpty() && (ymin == nullptr || !ymin->hasFocus())) {
+            case_error = QStringLiteral("axisYMin lost focus before the Y zoom");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::wheelZoomLogMagYAxis(*window);
+        }
+        if (case_error.isEmpty() && (ymin == nullptr || !ymin->hasFocus())) {
+            case_error = QStringLiteral("axisYMin lost focus after the Y zoom");
+        }
+        if (case_error.isEmpty() && y_error->text() != kilo_hint) {
+            case_error = QStringLiteral("Y zoom cleared axisYRangeError, now '%1'").arg(y_error->text());
+        }
+        if (case_error.isEmpty() && ymin->text() != QStringLiteral("5K")) {
+            case_error = QStringLiteral("axisYMin shows '%1' after Y zoom, expected '5K'").arg(ymin->text());
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    const auto keep_own_zoom_5e = [&](bool y_axis) -> QString {
+        AxisDialogUi ui;
+        QString case_error = openAxisDialogUi(&ui);
+        if (case_error.isEmpty() && y_axis) {
+            case_error = selectAxisTab(ui.dialog, 1, QStringLiteral("Y-Axis"));
+        }
+        auto *auto_box = ui.dialog != nullptr
+                             ? ui.dialog->findChild<QCheckBox *>(y_axis ? QStringLiteral("axisAutoRangeY")
+                                                                       : QStringLiteral("axisAutoRangeX"))
+                             : nullptr;
+        auto *edit = ui.dialog != nullptr
+                         ? ui.dialog->findChild<QLineEdit *>(y_axis ? QStringLiteral("axisYMin")
+                                                                   : QStringLiteral("axisXMin"))
+                         : nullptr;
+        auto *label = ui.dialog != nullptr
+                          ? ui.dialog->findChild<QLabel *>(y_axis ? QStringLiteral("axisYRangeError")
+                                                                 : QStringLiteral("axisRangeError"))
+                          : nullptr;
+        if (case_error.isEmpty() && (auto_box == nullptr || edit == nullptr || label == nullptr)) {
+            case_error = QStringLiteral("5E own-zoom widgets missing");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::setCheckBox(
+                auto_box, false, y_axis ? QStringLiteral("axisAutoRangeY") : QStringLiteral("axisAutoRangeX"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = commitAxisText(edit, QStringLiteral("5E"),
+                                        y_axis ? QStringLiteral("axisYMin") : QStringLiteral("axisXMin"));
+        }
+        if (case_error.isEmpty() && label->text() != exponent_hint) {
+            case_error = QStringLiteral("%1 shows '%2' after '5E'")
+                             .arg(y_axis ? QStringLiteral("axisYRangeError") : QStringLiteral("axisRangeError"),
+                                  label->text());
+        }
+        if (case_error.isEmpty()) {
+            QTest::keyClick(edit, Qt::Key_Backtab);
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty() && (edit == nullptr || !edit->hasFocus())) {
+            edit->setFocus();
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty() && (edit == nullptr || !edit->hasFocus())) {
+            case_error = QStringLiteral("%1 lost focus before the own-axis zoom")
+                             .arg(y_axis ? QStringLiteral("axisYMin") : QStringLiteral("axisXMin"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = y_axis ? nanovna::scenario::wheelZoomLogMagYAxis(*ui.window)
+                                : nanovna::scenario::wheelZoomLogMag(*ui.window);
+        }
+        if (case_error.isEmpty() && label->text() != exponent_hint) {
+            case_error = QStringLiteral("own-axis zoom cleared the 5E message, now '%1'").arg(label->text());
+        }
+        if (case_error.isEmpty() && edit->text() != QStringLiteral("5E")) {
+            case_error = QStringLiteral("%1 shows '%2' after own-axis zoom, expected '5E'")
+                             .arg(y_axis ? QStringLiteral("axisYMin") : QStringLiteral("axisXMin"), edit->text());
+        }
+        closeAndDestroy(ui.window);
+        return case_error;
+    };
+
+    const auto keep_right_y_own_zoom = [&]() -> QString {
+        AxisDialogUi ui;
+        QString case_error = openAxisDialogUi(&ui, kAxisPaneLogMag, true);
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(ui.dialog, 2, QStringLiteral("Right Y-Axis"));
+        }
+        auto *auto_right =
+            ui.dialog != nullptr ? ui.dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeRightY"))
+                                 : nullptr;
+        auto *ymin =
+            ui.dialog != nullptr ? ui.dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMin")) : nullptr;
+        auto *right_error =
+            ui.dialog != nullptr ? ui.dialog->findChild<QLabel *>(QStringLiteral("axisRightYRangeError"))
+                                 : nullptr;
+        if (case_error.isEmpty() && (auto_right == nullptr || ymin == nullptr || right_error == nullptr)) {
+            case_error = QStringLiteral("Right Y own-zoom widgets missing");
+        }
+        if (case_error.isEmpty() && auto_right->isChecked()) {
+            case_error =
+                nanovna::scenario::setCheckBox(auto_right, false, QStringLiteral("axisAutoRangeRightY"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = typeAxisText(ymin, QStringLiteral("5K"), QStringLiteral("axisRightYMin"));
+        }
+        if (case_error.isEmpty() && right_error->text() != kilo_hint) {
+            case_error = QStringLiteral("axisRightYRangeError shows '%1' after Right Y '5K'")
+                             .arg(right_error->text());
+        }
+        if (case_error.isEmpty() && (ymin == nullptr || !ymin->hasFocus())) {
+            case_error = QStringLiteral("axisRightYMin lost focus before the Right Y zoom");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::wheelZoomLogMagRightYAxis(*ui.window);
+        }
+        if (case_error.isEmpty() && right_error->text() != kilo_hint) {
+            case_error = QStringLiteral("Right Y zoom cleared axisRightYRangeError, now '%1'")
+                             .arg(right_error->text());
+        }
+        if (case_error.isEmpty() && ymin->text() != QStringLiteral("5K")) {
+            case_error =
+                QStringLiteral("axisRightYMin shows '%1' after Right Y zoom, expected '5K'").arg(ymin->text());
+        }
+        closeAndDestroy(ui.window);
+        return case_error;
+    };
+
+    error = keep_y();
+    if (error.isEmpty()) {
+        error = keep_right_y();
+    }
+    if (error.isEmpty()) {
+        error = keep_x_own_zoom();
+    }
+    if (error.isEmpty()) {
+        error = keep_y_own_zoom();
+    }
+    if (error.isEmpty()) {
+        error = keep_own_zoom_5e(false);
+    }
+    if (error.isEmpty()) {
+        error = keep_own_zoom_5e(true);
+    }
+    if (error.isEmpty()) {
+        error = keep_right_y_own_zoom();
+    }
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -4017,6 +4870,237 @@ void TestTypingScenarios::axisYErrorClearsOnValidEditAndAutoRange()
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
+void TestTypingScenarios::axisRightYErrorClearsOnValidEditAndAutoRange()
+{
+    const QString kilo_hint =
+        QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo");
+    QString error;
+    auto window = makeScenarioWindow();
+    auto *controller = window ? controllerOf(*window) : nullptr;
+    if (controller == nullptr) {
+        error = QStringLiteral("VnaController missing");
+    } else {
+        controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+        QApplication::processEvents();
+    }
+    if (error.isEmpty()) {
+        error = setLogMagOverlay(*window, OverlaySignal::S11Swr, OverlayAxis::RightY);
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+    if (error.isEmpty()) {
+        error = selectAxisTab(dialog, 2, QStringLiteral("Right Y-Axis"));
+    }
+    auto *auto_right =
+        dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeRightY"))
+                          : nullptr;
+    auto *ymin =
+        dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMin")) : nullptr;
+    auto *right_error =
+        dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisRightYRangeError"))
+                          : nullptr;
+    if (error.isEmpty() && (auto_right == nullptr || ymin == nullptr || right_error == nullptr)) {
+        error = QStringLiteral("Right Y error widgets missing");
+    }
+    if (error.isEmpty() && auto_right->isChecked()) {
+        error = nanovna::scenario::setCheckBox(auto_right, false, QStringLiteral("axisAutoRangeRightY"));
+    }
+    const auto type_right = [&](const QString &text) -> QString {
+        TypingRequest request;
+        request.field.widget = ymin;
+        request.field.name = QStringLiteral("axisRightYMin");
+        request.text = text;
+        request.expected_visible = prefixVisibles(text);
+        request.require_committed_unchanged = false;
+        QString typed = typeOneKeyAtATime(request);
+        if (!typed.isEmpty()) {
+            return typed;
+        }
+        return commitTypedField(ymin, TypingCommit::Tab, nullptr, QStringLiteral("axisRightYMin"));
+    };
+    if (error.isEmpty()) {
+        error = type_right(QStringLiteral("5K"));
+    }
+    if (error.isEmpty() && right_error->text() != kilo_hint) {
+        error = QStringLiteral("axisRightYRangeError shows '%1' after Right Y '5K'")
+                    .arg(right_error->text());
+    }
+    if (error.isEmpty()) {
+        error = type_right(QStringLiteral("1.1"));
+    }
+    if (error.isEmpty() && !right_error->text().isEmpty()) {
+        error = QStringLiteral("axisRightYRangeError still shows '%1' after a valid Right Y edit")
+                    .arg(right_error->text());
+    }
+    if (error.isEmpty()) {
+        error = type_right(QStringLiteral("5K"));
+    }
+    if (error.isEmpty() && right_error->text() != kilo_hint) {
+        error = QStringLiteral("axisRightYRangeError shows '%1' after the second Right Y '5K'")
+                    .arg(right_error->text());
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(auto_right, true, QStringLiteral("axisAutoRangeRightY"));
+    }
+    if (error.isEmpty() && !right_error->text().isEmpty()) {
+        error = QStringLiteral("axisRightYRangeError still shows '%1' after Right Y Auto Range")
+                    .arg(right_error->text());
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::axisYRejectedEditKeepsZoom()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    auto *controller = window ? controllerOf(*window) : nullptr;
+    if (controller == nullptr) {
+        error = QStringLiteral("VnaController missing");
+    } else {
+        controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+        QApplication::processEvents();
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+    auto *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = selectAxisTab(dialog, 1, QStringLiteral("Y-Axis"));
+    }
+    auto *auto_y = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"))
+                                     : nullptr;
+    auto *ymin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin")) : nullptr;
+    if (error.isEmpty() && (chart == nullptr || auto_y == nullptr || ymin == nullptr)) {
+        error = QStringLiteral("Axis Settings Y zoom editors missing");
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(auto_y, false, QStringLiteral("axisAutoRangeY"));
+    }
+    if (error.isEmpty()) {
+        TypingRequest request;
+        request.field.widget = ymin;
+        request.field.name = QStringLiteral("axisYMin");
+        request.text = QStringLiteral("-12");
+        request.expected_visible = prefixVisibles(QStringLiteral("-12"));
+        request.require_committed_unchanged = false;
+        error = typeOneKeyAtATime(request);
+    }
+    const double before_zoom_min = chart != nullptr ? chart->viewport().yMin() : 0.0;
+    const double before_zoom_max = chart != nullptr ? chart->viewport().yMax() : 0.0;
+    if (error.isEmpty()) {
+        error = nanovna::scenario::wheelZoomLogMagYAxis(*window);
+    }
+    const double zoom_min = chart != nullptr ? chart->viewport().yMin() : 0.0;
+    const double zoom_max = chart != nullptr ? chart->viewport().yMax() : 0.0;
+    if (error.isEmpty() && zoom_min == before_zoom_min && zoom_max == before_zoom_max) {
+        error = QStringLiteral("wheel zoom did not change the Y limits");
+    }
+    if (error.isEmpty() && ymin != nullptr && !ymin->hasFocus()) {
+        ymin->setFocus();
+        QApplication::processEvents();
+    }
+    if (error.isEmpty()) {
+        TypingRequest request;
+        request.field.widget = ymin;
+        request.field.name = QStringLiteral("axisYMin");
+        request.text = QStringLiteral("5K");
+        request.expected_visible = prefixVisibles(QStringLiteral("5K"));
+        request.require_committed_unchanged = false;
+        error = typeOneKeyAtATime(request);
+    }
+    if (error.isEmpty()
+        && (chart->viewport().yMin() != zoom_min || chart->viewport().yMax() != zoom_max)) {
+        error = QStringLiteral("rejected Y '5K' restored %1 .. %2, expected the zoomed %3 .. %4")
+                    .arg(chart->viewport().yMin(), 0, 'g', 17)
+                    .arg(chart->viewport().yMax(), 0, 'g', 17)
+                    .arg(zoom_min, 0, 'g', 17)
+                    .arg(zoom_max, 0, 'g', 17);
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::axisRightYRejectedEditKeepsZoom()
+{
+    QString error;
+    auto window = makeScenarioWindow();
+    auto *controller = window ? controllerOf(*window) : nullptr;
+    if (controller == nullptr) {
+        error = QStringLiteral("VnaController missing");
+    } else {
+        controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+        QApplication::processEvents();
+    }
+    if (error.isEmpty()) {
+        error = setLogMagOverlay(*window, OverlaySignal::S11Swr, OverlayAxis::RightY);
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+    auto *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = selectAxisTab(dialog, 2, QStringLiteral("Right Y-Axis"));
+    }
+    auto *auto_right =
+        dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeRightY"))
+                          : nullptr;
+    auto *ymin =
+        dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMin")) : nullptr;
+    if (error.isEmpty() && (chart == nullptr || auto_right == nullptr || ymin == nullptr)) {
+        error = QStringLiteral("Axis Settings Right Y zoom editors missing");
+    }
+    if (error.isEmpty() && auto_right->isChecked()) {
+        error = nanovna::scenario::setCheckBox(auto_right, false, QStringLiteral("axisAutoRangeRightY"));
+    }
+    if (error.isEmpty()) {
+        TypingRequest request;
+        request.field.widget = ymin;
+        request.field.name = QStringLiteral("axisRightYMin");
+        request.text = QStringLiteral("1.1");
+        request.expected_visible = prefixVisibles(QStringLiteral("1.1"));
+        request.require_committed_unchanged = false;
+        error = typeOneKeyAtATime(request);
+    }
+    const double before_zoom_min = chart != nullptr ? chart->viewport().rightYMin() : 0.0;
+    const double before_zoom_max = chart != nullptr ? chart->viewport().rightYMax() : 0.0;
+    if (error.isEmpty()) {
+        error = nanovna::scenario::wheelZoomLogMagRightYAxis(*window);
+    }
+    const double zoom_min = chart != nullptr ? chart->viewport().rightYMin() : 0.0;
+    const double zoom_max = chart != nullptr ? chart->viewport().rightYMax() : 0.0;
+    if (error.isEmpty() && zoom_min == before_zoom_min && zoom_max == before_zoom_max) {
+        error = QStringLiteral("wheel zoom did not change the Right Y limits");
+    }
+    if (error.isEmpty() && ymin != nullptr && !ymin->hasFocus()) {
+        ymin->setFocus();
+        QApplication::processEvents();
+    }
+    if (error.isEmpty()) {
+        TypingRequest request;
+        request.field.widget = ymin;
+        request.field.name = QStringLiteral("axisRightYMin");
+        request.text = QStringLiteral("5K");
+        request.expected_visible = prefixVisibles(QStringLiteral("5K"));
+        request.require_committed_unchanged = false;
+        error = typeOneKeyAtATime(request);
+    }
+    if (error.isEmpty()
+        && (chart->viewport().rightYMin() != zoom_min || chart->viewport().rightYMax() != zoom_max)) {
+        error = QStringLiteral("rejected Right Y '5K' restored %1 .. %2, expected the zoomed %3 .. %4")
+                    .arg(chart->viewport().rightYMin(), 0, 'g', 17)
+                    .arg(chart->viewport().rightYMax(), 0, 'g', 17)
+                    .arg(zoom_min, 0, 'g', 17)
+                    .arg(zoom_max, 0, 'g', 17);
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
 void TestTypingScenarios::calibrationTyping_data()
 {
     QTest::addColumn<QString>("object_name");
@@ -4147,6 +5231,1197 @@ void TestTypingScenarios::replaySweepDoesNotClobberTypedStart()
         }
     }
     closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::axisRejectedOkShowsReasonAndSwitchesTab()
+{
+    const QString general = QStringLiteral("Enter valid numbers with Minimum below Maximum");
+    const QString kilo_hint =
+        QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo");
+    QString error;
+
+    const auto commit_field = [&](QLineEdit *edit, const QString &text, const QString &name) -> QString {
+        TypingRequest request;
+        request.field.widget = edit;
+        request.field.name = name;
+        request.text = text;
+        request.expected_visible = prefixVisibles(text);
+        request.require_committed_unchanged = false;
+        QString typed = typeOneKeyAtATime(request);
+        if (!typed.isEmpty()) {
+            return typed;
+        }
+        return commitTypedField(edit, TypingCommit::Tab, nullptr, name);
+    };
+    const auto type_field = [&](QLineEdit *edit, const QString &text, const QString &name) -> QString {
+        TypingRequest request;
+        request.field.widget = edit;
+        request.field.name = name;
+        request.text = text;
+        request.expected_visible = prefixVisibles(text);
+        request.require_committed_unchanged = false;
+        return typeOneKeyAtATime(request);
+    };
+    const auto click_ok = [&](AxisSettingsDialog *dialog) -> QString {
+        auto *ok = dialog != nullptr ? dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsOk"))
+                                     : nullptr;
+        return nanovna::scenario::clickWidget(ok, QStringLiteral("axisSettingsOk"));
+    };
+
+    const auto inverted_x = [&](const QString &typed) -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        auto *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+        auto *auto_x = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"))
+                                         : nullptr;
+        auto *xmin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+        auto *xmax = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax")) : nullptr;
+        auto *range_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisRangeError")) : nullptr;
+        if (case_error.isEmpty()
+            && (chart == nullptr || auto_x == nullptr || xmin == nullptr || xmax == nullptr
+                || range_error == nullptr)) {
+            case_error = QStringLiteral("X inverted-limit widgets missing");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = commit_field(xmax, QStringLiteral("40M"), QStringLiteral("axisXMax"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = commit_field(xmin, QStringLiteral("-20M"), QStringLiteral("axisXMin"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = type_field(xmin, typed, QStringLiteral("axisXMin"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = click_ok(dialog);
+        }
+        if (case_error.isEmpty() && (dialog == nullptr || !dialog->isVisible())) {
+            case_error = QStringLiteral("Axis Settings closed after OK rejected X '%1'").arg(typed);
+        }
+        if (case_error.isEmpty() && range_error->text() != general) {
+            case_error = QStringLiteral("axisRangeError shows '%1' after X '%2', expected the general reason")
+                             .arg(range_error->text(), typed);
+        }
+        if (case_error.isEmpty() && (range_error == nullptr || !range_error->isVisible())) {
+            case_error = QStringLiteral("axisRangeError was not visible after X '%1'").arg(typed);
+        }
+        if (case_error.isEmpty() && xmin->text() == typed) {
+            case_error = QStringLiteral("axisXMin still shows '%1' after OK rejected it").arg(typed);
+        }
+        if (case_error.isEmpty() && chart->viewport().xMin() != -2.0e7) {
+            case_error = QStringLiteral("OK committed %1 Hz after X '%2', expected -20000000")
+                             .arg(chart->viewport().xMin(), 0, 'g', 17)
+                             .arg(typed);
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    const auto inverted_y = [&](const QString &typed) -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        auto *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(dialog, 1, QStringLiteral("Y-Axis"));
+        }
+        auto *auto_y = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"))
+                                         : nullptr;
+        auto *ymin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin")) : nullptr;
+        auto *ymax = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax")) : nullptr;
+        auto *y_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisYRangeError")) : nullptr;
+        if (case_error.isEmpty()
+            && (chart == nullptr || auto_y == nullptr || ymin == nullptr || ymax == nullptr
+                || y_error == nullptr)) {
+            case_error = QStringLiteral("Y inverted-limit widgets missing");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::setCheckBox(auto_y, false, QStringLiteral("axisAutoRangeY"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = commit_field(ymax, QStringLiteral("12.5"), QStringLiteral("axisYMax"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = commit_field(ymin, QStringLiteral("-40"), QStringLiteral("axisYMin"));
+        }
+        const double ymin_before = chart != nullptr ? chart->viewport().yMin() : 0.0;
+        if (case_error.isEmpty()) {
+            case_error = type_field(ymin, typed, QStringLiteral("axisYMin"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = click_ok(dialog);
+        }
+        if (case_error.isEmpty() && (dialog == nullptr || !dialog->isVisible())) {
+            case_error = QStringLiteral("Axis Settings closed after OK rejected Y '%1'").arg(typed);
+        }
+        if (case_error.isEmpty() && y_error->text() != general) {
+            case_error = QStringLiteral("axisYRangeError shows '%1' after Y '%2', expected the general reason")
+                             .arg(y_error->text(), typed);
+        }
+        if (case_error.isEmpty() && (y_error == nullptr || !y_error->isVisible())) {
+            case_error = QStringLiteral("axisYRangeError was not visible after Y '%1'").arg(typed);
+        }
+        if (case_error.isEmpty() && ymin->text() == typed) {
+            case_error = QStringLiteral("axisYMin still shows '%1' after OK rejected it").arg(typed);
+        }
+        if (case_error.isEmpty() && chart->viewport().yMin() != ymin_before) {
+            case_error = QStringLiteral("OK committed %1 after Y '%2', expected %3")
+                             .arg(chart->viewport().yMin(), 0, 'g', 17)
+                             .arg(typed)
+                             .arg(ymin_before, 0, 'g', 17);
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    const auto hidden_y_from_x = [&]() -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(dialog, 1, QStringLiteral("Y-Axis"));
+        }
+        auto *auto_y = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"))
+                                         : nullptr;
+        auto *ymin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin")) : nullptr;
+        auto *y_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisYRangeError")) : nullptr;
+        if (case_error.isEmpty() && (auto_y == nullptr || ymin == nullptr || y_error == nullptr)) {
+            case_error = QStringLiteral("hidden Y-tab widgets missing");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::setCheckBox(auto_y, false, QStringLiteral("axisAutoRangeY"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = type_field(ymin, QStringLiteral("5K"), QStringLiteral("axisYMin"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(dialog, 0, QStringLiteral("X-Axis"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = click_ok(dialog);
+        }
+        if (case_error.isEmpty() && (dialog == nullptr || !dialog->isVisible())) {
+            case_error = QStringLiteral("Axis Settings closed after OK rejected hidden Y '5K'");
+        }
+        if (case_error.isEmpty() && dialog->currentTab() != 1) {
+            case_error = QStringLiteral("OK left tab %1 after hidden Y '5K', expected Y-Axis")
+                             .arg(dialog->currentTab());
+        }
+        if (case_error.isEmpty() && y_error->text() != kilo_hint) {
+            case_error = QStringLiteral("axisYRangeError shows '%1' after hidden Y '5K'")
+                             .arg(y_error->text());
+        }
+        if (case_error.isEmpty() && (y_error == nullptr || !y_error->isVisible())) {
+            case_error = QStringLiteral("axisYRangeError was not visible after hidden Y '5K'");
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    const auto hidden_x_from_style = [&]() -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        auto *auto_x = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"))
+                                         : nullptr;
+        auto *xmin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+        auto *range_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisRangeError")) : nullptr;
+        if (case_error.isEmpty() && (auto_x == nullptr || xmin == nullptr || range_error == nullptr)) {
+            case_error = QStringLiteral("hidden X-tab widgets missing");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = type_field(xmin, QStringLiteral("5K"), QStringLiteral("axisXMin"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(dialog, 3, QStringLiteral("Style / Ticks"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = click_ok(dialog);
+        }
+        if (case_error.isEmpty() && (dialog == nullptr || !dialog->isVisible())) {
+            case_error = QStringLiteral("Axis Settings closed after OK rejected hidden X '5K'");
+        }
+        if (case_error.isEmpty() && dialog->currentTab() != 0) {
+            case_error = QStringLiteral("OK left tab %1 after hidden X '5K', expected X-Axis")
+                             .arg(dialog->currentTab());
+        }
+        if (case_error.isEmpty() && range_error->text() != kilo_hint) {
+            case_error = QStringLiteral("axisRangeError shows '%1' after hidden X '5K'")
+                             .arg(range_error->text());
+        }
+        if (case_error.isEmpty() && (range_error == nullptr || !range_error->isVisible())) {
+            case_error = QStringLiteral("axisRangeError was not visible after hidden X '5K'");
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    error = inverted_x(QStringLiteral("50M"));
+    if (error.isEmpty()) {
+        error = inverted_x(QStringLiteral("40M"));
+    }
+    if (error.isEmpty()) {
+        error = inverted_x(QStringLiteral("abc"));
+    }
+    if (error.isEmpty()) {
+        error = inverted_y(QStringLiteral("500"));
+    }
+    if (error.isEmpty()) {
+        error = inverted_y(QStringLiteral("5x"));
+    }
+    if (error.isEmpty()) {
+        error = hidden_y_from_x();
+    }
+    if (error.isEmpty()) {
+        error = hidden_x_from_style();
+    }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::axisRejectedOkKeepsYRightYAndCancelRestores()
+{
+    const QString kilo_hint =
+        QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo");
+    QString error;
+
+    const auto type_field = [&](QLineEdit *edit, const QString &text, const QString &name) -> QString {
+        TypingRequest request;
+        request.field.widget = edit;
+        request.field.name = name;
+        request.text = text;
+        request.expected_visible = prefixVisibles(text);
+        request.require_committed_unchanged = false;
+        return typeOneKeyAtATime(request);
+    };
+
+    const auto reject_y_ok = [&]() -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        auto *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(dialog, 1, QStringLiteral("Y-Axis"));
+        }
+        auto *auto_y = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"))
+                                         : nullptr;
+        auto *ymin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin")) : nullptr;
+        auto *y_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisYRangeError")) : nullptr;
+        if (case_error.isEmpty()
+            && (chart == nullptr || auto_y == nullptr || ymin == nullptr || y_error == nullptr)) {
+            case_error = QStringLiteral("Y rejected-OK widgets missing");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::setCheckBox(auto_y, false, QStringLiteral("axisAutoRangeY"));
+        }
+        const double ymin_before = chart != nullptr ? chart->viewport().yMin() : 0.0;
+        if (case_error.isEmpty()) {
+            case_error = type_field(ymin, QStringLiteral("5K"), QStringLiteral("axisYMin"));
+        }
+        if (case_error.isEmpty()) {
+            auto *ok = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsOk"));
+            case_error = nanovna::scenario::clickWidget(ok, QStringLiteral("axisSettingsOk"));
+        }
+        if (case_error.isEmpty() && (dialog == nullptr || !dialog->isVisible())) {
+            case_error = QStringLiteral("Axis Settings closed after OK rejected Y '5K'");
+        }
+        if (case_error.isEmpty() && y_error->text() != kilo_hint) {
+            case_error = QStringLiteral("axisYRangeError shows '%1' after Y OK '5K'").arg(y_error->text());
+        }
+        if (case_error.isEmpty() && ymin->text() == QStringLiteral("5K")) {
+            case_error = QStringLiteral("axisYMin still shows '5K' after OK rejected it");
+        }
+        if (case_error.isEmpty() && chart->viewport().yMin() != ymin_before) {
+            case_error = QStringLiteral("Y OK committed %1 after '5K', expected %2")
+                             .arg(chart->viewport().yMin(), 0, 'g', 17)
+                             .arg(ymin_before, 0, 'g', 17);
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    const auto reject_right_y_ok = [&]() -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = setLogMagOverlay(*window, OverlaySignal::S11Swr, OverlayAxis::RightY);
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        auto *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(dialog, 2, QStringLiteral("Right Y-Axis"));
+        }
+        auto *auto_right =
+            dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeRightY"))
+                              : nullptr;
+        auto *ymin =
+            dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMin")) : nullptr;
+        auto *right_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisRightYRangeError"))
+                              : nullptr;
+        if (case_error.isEmpty()
+            && (chart == nullptr || auto_right == nullptr || ymin == nullptr || right_error == nullptr)) {
+            case_error = QStringLiteral("Right Y rejected-OK widgets missing");
+        }
+        if (case_error.isEmpty() && auto_right->isChecked()) {
+            case_error =
+                nanovna::scenario::setCheckBox(auto_right, false, QStringLiteral("axisAutoRangeRightY"));
+        }
+        const double ymin_before = chart != nullptr ? chart->viewport().rightYMin() : 0.0;
+        if (case_error.isEmpty()) {
+            case_error = type_field(ymin, QStringLiteral("5K"), QStringLiteral("axisRightYMin"));
+        }
+        if (case_error.isEmpty()) {
+            auto *ok = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsOk"));
+            case_error = nanovna::scenario::clickWidget(ok, QStringLiteral("axisSettingsOk"));
+        }
+        if (case_error.isEmpty() && (dialog == nullptr || !dialog->isVisible())) {
+            case_error = QStringLiteral("Axis Settings closed after OK rejected Right Y '5K'");
+        }
+        if (case_error.isEmpty() && right_error->text() != kilo_hint) {
+            case_error = QStringLiteral("axisRightYRangeError shows '%1' after Right Y OK '5K'")
+                             .arg(right_error->text());
+        }
+        if (case_error.isEmpty() && ymin->text() == QStringLiteral("5K")) {
+            case_error = QStringLiteral("axisRightYMin still shows '5K' after OK rejected it");
+        }
+        if (case_error.isEmpty() && chart->viewport().rightYMin() != ymin_before) {
+            case_error = QStringLiteral("Right Y OK committed %1 after '5K', expected %2")
+                             .arg(chart->viewport().rightYMin(), 0, 'g', 17)
+                             .arg(ymin_before, 0, 'g', 17);
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    const auto cancel_after_reject = [&](nanovna::scenario::AxisSettingsClosePath path,
+                                         const QString &path_name) -> QString {
+        QString case_error;
+        auto window = makeScenarioWindow();
+        auto *controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            case_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = openAxisSettingsFromView(*window);
+        }
+        auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        auto *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+        auto *auto_x = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"))
+                                         : nullptr;
+        auto *xmin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+        auto *font =
+            dialog != nullptr ? dialog->findChild<QDoubleSpinBox *>(QStringLiteral("axisFontSizePt"))
+                              : nullptr;
+        if (case_error.isEmpty()
+            && (chart == nullptr || auto_x == nullptr || xmin == nullptr || font == nullptr
+                || window == nullptr)) {
+            case_error = QStringLiteral("Cancel-after-reject widgets missing");
+        }
+        const double x_min_before = chart != nullptr ? chart->viewport().xMin() : 0.0;
+        const double x_max_before = chart != nullptr ? chart->viewport().xMax() : 0.0;
+        const bool auto_x_before = chart != nullptr && chart->viewport().autoRangeX();
+        const nanovna::AxisStyleSettings style_before =
+            window ? window->currentAxisStyle() : nanovna::AxisStyleSettings{};
+        QSettings settings;
+        const nanovna::AxisStyleSettings saved_before = nanovna::loadAxisStyleSettings(settings);
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
+        }
+        if (case_error.isEmpty()) {
+            font->setValue(12.5);
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty()) {
+            case_error = type_field(xmin, QStringLiteral("5K"), QStringLiteral("axisXMin"));
+        }
+        if (case_error.isEmpty()) {
+            auto *ok = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsOk"));
+            case_error = nanovna::scenario::clickWidget(ok, QStringLiteral("axisSettingsOk"));
+        }
+        if (case_error.isEmpty() && (dialog == nullptr || !dialog->isVisible())) {
+            case_error = QStringLiteral("Axis Settings closed after OK rejected '5K' before %1")
+                             .arg(path_name);
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::closeAxisSettingsDialog(dialog, path);
+        }
+        if (case_error.isEmpty()
+            && (chart->viewport().xMin() != x_min_before || chart->viewport().xMax() != x_max_before
+                || chart->viewport().autoRangeX() != auto_x_before)) {
+            case_error = QStringLiteral("%1 after rejected OK left X %2..%3 auto=%4, expected %5..%6 auto=%7")
+                             .arg(path_name)
+                             .arg(chart->viewport().xMin(), 0, 'g', 17)
+                             .arg(chart->viewport().xMax(), 0, 'g', 17)
+                             .arg(chart->viewport().autoRangeX())
+                             .arg(x_min_before, 0, 'g', 17)
+                             .arg(x_max_before, 0, 'g', 17)
+                             .arg(auto_x_before);
+        }
+        if (case_error.isEmpty() && window->currentAxisStyle().axisFontSizePt != style_before.axisFontSizePt) {
+            case_error = QStringLiteral("%1 after rejected OK left font %2, expected %3")
+                             .arg(path_name)
+                             .arg(window->currentAxisStyle().axisFontSizePt)
+                             .arg(style_before.axisFontSizePt);
+        }
+        settings.sync();
+        const nanovna::AxisStyleSettings saved_after = nanovna::loadAxisStyleSettings(settings);
+        if (case_error.isEmpty() && saved_after.axisFontSizePt != saved_before.axisFontSizePt) {
+            case_error = QStringLiteral("%1 after rejected OK saved font %2, expected %3")
+                             .arg(path_name)
+                             .arg(saved_after.axisFontSizePt)
+                             .arg(saved_before.axisFontSizePt);
+        }
+        closeAndDestroy(window);
+        return case_error;
+    };
+
+    error = reject_y_ok();
+    if (error.isEmpty()) {
+        error = reject_right_y_ok();
+    }
+    if (error.isEmpty()) {
+        error = cancel_after_reject(nanovna::scenario::AxisSettingsClosePath::CancelButton,
+                                    QStringLiteral("Cancel"));
+    }
+    if (error.isEmpty()) {
+        error = cancel_after_reject(nanovna::scenario::AxisSettingsClosePath::Escape,
+                                    QStringLiteral("Escape"));
+    }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::axisYRejectsTrailingExponentOnCommit()
+{
+    const QString exponent_hint =
+        QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m");
+    QString error;
+    auto window = makeScenarioWindow();
+    auto *controller = window ? controllerOf(*window) : nullptr;
+    if (controller == nullptr) {
+        error = QStringLiteral("VnaController missing");
+    } else {
+        controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+        QApplication::processEvents();
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+    auto *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty()) {
+        error = selectAxisTab(dialog, 1, QStringLiteral("Y-Axis"));
+    }
+    auto *auto_y = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeY"))
+                                     : nullptr;
+    auto *ymin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin")) : nullptr;
+    auto *ymax = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisYMax")) : nullptr;
+    auto *y_error =
+        dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisYRangeError")) : nullptr;
+    if (error.isEmpty()
+        && (chart == nullptr || auto_y == nullptr || ymin == nullptr || ymax == nullptr
+            || y_error == nullptr)) {
+        error = QStringLiteral("Y exponent editors missing");
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(auto_y, false, QStringLiteral("axisAutoRangeY"));
+    }
+    const auto commit_y = [&](QLineEdit *edit, const QString &text, const QString &name) -> QString {
+        TypingRequest request;
+        request.field.widget = edit;
+        request.field.name = name;
+        request.text = text;
+        request.expected_visible = prefixVisibles(text);
+        request.require_committed_unchanged = false;
+        QString typed = typeOneKeyAtATime(request);
+        if (!typed.isEmpty()) {
+            return typed;
+        }
+        return commitTypedField(edit, TypingCommit::Tab, nullptr, name);
+    };
+    if (error.isEmpty()) {
+        error = commit_y(ymax, QStringLiteral("2000"), QStringLiteral("axisYMax"));
+    }
+    if (error.isEmpty()) {
+        error = commit_y(ymin, QStringLiteral("-40"), QStringLiteral("axisYMin"));
+    }
+    if (error.isEmpty()) {
+        TypingRequest request;
+        request.field.widget = ymin;
+        request.field.name = QStringLiteral("axisYMin");
+        request.text = QStringLiteral("5E");
+        request.expected_visible = prefixVisibles(QStringLiteral("5E"));
+        request.require_committed_unchanged = false;
+        error = typeOneKeyAtATime(request);
+    }
+    if (error.isEmpty() && !y_error->text().isEmpty()) {
+        error = QStringLiteral("axisYRangeError shows '%1' while Y '5E' is still being typed")
+                    .arg(y_error->text());
+    }
+    if (error.isEmpty()) {
+        auto *ok = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsOk"));
+        error = nanovna::scenario::clickWidget(ok, QStringLiteral("axisSettingsOk"));
+    }
+    if (error.isEmpty() && (dialog == nullptr || !dialog->isVisible())) {
+        error = QStringLiteral("Axis Settings closed after OK rejected Y '5E'");
+    }
+    if (error.isEmpty() && y_error->text() != exponent_hint) {
+        error = QStringLiteral("axisYRangeError shows '%1' after Y OK on '5E', expected the E hint")
+                    .arg(y_error->text());
+    }
+    if (error.isEmpty() && ymin->text() == QStringLiteral("5E")) {
+        error = QStringLiteral("axisYMin still shows '5E' after OK rejected it");
+    }
+    if (error.isEmpty() && chart->viewport().yMin() != -40.0) {
+        error = QStringLiteral("Y OK committed %1 after '5E', expected -40")
+                    .arg(chart->viewport().yMin(), 0, 'g', 17);
+    }
+    if (error.isEmpty()) {
+        error = commit_y(ymin, QStringLiteral("1e3"), QStringLiteral("axisYMin"));
+    }
+    if (error.isEmpty() && chart->viewport().yMin() != 1.0e3) {
+        error = QStringLiteral("axisYMin committed %1 for '1e3', expected 1000")
+                    .arg(chart->viewport().yMin(), 0, 'g', 17);
+    }
+    if (error.isEmpty()) {
+        error = commit_y(ymin, QStringLiteral("1E-3"), QStringLiteral("axisYMin"));
+    }
+    if (error.isEmpty() && chart->viewport().yMin() != 1.0e-3) {
+        error = QStringLiteral("axisYMin committed %1 for '1E-3', expected 0.001")
+                    .arg(chart->viewport().yMin(), 0, 'g', 17);
+    }
+    closeAndDestroy(window);
+    if (error.isEmpty()) {
+        window = makeScenarioWindow();
+        controller = window ? controllerOf(*window) : nullptr;
+        if (controller == nullptr) {
+            error = QStringLiteral("VnaController missing for Right Y '5E'");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+        if (error.isEmpty()) {
+            error = setLogMagOverlay(*window, OverlaySignal::S11Swr, OverlayAxis::RightY);
+        }
+        if (error.isEmpty()) {
+            error = openAxisSettingsFromView(*window);
+        }
+        dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+        chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+        if (error.isEmpty()) {
+            error = selectAxisTab(dialog, 2, QStringLiteral("Right Y-Axis"));
+        }
+        auto *auto_right =
+            dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeRightY"))
+                              : nullptr;
+        auto *right_min =
+            dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMin")) : nullptr;
+        auto *right_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisRightYRangeError"))
+                              : nullptr;
+        if (error.isEmpty()
+            && (chart == nullptr || auto_right == nullptr || right_min == nullptr
+                || right_error == nullptr)) {
+            error = QStringLiteral("Right Y exponent editors missing");
+        }
+        if (error.isEmpty() && auto_right->isChecked()) {
+            error = nanovna::scenario::setCheckBox(auto_right, false, QStringLiteral("axisAutoRangeRightY"));
+        }
+        const double right_before = chart != nullptr ? chart->viewport().rightYMin() : 0.0;
+        if (error.isEmpty()) {
+            TypingRequest request;
+            request.field.widget = right_min;
+            request.field.name = QStringLiteral("axisRightYMin");
+            request.text = QStringLiteral("5E");
+            request.expected_visible = prefixVisibles(QStringLiteral("5E"));
+            request.require_committed_unchanged = false;
+            error = typeOneKeyAtATime(request);
+        }
+        if (error.isEmpty()) {
+            auto *ok = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsOk"));
+            error = nanovna::scenario::clickWidget(ok, QStringLiteral("axisSettingsOk"));
+        }
+        if (error.isEmpty() && (dialog == nullptr || !dialog->isVisible())) {
+            error = QStringLiteral("Axis Settings closed after OK rejected Right Y '5E'");
+        }
+        if (error.isEmpty() && right_error->text() != exponent_hint) {
+            error = QStringLiteral("axisRightYRangeError shows '%1' after Right Y OK on '5E'")
+                        .arg(right_error->text());
+        }
+        if (error.isEmpty() && chart->viewport().rightYMin() != right_before) {
+            error = QStringLiteral("Right Y OK committed %1 after '5E', expected %2")
+                        .arg(chart->viewport().rightYMin(), 0, 'g', 17)
+                        .arg(right_before, 0, 'g', 17);
+        }
+        closeAndDestroy(window);
+    }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::axisSiblingEditClearsStalePrefixError()
+{
+    const QString kilo_hint =
+        QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo");
+    QString error;
+    auto window = makeScenarioWindow();
+    auto *controller = window ? controllerOf(*window) : nullptr;
+    if (controller == nullptr) {
+        error = QStringLiteral("VnaController missing");
+    } else {
+        controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+        QApplication::processEvents();
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+    auto *auto_x = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"))
+                                     : nullptr;
+    auto *xmin = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+    auto *xmax = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax")) : nullptr;
+    auto *range_error =
+        dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisRangeError")) : nullptr;
+    if (error.isEmpty()
+        && (auto_x == nullptr || xmin == nullptr || xmax == nullptr || range_error == nullptr)) {
+        error = QStringLiteral("sibling-edit widgets missing");
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
+    }
+    const auto commit_x = [&](QLineEdit *edit, const QString &text, const QString &name) -> QString {
+        TypingRequest request;
+        request.field.widget = edit;
+        request.field.name = name;
+        request.text = text;
+        request.expected_visible = prefixVisibles(text);
+        request.require_committed_unchanged = false;
+        QString typed = typeOneKeyAtATime(request);
+        if (!typed.isEmpty()) {
+            return typed;
+        }
+        return commitTypedField(edit, TypingCommit::Tab, nullptr, name);
+    };
+    if (error.isEmpty()) {
+        error = commit_x(xmax, QStringLiteral("40M"), QStringLiteral("axisXMax"));
+    }
+    if (error.isEmpty()) {
+        error = commit_x(xmin, QStringLiteral("-20M"), QStringLiteral("axisXMin"));
+    }
+    if (error.isEmpty()) {
+        TypingRequest request;
+        request.field.widget = xmin;
+        request.field.name = QStringLiteral("axisXMin");
+        request.text = QStringLiteral("5K");
+        request.expected_visible = prefixVisibles(QStringLiteral("5K"));
+        request.require_committed_unchanged = false;
+        error = typeOneKeyAtATime(request);
+        if (error.isEmpty()) {
+            error = commitTypedField(xmin, TypingCommit::Tab, nullptr, QStringLiteral("axisXMin"));
+        }
+    }
+    if (error.isEmpty() && range_error->text() != kilo_hint) {
+        error = QStringLiteral("axisRangeError shows '%1' after X '5K'").arg(range_error->text());
+    }
+    if (error.isEmpty() && xmin->text() != QStringLiteral("5K")) {
+        error = QStringLiteral("axisXMin shows '%1' after Tab, expected '5K'").arg(xmin->text());
+    }
+    if (error.isEmpty()) {
+        TypingRequest request;
+        request.field.widget = xmax;
+        request.field.name = QStringLiteral("axisXMax");
+        request.text = QStringLiteral("4");
+        request.expected_visible = prefixVisibles(QStringLiteral("4"));
+        request.require_committed_unchanged = false;
+        error = typeOneKeyAtATime(request);
+    }
+    if (error.isEmpty() && xmin->text() == QStringLiteral("5K")) {
+        error = QStringLiteral("axisXMin still shows '5K' after typing in axisXMax");
+    }
+    if (error.isEmpty() && !range_error->text().isEmpty()) {
+        error = QStringLiteral("axisRangeError still shows '%1' after the rejected X Minimum reloaded")
+                    .arg(range_error->text());
+    }
+    closeAndDestroy(window);
+    if (error.isEmpty()) {
+        const auto sibling_y = [&](bool right_y) -> QString {
+            AxisDialogUi ui;
+            QString case_error = openAxisDialogUi(&ui, kAxisPaneLogMag, right_y);
+            if (case_error.isEmpty()) {
+                case_error = selectAxisTab(ui.dialog, right_y ? 2 : 1,
+                                           right_y ? QStringLiteral("Right Y-Axis") : QStringLiteral("Y-Axis"));
+            }
+            auto *auto_box = ui.dialog != nullptr
+                                 ? ui.dialog->findChild<QCheckBox *>(
+                                       right_y ? QStringLiteral("axisAutoRangeRightY")
+                                               : QStringLiteral("axisAutoRangeY"))
+                                 : nullptr;
+            auto *ymin = ui.dialog != nullptr
+                             ? ui.dialog->findChild<QLineEdit *>(right_y ? QStringLiteral("axisRightYMin")
+                                                                        : QStringLiteral("axisYMin"))
+                             : nullptr;
+            auto *ymax = ui.dialog != nullptr
+                             ? ui.dialog->findChild<QLineEdit *>(right_y ? QStringLiteral("axisRightYMax")
+                                                                        : QStringLiteral("axisYMax"))
+                             : nullptr;
+            auto *label = ui.dialog != nullptr
+                              ? ui.dialog->findChild<QLabel *>(right_y ? QStringLiteral("axisRightYRangeError")
+                                                                      : QStringLiteral("axisYRangeError"))
+                              : nullptr;
+            if (case_error.isEmpty()
+                && (auto_box == nullptr || ymin == nullptr || ymax == nullptr || label == nullptr)) {
+                case_error = QStringLiteral("sibling-edit Y widgets missing");
+            }
+            if (case_error.isEmpty() && (right_y ? auto_box->isChecked() : true)) {
+                if (!auto_box->isChecked()) {
+                    // already manual
+                } else {
+                    case_error = nanovna::scenario::setCheckBox(
+                        auto_box, false,
+                        right_y ? QStringLiteral("axisAutoRangeRightY") : QStringLiteral("axisAutoRangeY"));
+                }
+            }
+            if (case_error.isEmpty()) {
+                case_error = commitAxisText(ymin, QStringLiteral("5K"),
+                                            right_y ? QStringLiteral("axisRightYMin")
+                                                    : QStringLiteral("axisYMin"));
+            }
+            if (case_error.isEmpty() && label->text() != kilo_hint) {
+                case_error = QStringLiteral("Y error shows '%1' after '5K'").arg(label->text());
+            }
+            if (case_error.isEmpty()) {
+                case_error = typeAxisText(ymax, QStringLiteral("4"),
+                                          right_y ? QStringLiteral("axisRightYMax")
+                                                  : QStringLiteral("axisYMax"));
+            }
+            if (case_error.isEmpty() && ymin->text() == QStringLiteral("5K")) {
+                case_error = QStringLiteral("Y Minimum still shows '5K' after typing in Y Maximum");
+            }
+            if (case_error.isEmpty() && !label->text().isEmpty()) {
+                case_error = QStringLiteral("Y error still shows '%1' after the rejected Minimum reloaded")
+                                 .arg(label->text());
+            }
+            closeAndDestroy(ui.window);
+            return case_error;
+        };
+        error = sibling_y(false);
+        if (error.isEmpty()) {
+            error = sibling_y(true);
+        }
+    }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::axisMouseApplyKeepsRejectedReason()
+{
+    const QString kilo_hint =
+        QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo");
+    const QString exponent_hint =
+        QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m");
+    const QString millimetre_hint =
+        QStringLiteral("'mm' is not a frequency unit; use m for milli or M for mega");
+    const QString general = QStringLiteral("Enter valid numbers with Minimum below Maximum");
+    QString error;
+
+    const auto apply_rejected = [&](const QString &typed, const QString &expected) -> QString {
+        AxisDialogUi ui;
+        QString case_error = openAxisDialogUi(&ui);
+        auto *auto_x =
+            ui.dialog != nullptr ? ui.dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"))
+                                 : nullptr;
+        auto *xmin =
+            ui.dialog != nullptr ? ui.dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+        auto *xmax =
+            ui.dialog != nullptr ? ui.dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax")) : nullptr;
+        auto *range_error =
+            ui.dialog != nullptr ? ui.dialog->findChild<QLabel *>(QStringLiteral("axisRangeError")) : nullptr;
+        if (case_error.isEmpty()
+            && (auto_x == nullptr || xmin == nullptr || xmax == nullptr || range_error == nullptr)) {
+            case_error = QStringLiteral("mouse Apply widgets missing");
+        }
+        if (case_error.isEmpty()) {
+            case_error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = commitAxisText(xmax, QStringLiteral("40M"), QStringLiteral("axisXMax"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = commitAxisText(xmin, QStringLiteral("-20M"), QStringLiteral("axisXMin"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = typeAxisText(xmin, typed, QStringLiteral("axisXMin"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = mouseClickNamed(ui.dialog, QStringLiteral("axisSettingsApply"));
+        }
+        if (case_error.isEmpty() && range_error->text() != expected) {
+            case_error = QStringLiteral("axisRangeError shows '%1' after mouse Apply on '%2'")
+                             .arg(range_error->text(), typed);
+        }
+        if (case_error.isEmpty() && xmin->text() == typed) {
+            case_error = QStringLiteral("axisXMin still shows '%1' after mouse Apply").arg(typed);
+        }
+        if (case_error.isEmpty() && ui.chart->viewport().xMin() != -2.0e7) {
+            case_error = QStringLiteral("mouse Apply committed %1 Hz after '%2', expected -20000000")
+                             .arg(ui.chart->viewport().xMin(), 0, 'g', 17)
+                             .arg(typed);
+        }
+        closeAndDestroy(ui.window);
+        return case_error;
+    };
+
+    error = apply_rejected(QStringLiteral("5K"), kilo_hint);
+    if (error.isEmpty()) {
+        error = apply_rejected(QStringLiteral("5E"), exponent_hint);
+    }
+    if (error.isEmpty()) {
+        error = apply_rejected(QStringLiteral("5mm"), millimetre_hint);
+    }
+    if (error.isEmpty()) {
+        error = apply_rejected(QStringLiteral("50M"), general);
+    }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::axisDistanceRejectsTrailingExponentOnCommit()
+{
+    const QString exponent_hint =
+        QStringLiteral("'E' is not a recognized prefix; use k, M, G, or m");
+    QString error;
+    AxisDialogUi ui;
+    error = openAxisDialogUi(&ui, kAxisPaneTdr);
+    auto *auto_x =
+        ui.dialog != nullptr ? ui.dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX")) : nullptr;
+    auto *xmin = ui.dialog != nullptr ? ui.dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+    auto *xmax = ui.dialog != nullptr ? ui.dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax")) : nullptr;
+    auto *range_error =
+        ui.dialog != nullptr ? ui.dialog->findChild<QLabel *>(QStringLiteral("axisRangeError")) : nullptr;
+    if (error.isEmpty()
+        && (auto_x == nullptr || xmin == nullptr || xmax == nullptr || range_error == nullptr)) {
+        error = QStringLiteral("TDR exponent editors missing");
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
+    }
+    if (error.isEmpty()) {
+        error = commitAxisText(xmax, QStringLiteral("40"), QStringLiteral("axisXMax"));
+    }
+    if (error.isEmpty()) {
+        error = commitAxisText(xmin, QStringLiteral("0"), QStringLiteral("axisXMin"));
+    }
+    if (error.isEmpty()) {
+        error = typeAxisText(xmin, QStringLiteral("5E"), QStringLiteral("axisXMin"));
+    }
+    if (error.isEmpty()) {
+        error = mouseClickNamed(ui.dialog, QStringLiteral("axisSettingsOk"));
+    }
+    if (error.isEmpty() && (ui.dialog == nullptr || !ui.dialog->isVisible())) {
+        error = QStringLiteral("Axis Settings closed after OK rejected TDR '5E'");
+    }
+    if (error.isEmpty() && range_error->text() != exponent_hint) {
+        error = QStringLiteral("axisRangeError shows '%1' after TDR OK on '5E'").arg(range_error->text());
+    }
+    if (error.isEmpty() && ui.chart->viewport().xMin() == 5.0) {
+        error = QStringLiteral("TDR OK committed 5 metres after '5E'");
+    }
+    if (error.isEmpty() && ui.chart->viewport().xMin() != 0.0) {
+        error = QStringLiteral("TDR OK left %1 metres after '5E', expected 0")
+                    .arg(ui.chart->viewport().xMin(), 0, 'g', 17);
+    }
+    if (error.isEmpty()) {
+        error = mouseClickNamed(ui.dialog, QStringLiteral("axisSettingsOk"));
+    }
+    if (error.isEmpty() && ui.dialog != nullptr && ui.dialog->isVisible()) {
+        error = QStringLiteral("second OK did not close Axis Settings after restored TDR field");
+    }
+    if (error.isEmpty() && ui.chart->viewport().xMin() != 0.0) {
+        error = QStringLiteral("second OK left TDR X min %1, expected 0")
+                    .arg(ui.chart->viewport().xMin(), 0, 'g', 17);
+    }
+    closeAndDestroy(ui.window);
+    if (error.isEmpty()) {
+        error = openAxisDialogUi(&ui, kAxisPaneTdr);
+        auto_x = ui.dialog != nullptr ? ui.dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"))
+                                      : nullptr;
+        xmin = ui.dialog != nullptr ? ui.dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+        xmax = ui.dialog != nullptr ? ui.dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax")) : nullptr;
+        range_error =
+            ui.dialog != nullptr ? ui.dialog->findChild<QLabel *>(QStringLiteral("axisRangeError")) : nullptr;
+        if (error.isEmpty()
+            && (auto_x == nullptr || xmin == nullptr || xmax == nullptr || range_error == nullptr)) {
+            error = QStringLiteral("TDR exponent editors missing after reopen");
+        }
+        if (error.isEmpty()) {
+            error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
+        }
+        if (error.isEmpty()) {
+            error = commitAxisText(xmax, QStringLiteral("40"), QStringLiteral("axisXMax"));
+        }
+        if (error.isEmpty()) {
+            error = commitAxisText(xmin, QStringLiteral("0"), QStringLiteral("axisXMin"));
+        }
+        if (error.isEmpty()) {
+            error = typeAxisText(xmin, QStringLiteral("5E"), QStringLiteral("axisXMin"));
+        }
+        if (error.isEmpty()) {
+            error = mouseClickNamed(ui.dialog, QStringLiteral("axisSettingsApply"));
+        }
+        if (error.isEmpty() && range_error->text() != exponent_hint) {
+            error = QStringLiteral("axisRangeError shows '%1' after TDR Apply on '5E'")
+                        .arg(range_error->text());
+        }
+        if (error.isEmpty() && ui.chart->viewport().xMin() != 0.0) {
+            error = QStringLiteral("TDR Apply left %1 metres after '5E', expected 0")
+                        .arg(ui.chart->viewport().xMin(), 0, 'g', 17);
+        }
+        closeAndDestroy(ui.window);
+    }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::axisRejectedOkRightYAndEnterRestore()
+{
+    const QString general = QStringLiteral("Enter valid numbers with Minimum below Maximum");
+    QString error;
+
+    const auto right_y_general = [&]() -> QString {
+        AxisDialogUi ui;
+        QString case_error = openAxisDialogUi(&ui, kAxisPaneLogMag, true);
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(ui.dialog, 2, QStringLiteral("Right Y-Axis"));
+        }
+        auto *auto_right =
+            ui.dialog != nullptr ? ui.dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeRightY"))
+                                 : nullptr;
+        auto *ymin =
+            ui.dialog != nullptr ? ui.dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMin")) : nullptr;
+        auto *ymax =
+            ui.dialog != nullptr ? ui.dialog->findChild<QLineEdit *>(QStringLiteral("axisRightYMax")) : nullptr;
+        auto *right_error =
+            ui.dialog != nullptr ? ui.dialog->findChild<QLabel *>(QStringLiteral("axisRightYRangeError"))
+                                 : nullptr;
+        if (case_error.isEmpty()
+            && (auto_right == nullptr || ymin == nullptr || ymax == nullptr || right_error == nullptr)) {
+            case_error = QStringLiteral("Right Y general-message widgets missing");
+        }
+        if (case_error.isEmpty() && auto_right->isChecked()) {
+            case_error =
+                nanovna::scenario::setCheckBox(auto_right, false, QStringLiteral("axisAutoRangeRightY"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = commitAxisText(ymax, QStringLiteral("3"), QStringLiteral("axisRightYMax"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = commitAxisText(ymin, QStringLiteral("1"), QStringLiteral("axisRightYMin"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = typeAxisText(ymin, QStringLiteral("5"), QStringLiteral("axisRightYMin"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(ui.dialog, 0, QStringLiteral("X-Axis"));
+        }
+        if (case_error.isEmpty()) {
+            case_error = mouseClickNamed(ui.dialog, QStringLiteral("axisSettingsOk"));
+        }
+        if (case_error.isEmpty() && (ui.dialog == nullptr || !ui.dialog->isVisible())) {
+            case_error = QStringLiteral("Axis Settings closed after OK rejected inverted Right Y");
+        }
+        if (case_error.isEmpty() && ui.dialog->currentTab() != 2) {
+            case_error = QStringLiteral("OK left tab %1 after inverted Right Y, expected Right Y-Axis")
+                             .arg(ui.dialog->currentTab());
+        }
+        if (case_error.isEmpty() && right_error->text() != general) {
+            case_error = QStringLiteral("axisRightYRangeError shows '%1' after inverted Right Y")
+                             .arg(right_error->text());
+        }
+        if (case_error.isEmpty() && (right_error == nullptr || !right_error->isVisible())) {
+            case_error = QStringLiteral("axisRightYRangeError was not visible after inverted Right Y");
+        }
+        closeAndDestroy(ui.window);
+        return case_error;
+    };
+
+    const auto enter_restores = [&](bool right_y) -> QString {
+        AxisDialogUi ui;
+        QString case_error = openAxisDialogUi(&ui, kAxisPaneLogMag, right_y);
+        if (case_error.isEmpty()) {
+            case_error = selectAxisTab(ui.dialog, right_y ? 2 : 1,
+                                       right_y ? QStringLiteral("Right Y-Axis") : QStringLiteral("Y-Axis"));
+        }
+        auto *auto_box = ui.dialog != nullptr
+                             ? ui.dialog->findChild<QCheckBox *>(right_y ? QStringLiteral("axisAutoRangeRightY")
+                                                                        : QStringLiteral("axisAutoRangeY"))
+                             : nullptr;
+        auto *ymin = ui.dialog != nullptr
+                         ? ui.dialog->findChild<QLineEdit *>(right_y ? QStringLiteral("axisRightYMin")
+                                                                    : QStringLiteral("axisYMin"))
+                         : nullptr;
+        auto *label = ui.dialog != nullptr
+                          ? ui.dialog->findChild<QLabel *>(right_y ? QStringLiteral("axisRightYRangeError")
+                                                                  : QStringLiteral("axisYRangeError"))
+                          : nullptr;
+        if (case_error.isEmpty() && (auto_box == nullptr || ymin == nullptr || label == nullptr)) {
+            case_error = QStringLiteral("Enter-restore widgets missing");
+        }
+        if (case_error.isEmpty() && auto_box->isChecked()) {
+            case_error = nanovna::scenario::setCheckBox(
+                auto_box, false,
+                right_y ? QStringLiteral("axisAutoRangeRightY") : QStringLiteral("axisAutoRangeY"));
+        }
+        const double before =
+            right_y ? ui.chart->viewport().rightYMin() : ui.chart->viewport().yMin();
+        if (case_error.isEmpty()) {
+            case_error = typeAxisText(ymin, QStringLiteral("5K"),
+                                      right_y ? QStringLiteral("axisRightYMin") : QStringLiteral("axisYMin"));
+        }
+        if (case_error.isEmpty()) {
+            QTest::keyClick(ymin, Qt::Key_Return);
+            QApplication::processEvents();
+        }
+        if (case_error.isEmpty() && (ui.dialog == nullptr || !ui.dialog->isVisible())) {
+            case_error = QStringLiteral("Axis Settings closed after Enter rejected Y '5K'");
+        }
+        if (case_error.isEmpty() && ymin->text() == QStringLiteral("5K")) {
+            case_error = QStringLiteral("Y Minimum still shows '5K' after Enter rejected it");
+        }
+        if (case_error.isEmpty() && label->text().isEmpty()) {
+            case_error = QStringLiteral("Y error stayed empty after Enter rejected '5K'");
+        }
+        const double after = right_y ? ui.chart->viewport().rightYMin() : ui.chart->viewport().yMin();
+        if (case_error.isEmpty() && after != before) {
+            case_error = QStringLiteral("Enter committed %1 after Y '5K', expected %2")
+                             .arg(after, 0, 'g', 17)
+                             .arg(before, 0, 'g', 17);
+        }
+        closeAndDestroy(ui.window);
+        return case_error;
+    };
+
+    error = right_y_general();
+    if (error.isEmpty()) {
+        error = enter_restores(false);
+    }
+    if (error.isEmpty()) {
+        error = enter_restores(true);
+    }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::axisGeneralRejectMessageClearsOnValidEdit()
+{
+    const QString general = QStringLiteral("Enter valid numbers with Minimum below Maximum");
+    QString error;
+    AxisDialogUi ui;
+    error = openAxisDialogUi(&ui);
+    auto *auto_x =
+        ui.dialog != nullptr ? ui.dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX")) : nullptr;
+    auto *xmin = ui.dialog != nullptr ? ui.dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+    auto *xmax = ui.dialog != nullptr ? ui.dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax")) : nullptr;
+    auto *range_error =
+        ui.dialog != nullptr ? ui.dialog->findChild<QLabel *>(QStringLiteral("axisRangeError")) : nullptr;
+    if (error.isEmpty()
+        && (auto_x == nullptr || xmin == nullptr || xmax == nullptr || range_error == nullptr)) {
+        error = QStringLiteral("general-message widgets missing");
+    }
+    if (error.isEmpty()) {
+        error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
+    }
+    if (error.isEmpty()) {
+        error = commitAxisText(xmax, QStringLiteral("40M"), QStringLiteral("axisXMax"));
+    }
+    if (error.isEmpty()) {
+        error = commitAxisText(xmin, QStringLiteral("-20M"), QStringLiteral("axisXMin"));
+    }
+    if (error.isEmpty()) {
+        error = typeAxisText(xmin, QStringLiteral("50M"), QStringLiteral("axisXMin"));
+    }
+    if (error.isEmpty()) {
+        error = mouseClickNamed(ui.dialog, QStringLiteral("axisSettingsOk"));
+    }
+    if (error.isEmpty() && range_error->text() != general) {
+        error = QStringLiteral("axisRangeError shows '%1' after OK on '50M'").arg(range_error->text());
+    }
+    if (error.isEmpty()) {
+        error = commitAxisText(xmin, QStringLiteral("-20M"), QStringLiteral("axisXMin"));
+    }
+    if (error.isEmpty() && !range_error->text().isEmpty()) {
+        error = QStringLiteral("axisRangeError still shows '%1' after a valid X edit")
+                    .arg(range_error->text());
+    }
+    closeAndDestroy(ui.window);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 

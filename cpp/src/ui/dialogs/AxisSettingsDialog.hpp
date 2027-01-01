@@ -118,12 +118,31 @@ private:
     void setRightYRangeError(const QString &error);
     void clearRangeErrors();
     void updateRangeErrors();
+    void recomputeReloadedAxisError(bool x_axis, bool y_axis, bool right_y_axis);
     void commitRangeEditors();
-    void commitTrailingFrequencyExponent(QLineEdit *edit);
+    void finishOk();
+    void finishApply();
+    struct RejectedRangeCommit {
+        QString x_error;
+        QString y_error;
+        QString right_y_error;
+        bool x_rejected = false;
+        bool y_rejected = false;
+        bool right_y_rejected = false;
+        [[nodiscard]] bool any() const noexcept
+        {
+            return x_rejected || y_rejected || right_y_rejected;
+        }
+    };
+    [[nodiscard]] RejectedRangeCommit captureRejectedRangeCommit();
+    void restoreRejectedRangeCommit(const RejectedRangeCommit &commit);
+    void restoreRejectedRangeEditors(bool x_axis, bool y_axis, bool right_y_axis);
+    void showRejectedAxisTab(bool x_axis, bool y_axis, bool right_y_axis);
+    void commitTrailingExponent(QLineEdit *edit);
     void beginRangeEditIfNeeded(const QObject *source);
     void restoreRejectedAxisPreviews(ChartAxisRange *range) const;
     [[nodiscard]] bool axisEditorsRejected(bool x_axis, bool y_axis, bool right_y_axis) const;
-    [[nodiscard]] bool rangeTextStillTyping(const QString &text, bool frequency_axis) const;
+    [[nodiscard]] bool rangeTextStillTyping(const QString &text) const;
     void adoptExternalRangeBeforeEdit(bool x_changed, bool y_changed, bool right_y_changed);
     [[nodiscard]] static QString formatAxisNumber(double value);
     [[nodiscard]] static bool isIncompleteNumber(const QString &text);

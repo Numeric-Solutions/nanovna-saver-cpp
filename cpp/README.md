@@ -430,7 +430,11 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   panel. Frequency fields and frequency axes accept only `k`, `M`, `G`,
   and `m`. Y axes still accept milli and micro, and reject uppercase `K`.
   Distance axes keep metres (`5 m`) and millimetres (`5 mm`), and still
-  accept `K` as kilo. A frequency-axis `5E` is rejected on commit.
+  accept `K` as kilo. A trailing `5E` is rejected on commit on frequency,
+  distance, Y, and Right Y axes; `1e3` and `1E-3` stay valid on Y.
+  Frequency-axis `5mm` and `5MM` show that `mm` is not a frequency unit.
+  A rejected **OK** or **Apply** keeps **Axis Settings…** open with the
+  field restored and shows the reason, switching to that axis tab when needed.
   Frequency-axis limits may be 0 Hz, negative, or sub-hertz.
   **Bandwidth** keeps a later committed or focused value when a
   reply for an earlier request arrives, and follows the device when the

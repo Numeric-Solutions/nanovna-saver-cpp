@@ -999,6 +999,31 @@ inline QString wheelZoomLogMagYAxis(MainWindow &window)
     return {};
 }
 
+inline QString wheelZoomLogMagRightYAxis(MainWindow &window)
+{
+    const QString prepared = prepareCartesianPane(window, kAxisPaneLogMag);
+    if (!prepared.isEmpty()) {
+        return prepared;
+    }
+    ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
+    if (chart == nullptr || !chart->hasRightYAxis()) {
+        return QStringLiteral("logmag pane has no Right Y axis");
+    }
+    const PlotRect plot = chart->plotRect();
+    const QPoint pos(static_cast<int>(plot.x + plot.width + 8.0),
+                     static_cast<int>(plot.y + plot.height * 0.5));
+    const double span_before = chart->viewport().rightYMax() - chart->viewport().rightYMin();
+    const bool auto_before = chart->viewport().autoRangeRightY();
+    sendChartWheel(chart, pos, 120);
+    if (auto_before && chart->viewport().autoRangeRightY()) {
+        return QStringLiteral("Right Y-axis wheel zoom did not switch the axis to manual");
+    }
+    if (chart->viewport().rightYMax() - chart->viewport().rightYMin() == span_before) {
+        return QStringLiteral("Right Y-axis wheel zoom did not change the Right Y span");
+    }
+    return {};
+}
+
 inline QString resetLogMagZoomFromMenu(MainWindow &window)
 {
     ChartWidget *chart = window.chartPane(kAxisPaneLogMag);
