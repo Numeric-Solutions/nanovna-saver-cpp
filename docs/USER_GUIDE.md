@@ -518,8 +518,8 @@ only `k` kilo, `M` mega, `G` giga, and `m` milli, so `5m` and `5 m` are
 both 0.005 Hz and `5M` is 5 MHz. Uppercase `K`, lowercase `g`, and every
 other prefix letter, including `u`, `n`, `p`, `T`, `P`, and `E`, are
 rejected on a frequency axis. `5E` stays unfinished while typing, and
-focus-out, **Apply**, or **OK** rejects it on frequency, Y, and Right Y
-axes. `1E6` and `1e6` are 1 MHz. `1e3` and `1E-3` stay valid on Y axes.
+focus-out, **Apply**, or **OK** rejects it on frequency, distance, Y, and
+Right Y axes. `1E6` and `1e6` are 1 MHz. `1e3` and `1E-3` stay valid on Y axes.
 `5mm` and `5MM` are not millimetres on a frequency axis; the tab shows
 that `mm` is not a frequency unit and to use `m` for milli or `M` for
 mega. Unlike the Python
@@ -532,11 +532,11 @@ Uppercase `K` is rejected on Y axes; use lowercase `k` for kilo. A
 rejected prefix is shown on that axis tab. A valid edit on the other
 axis still applies.
 **Apply**, **OK**,
-**Cancel**, and **Reset to Defaults** work as labeled. If **OK** or Enter
-rejects a Minimum / Maximum value, **Axis Settings…** stays open, restores
-that field, and shows the reason; press **OK** again to close. If that axis
-has no prefix message, the tab shows "Enter valid numbers with Minimum below Maximum".
-If another tab is selected, **OK** switches to the rejected axis tab.
+**Cancel**, and **Reset to Defaults** work as labeled. If **OK**, Enter, or
+**Apply** rejects a Minimum / Maximum value, **Axis Settings…** stays open,
+restores that field, and shows the reason; press **OK** again to close. If
+that axis has no prefix message, the tab shows "Enter valid numbers with Minimum below Maximum".
+If another tab is selected, **OK** or **Apply** switches to the rejected axis tab.
 **Cancel** reverts
 only the axes and style you changed in the dialog. A drag, zoom, or
 auto/manual change on an axis you did not edit stays in place. If you change

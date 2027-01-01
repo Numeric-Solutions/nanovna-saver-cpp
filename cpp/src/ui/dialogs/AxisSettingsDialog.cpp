@@ -182,7 +182,7 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
     const auto end_range_edit = [this]() {
         // Valid and rejected prefixes already preview while typing. A trailing
         // exponent stays unfinished until focus leaves the field.
-        commitTrailingFrequencyExponent(qobject_cast<QLineEdit *>(sender()));
+        commitTrailingExponent(qobject_cast<QLineEdit *>(sender()));
         range_edit_source_ = nullptr;
         has_range_before_edit_ = false;
     };
@@ -198,19 +198,7 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
     connect(show_minor_y_, &QCheckBox::toggled, this, [this](bool) { onStyleEdited(); });
     connect(minor_ticks_, &QSpinBox::valueChanged, this, [this](int) { onStyleEdited(); });
     connect(font_size_, &QDoubleSpinBox::valueChanged, this, [this](double) { onStyleEdited(); });
-    connect(apply, &QPushButton::clicked, this, [this]() {
-        commitRangeEditors();
-        original_style_ = current_style_;
-        original_ranges_.clear();
-        for (const AxisDialogChart &chart : charts_) {
-            original_ranges_.insert(chart.pane_index, chart.range);
-        }
-        clearEditedFlags();
-        if (has_range_before_edit_) {
-            range_before_edit_ = current_range_;
-        }
-        emit settingsCommitted(current_style_);
-    });
+    connect(apply, &QPushButton::clicked, this, &AxisSettingsDialog::finishApply);
     connect(ok, &QPushButton::clicked, this, &AxisSettingsDialog::finishOk);
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(reset, &QPushButton::clicked, this, &AxisSettingsDialog::resetToDefaults);
@@ -1020,8 +1008,7 @@ bool AxisSettingsDialog::parseRangeEditors(ChartAxisRange *range, bool require_c
     bool right_y_ok = true;
     if (!range->autoRangeX) {
         const bool frequency_x = currentChartUsesFrequencyX();
-        if (rangeTextStillTyping(x_min_->text(), frequency_x)
-            || rangeTextStillTyping(x_max_->text(), frequency_x)) {
+        if (rangeTextStillTyping(x_min_->text()) || rangeTextStillTyping(x_max_->text())) {
             x_ok = !require_complete;
         } else {
             double xmin = range->xMin;
@@ -1041,7 +1028,7 @@ bool AxisSettingsDialog::parseRangeEditors(ChartAxisRange *range, bool require_c
         }
     }
     if (!range->autoRangeY) {
-        if (rangeTextStillTyping(y_min_->text(), false) || rangeTextStillTyping(y_max_->text(), false)) {
+        if (rangeTextStillTyping(y_min_->text()) || rangeTextStillTyping(y_max_->text())) {
             y_ok = !require_complete;
         } else {
             double ymin = range->yMin;
@@ -1059,8 +1046,7 @@ bool AxisSettingsDialog::parseRangeEditors(ChartAxisRange *range, bool require_c
         }
     }
     if (!range->autoRangeRightY) {
-        if (rangeTextStillTyping(right_y_min_->text(), false)
-            || rangeTextStillTyping(right_y_max_->text(), false)) {
+        if (rangeTextStillTyping(right_y_min_->text()) || rangeTextStillTyping(right_y_max_->text())) {
             right_y_ok = !require_complete;
         } else {
             double ymin = range->rightYMin;
@@ -1201,7 +1187,7 @@ void AxisSettingsDialog::recomputeReloadedAxisError(bool x_axis, bool y_axis, bo
             return {};
         }
         static_cast<void>(parseAxisNumber(edit->text(), &unused, &error, frequency_prefixes,
-                                          reject_uppercase_k, commit_range_parse_));
+                                          reject_uppercase_k, true));
         return error;
     };
 
@@ -1259,37 +1245,68 @@ void AxisSettingsDialog::restoreRejectedRangeEditors(bool x_axis, bool y_axis, b
     }
 }
 
-void AxisSettingsDialog::finishOk()
+AxisSettingsDialog::RejectedRangeCommit AxisSettingsDialog::captureRejectedRangeCommit()
 {
     if (auto *edit = qobject_cast<QLineEdit *>(focusWidget())) {
-        commitTrailingFrequencyExponent(edit);
+        commitTrailingExponent(edit);
     }
     commit_range_parse_ = true;
     updateRangeErrors();
-    const QString x_error = range_error_ != nullptr ? range_error_->text() : QString();
-    const QString y_error = y_range_error_ != nullptr ? y_range_error_->text() : QString();
-    const QString right_y_error =
-        right_y_range_error_ != nullptr ? right_y_range_error_->text() : QString();
-    const bool x_rejected = axisEditorsRejected(true, false, false);
-    const bool y_rejected = axisEditorsRejected(false, true, false);
-    const bool right_y_rejected = axisEditorsRejected(false, false, true);
-    const bool rejected = x_rejected || y_rejected || right_y_rejected;
+    RejectedRangeCommit commit;
+    commit.x_error = range_error_ != nullptr ? range_error_->text() : QString();
+    commit.y_error = y_range_error_ != nullptr ? y_range_error_->text() : QString();
+    commit.right_y_error = right_y_range_error_ != nullptr ? right_y_range_error_->text() : QString();
+    commit.x_rejected = axisEditorsRejected(true, false, false);
+    commit.y_rejected = axisEditorsRejected(false, true, false);
+    commit.right_y_rejected = axisEditorsRejected(false, false, true);
+    return commit;
+}
+
+void AxisSettingsDialog::restoreRejectedRangeCommit(const RejectedRangeCommit &commit)
+{
+    restoreRejectedRangeEditors(commit.x_rejected, commit.y_rejected, commit.right_y_rejected);
+    const QString general = QStringLiteral("Enter valid numbers with Minimum below Maximum");
+    setRangeError(commit.x_rejected && commit.x_error.isEmpty() ? general : commit.x_error);
+    setYRangeError(commit.y_rejected && commit.y_error.isEmpty() ? general : commit.y_error);
+    setRightYRangeError(commit.right_y_rejected && commit.right_y_error.isEmpty() ? general
+                                                                                : commit.right_y_error);
+    showRejectedAxisTab(commit.x_rejected, commit.y_rejected, commit.right_y_rejected);
+    commit_range_parse_ = false;
+}
+
+void AxisSettingsDialog::finishOk()
+{
+    const RejectedRangeCommit commit = captureRejectedRangeCommit();
     commitRangeEditors();
-    if (rejected) {
-        restoreRejectedRangeEditors(x_rejected, y_rejected, right_y_rejected);
-        const QString general =
-            QStringLiteral("Enter valid numbers with Minimum below Maximum");
-        setRangeError(x_rejected && x_error.isEmpty() ? general : x_error);
-        setYRangeError(y_rejected && y_error.isEmpty() ? general : y_error);
-        setRightYRangeError(right_y_rejected && right_y_error.isEmpty() ? general : right_y_error);
-        showRejectedAxisTab(x_rejected, y_rejected, right_y_rejected);
-        commit_range_parse_ = false;
+    if (commit.any()) {
+        restoreRejectedRangeCommit(commit);
         return;
     }
     commit_range_parse_ = false;
     original_style_ = current_style_;
     emit settingsCommitted(current_style_);
     accept();
+}
+
+void AxisSettingsDialog::finishApply()
+{
+    const RejectedRangeCommit commit = captureRejectedRangeCommit();
+    commitRangeEditors();
+    if (commit.any()) {
+        restoreRejectedRangeCommit(commit);
+    } else {
+        commit_range_parse_ = false;
+    }
+    original_style_ = current_style_;
+    original_ranges_.clear();
+    for (const AxisDialogChart &chart : charts_) {
+        original_ranges_.insert(chart.pane_index, chart.range);
+    }
+    clearEditedFlags();
+    if (has_range_before_edit_) {
+        range_before_edit_ = current_range_;
+    }
+    emit settingsCommitted(current_style_);
 }
 
 void AxisSettingsDialog::beginRangeEditIfNeeded(const QObject *source)
@@ -1306,8 +1323,7 @@ bool AxisSettingsDialog::axisEditorsRejected(bool x_axis, bool y_axis, bool righ
 {
     if (x_axis && !auto_x_->isChecked()) {
         const bool frequency_x = currentChartUsesFrequencyX();
-        if (rangeTextStillTyping(x_min_->text(), frequency_x)
-            || rangeTextStillTyping(x_max_->text(), frequency_x)) {
+        if (rangeTextStillTyping(x_min_->text()) || rangeTextStillTyping(x_max_->text())) {
             return false;
         }
         double xmin = 0.0;
@@ -1319,7 +1335,7 @@ bool AxisSettingsDialog::axisEditorsRejected(bool x_axis, bool y_axis, bool righ
         }
     }
     if (y_axis && !auto_y_->isChecked()) {
-        if (rangeTextStillTyping(y_min_->text(), false) || rangeTextStillTyping(y_max_->text(), false)) {
+        if (rangeTextStillTyping(y_min_->text()) || rangeTextStillTyping(y_max_->text())) {
             return false;
         }
         double ymin = 0.0;
@@ -1331,8 +1347,7 @@ bool AxisSettingsDialog::axisEditorsRejected(bool x_axis, bool y_axis, bool righ
         }
     }
     if (right_y_axis && !auto_right_y_->isChecked()) {
-        if (rangeTextStillTyping(right_y_min_->text(), false)
-            || rangeTextStillTyping(right_y_max_->text(), false)) {
+        if (rangeTextStillTyping(right_y_min_->text()) || rangeTextStillTyping(right_y_max_->text())) {
             return false;
         }
         double ymin = 0.0;
@@ -1390,12 +1405,11 @@ void AxisSettingsDialog::showRejectedAxisTab(bool x_axis, bool y_axis, bool righ
     }
 }
 
-void AxisSettingsDialog::commitTrailingFrequencyExponent(QLineEdit *edit)
+void AxisSettingsDialog::commitTrailingExponent(QLineEdit *edit)
 {
     const bool x_field = edit == x_min_ || edit == x_max_;
     const bool y_field = edit == y_min_ || edit == y_max_ || edit == right_y_min_ || edit == right_y_max_;
-    if (edit == nullptr || (!x_field && !y_field) || (x_field && !currentChartUsesFrequencyX())
-        || !trailingFrequencyExponent(edit->text())) {
+    if (edit == nullptr || (!x_field && !y_field) || !trailingFrequencyExponent(edit->text())) {
         return;
     }
     const QString typed = edit->text();
@@ -1411,14 +1425,13 @@ void AxisSettingsDialog::commitTrailingFrequencyExponent(QLineEdit *edit)
     commit_range_parse_ = false;
 }
 
-bool AxisSettingsDialog::rangeTextStillTyping(const QString &text, bool frequency_axis) const
+bool AxisSettingsDialog::rangeTextStillTyping(const QString &text) const
 {
     if (!isIncompleteNumber(text)) {
         return false;
     }
     // "5E" stays unfinished while the user may still type "1E6". Focus-out,
     // Apply, and OK reject that trailing exponent instead.
-    static_cast<void>(frequency_axis);
     if (commit_range_parse_ && trailingFrequencyExponent(text)) {
         return false;
     }
