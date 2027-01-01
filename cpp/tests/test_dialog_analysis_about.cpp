@@ -76,13 +76,16 @@ private slots:
     void analysisQuickEditIsNotApplicable();
     void analysisThemeAndPlotKeepKindAndResults();
     void analysisOkIsNotApplicable();
+    void analysisApplyIsNotApplicable();
     void aboutCloseLeavesSettingsUnchanged();
     void aboutReopenLeavesSettingsUnchanged();
     void aboutWindowCloseLeavesSettingsUnchanged();
     void aboutResetIsNotApplicable();
     void aboutQuickEditIsNotApplicable();
+    void aboutThemePlotInterruptIsNotApplicable();
     void aboutSweepIsNotApplicable();
     void aboutOkIsNotApplicable();
+    void aboutApplyIsNotApplicable();
 };
 
 namespace {
@@ -141,6 +144,38 @@ QString analysisResultsText(AnalysisDialog &dialog)
         return QStringLiteral("analysisResults missing");
     }
     return results->toPlainText();
+}
+
+QString requireAnalysisResultsPrefix(AnalysisDialog &dialog, const QString &prefix, const QString &context)
+{
+    const QString text = analysisResultsText(dialog);
+    if (text.startsWith(prefix)) {
+        return {};
+    }
+    return QStringLiteral("%1: analysisResults '%2' does not start with '%3'").arg(context, text, prefix);
+}
+
+QString clickAnalysisRun(AnalysisDialog &dialog)
+{
+    return clickWidget(dialog.findChild<QPushButton *>(QStringLiteral("analysisRun")),
+                       QStringLiteral("analysisRun"));
+}
+
+QString sweepReplayOnce(MainWindow &window, const QString &context)
+{
+    auto *controller = window.findChild<VnaController *>();
+    if (controller == nullptr) {
+        return QStringLiteral("VnaController missing");
+    }
+    QSignalSpy spy(controller, &VnaController::sweepFinished);
+    controller->setSweepRange(1000000, 30000000, 1, 11);
+    controller->setSweepMode(nanovna::SweepMode::Single);
+    controller->startSweep();
+    QApplication::processEvents();
+    if (!QTest::qWaitFor([&]() { return spy.count() >= 1 && !controller->isSweeping(); }, 5000)) {
+        return QStringLiteral("%1 sweepFinished did not arrive").arg(context);
+    }
+    return {};
 }
 
 QString closeAnalysisDialog(AnalysisDialog &dialog)
@@ -473,19 +508,7 @@ void TestDialogAnalysisAbout::analysisRunShowsResults()
     auto window = makeScenarioWindow();
     error = connectReplay(*window);
     if (error.isEmpty()) {
-        auto *controller = window->findChild<VnaController *>();
-        if (controller == nullptr) {
-            error = QStringLiteral("VnaController missing");
-        } else {
-            QSignalSpy spy(controller, &VnaController::sweepFinished);
-            controller->setSweepRange(1000000, 30000000, 1, 11);
-            controller->setSweepMode(nanovna::SweepMode::Single);
-            controller->startSweep();
-            QApplication::processEvents();
-            if (!QTest::qWaitFor([&]() { return spy.count() >= 1 && !controller->isSweeping(); }, 5000)) {
-                error = QStringLiteral("sweepFinished did not arrive before Run analysis");
-            }
-        }
+        error = sweepReplayOnce(*window, QStringLiteral("before Run analysis"));
     }
     AnalysisDialog *dialog = nullptr;
     if (error.isEmpty()) {
@@ -497,16 +520,26 @@ void TestDialogAnalysisAbout::analysisRunShowsResults()
     }
     if (error.isEmpty()) {
         auto *results = dialog->findChild<QPlainTextEdit *>(QStringLiteral("analysisResults"));
-        auto *run = dialog->findChild<QPushButton *>(QStringLiteral("analysisRun"));
         if (results == nullptr) {
             error = QStringLiteral("analysisResults missing");
         } else if (!results->toPlainText().isEmpty()) {
             error = QStringLiteral("analysisResults was not empty before Run analysis");
         } else {
-            error = clickWidget(run, QStringLiteral("analysisRun"));
+            error = clickAnalysisRun(*dialog);
         }
-        if (error.isEmpty() && results->toPlainText().isEmpty()) {
-            error = QStringLiteral("Run analysis left analysisResults empty");
+        if (error.isEmpty()) {
+            error = requireAnalysisResultsPrefix(*dialog, QStringLiteral("Peak search (11 points)"),
+                                                 QStringLiteral("Peak search Run"));
+        }
+        if (error.isEmpty()) {
+            error = changeAnalysisKind(*dialog, AnalysisKind::Vswr);
+        }
+        if (error.isEmpty()) {
+            error = clickAnalysisRun(*dialog);
+        }
+        if (error.isEmpty()) {
+            error = requireAnalysisResultsPrefix(*dialog, QStringLiteral("VSWR"),
+                                                 QStringLiteral("VSWR Run"));
         }
     }
     if (error.isEmpty()) {
@@ -553,13 +586,26 @@ void TestDialogAnalysisAbout::analysisThemeAndPlotKeepKindAndResults()
 {
     QString error;
     auto window = makeScenarioWindow();
-    error = openAnalysisFromMenu(*window);
-    AnalysisDialog *dialog = window->findChild<AnalysisDialog *>();
-    if (error.isEmpty() && dialog == nullptr) {
-        error = QStringLiteral("Sweep analysis dialog missing after open");
+    error = connectReplay(*window);
+    if (error.isEmpty()) {
+        error = sweepReplayOnce(*window, QStringLiteral("before Analysis theme interrupt"));
+    }
+    AnalysisDialog *dialog = nullptr;
+    if (error.isEmpty()) {
+        error = openAnalysisFromMenu(*window);
+        dialog = window->findChild<AnalysisDialog *>();
+        if (error.isEmpty() && dialog == nullptr) {
+            error = QStringLiteral("Sweep analysis dialog missing after open");
+        }
     }
     if (error.isEmpty()) {
         error = changeAnalysisKind(*dialog, AnalysisKind::CableLoss);
+    }
+    if (error.isEmpty()) {
+        error = clickAnalysisRun(*dialog);
+    }
+    if (error.isEmpty() && analysisResultsText(*dialog).isEmpty()) {
+        error = QStringLiteral("Run analysis left analysisResults empty before the theme change");
     }
     const QString results_before = dialog != nullptr ? analysisResultsText(*dialog) : QString();
     if (error.isEmpty()) {
@@ -608,6 +654,13 @@ void TestDialogAnalysisAbout::analysisOkIsNotApplicable()
     // N/A: Sweep analysis has Close, not OK. Run analysis writes read-only results.
     const QString reason = QStringLiteral("S8 N/A: Sweep analysis has Close, not OK");
     QVERIFY2(!reason.isEmpty(), "Analysis S8 needs a one-line N/A reason");
+}
+
+void TestDialogAnalysisAbout::analysisApplyIsNotApplicable()
+{
+    // N/A: Sweep analysis has no Apply button.
+    const QString reason = QStringLiteral("S9 N/A: Sweep analysis has no Apply");
+    QVERIFY2(!reason.isEmpty(), "Analysis S9 needs a one-line N/A reason");
 }
 
 void TestDialogAnalysisAbout::aboutCloseLeavesSettingsUnchanged()
@@ -683,6 +736,14 @@ void TestDialogAnalysisAbout::aboutQuickEditIsNotApplicable()
     QVERIFY2(!reason.isEmpty(), "About S4 needs a one-line N/A reason");
 }
 
+void TestDialogAnalysisAbout::aboutThemePlotInterruptIsNotApplicable()
+{
+    // N/A: About is modal and does not own theme, plot, units, or overlay.
+    const QString reason =
+        QStringLiteral("S5 N/A: About is modal and does not own theme, plot, units, or overlay");
+    QVERIFY2(!reason.isEmpty(), "About S5 needs a one-line N/A reason");
+}
+
 void TestDialogAnalysisAbout::aboutSweepIsNotApplicable()
 {
     // N/A: About has no sweep-owned fields.
@@ -695,6 +756,13 @@ void TestDialogAnalysisAbout::aboutOkIsNotApplicable()
     // N/A: About OK only closes the dialog; it commits no settings.
     const QString reason = QStringLiteral("S8 N/A: About OK only closes the dialog");
     QVERIFY2(!reason.isEmpty(), "About S8 needs a one-line N/A reason");
+}
+
+void TestDialogAnalysisAbout::aboutApplyIsNotApplicable()
+{
+    // N/A: About has no Apply button.
+    const QString reason = QStringLiteral("S9 N/A: About has no Apply");
+    QVERIFY2(!reason.isEmpty(), "About S9 needs a one-line N/A reason");
 }
 
 QTEST_MAIN(TestDialogAnalysisAbout)

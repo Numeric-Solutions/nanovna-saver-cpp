@@ -941,8 +941,8 @@ void TestDialogTraceStyle::s6ReplaySweepDuringPreviewThenCancelRestoresControlSt
             auto *dialog = visibleTraceStyleDialog(*window);
             if (dialog == nullptr || !dialog->isVisible()) {
                 error = QStringLiteral("Trace Style closed during the sweep");
-            } else if (window->currentTraceStyles() == seededTraceStyles()) {
-                error = QStringLiteral("sweep dropped the Trace Style preview");
+            } else if (window->currentTraceStyles() != expected) {
+                error = QStringLiteral("sweep changed the Trace Style preview");
             }
         }
         if (error.isEmpty()) {

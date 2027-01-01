@@ -156,8 +156,27 @@ QString runDisplayCancel(DisplayEntry entry, DisplayClosePath path)
 QString runDisplayOk(DisplayEntry entry)
 {
     QString error;
+    UiSnapshot control_ok;
+    {
+        auto control = makeScenarioWindow();
+        error = seedDisplayLayout(*control);
+        if (error.isEmpty()) {
+            control->setDisplayLayout(editedDisplayLayout());
+            QApplication::processEvents();
+            error = requireDisplayLayout(control->currentDisplayLayout(), editedDisplayLayout(),
+                                         QStringLiteral("control layout after setDisplayLayout"));
+        }
+        if (error.isEmpty()) {
+            control_ok = captureUiSnapshot(*control);
+        }
+        closeAndDestroy(control);
+    }
+    clearProcessSettings();
+
     auto window = makeScenarioWindow();
-    error = seedDisplayLayout(*window);
+    if (error.isEmpty()) {
+        error = seedDisplayLayout(*window);
+    }
     if (error.isEmpty()) {
         error = runDisplayModal(*window, entry, [&](MainWindow &live, DisplaySettingsDialog &dialog) {
             QString body = requireDisplayCombos(dialog, seededDisplayLayout());
@@ -193,6 +212,10 @@ QString runDisplayOk(DisplayEntry entry)
         if (window->currentAxisStyle() != seededDisplayAxisStyle()) {
             error = QStringLiteral("Display OK reset axis style");
         }
+    }
+    if (error.isEmpty()) {
+        error = diffUiSnapshotsPrefix(control_ok, after_ok, QStringLiteral("settings."),
+                                      QStringLiteral("settings after Display OK"));
     }
     if (error.isEmpty()) {
         window->close();
