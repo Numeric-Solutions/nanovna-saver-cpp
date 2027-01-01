@@ -42,7 +42,6 @@
 #include <QSpinBox>
 #include <QString>
 #include <QStringList>
-#include <QKeyEvent>
 #include <QWidget>
 #include <QtTest>
 
@@ -50,19 +49,10 @@
 
 namespace nanovna::scenario {
 
-enum class TypingInterrupt {
-    None,
-    ProcessEvents,
-    SweepUpdate,
-    MarkerModelRefresh,
-    ConnectRefresh,
-};
-
 enum class TypingCommit {
     None,
     Return,
     Tab,
-    FocusOut,
     Apply,
 };
 
@@ -150,15 +140,9 @@ inline QString clickTypedChar(QLineEdit *edit, QChar ch, const QString &name)
     }
     if (ch == QLatin1Char(' ')) {
         QTest::keyClick(edit, Qt::Key_Space);
-    } else if (ch.isLetter() && ch.isUpper()) {
-        // Offscreen QTest::keyClick drops Shift and inserts the lowercase
-        // letter. A KeyPress that carries the uppercase text is still one key.
-        const Qt::Key key = static_cast<Qt::Key>(ch.unicode());
-        QKeyEvent press(QEvent::KeyPress, key, Qt::ShiftModifier, QString(ch));
-        QKeyEvent release(QEvent::KeyRelease, key, Qt::ShiftModifier, QString(ch));
-        QApplication::sendEvent(edit, &press);
-        QApplication::sendEvent(edit, &release);
     } else if (ch.unicode() < 128) {
+        // QTest::keyClick(edit, 'M') types 'M' on this offscreen Qt 6.12.1.
+        // The char overload keeps the letter case, so no raw Shift event is needed.
         const char latin = ch.toLatin1();
         if (latin == 0) {
             return QStringLiteral("line edit %1 cannot type U+%2")
@@ -313,13 +297,6 @@ inline QString commitTypedField(QWidget *field, TypingCommit commit, QWidget *ta
         QTest::keyClick(edit, Qt::Key_Tab);
         QApplication::processEvents();
         return {};
-    case TypingCommit::FocusOut:
-        if (target == nullptr) {
-            return QStringLiteral("%1 has no focus-out target").arg(name);
-        }
-        QTest::mouseClick(target, Qt::LeftButton);
-        QApplication::processEvents();
-        return {};
     case TypingCommit::Apply:
         if (target == nullptr) {
             return QStringLiteral("%1 has no Apply button").arg(name);
@@ -334,43 +311,14 @@ inline QString commitTypedField(QWidget *field, TypingCommit commit, QWidget *ta
     return QStringLiteral("%1 has an unknown commit path").arg(name);
 }
 
-inline QString typeAndCommit(const TypingRequest &request, TypingCommit commit, QWidget *target,
-                             const QString &expected_committed, const QString &expected_visible_after)
+inline QString spinTypedSuffix(QAbstractSpinBox *spin)
 {
-    QString error = typeOneKeyAtATime(request);
-    if (!error.isEmpty()) {
-        return error;
+    if (auto *ispin = qobject_cast<QSpinBox *>(spin)) {
+        return ispin->suffix();
     }
-    const QString name = typingFieldName(request.field);
-    error = commitTypedField(request.field.widget, commit, target, name);
-    if (!error.isEmpty()) {
-        return error;
+    if (auto *dspin = qobject_cast<QDoubleSpinBox *>(spin)) {
+        return dspin->suffix();
     }
-    if (!expected_visible_after.isNull()
-        && visibleTypedText(request.field.widget) != expected_visible_after) {
-        return QStringLiteral("%1 shows '%2' after commit, expected '%3'")
-            .arg(name, visibleTypedText(request.field.widget), expected_visible_after);
-    }
-    if (request.field.committed_text && !expected_committed.isNull()) {
-        const QString now = request.field.committed_text();
-        if (now != expected_committed) {
-            return QStringLiteral("%1 committed '%2' after commit, expected '%3'")
-                .arg(name, now, expected_committed);
-        }
-    }
-    return {};
-}
-
-inline QString clickTypedSpecialKey(QWidget *field, Qt::Key key, const QString &name,
-                                    Qt::KeyboardModifiers modifiers = Qt::NoModifier)
-{
-    QLineEdit *edit = typingLineEdit(field);
-    QWidget *target = edit != nullptr ? static_cast<QWidget *>(edit) : field;
-    if (target == nullptr) {
-        return QStringLiteral("missing field %1").arg(name);
-    }
-    QTest::keyClick(target, key, modifiers);
-    QApplication::processEvents();
     return {};
 }
 
@@ -386,6 +334,10 @@ inline QString typeSpinKeys(QAbstractSpinBox *spin, const QString &text, const Q
     request.field.committed_updates_per_key = spin->keyboardTracking();
     request.text = text;
     request.require_committed_unchanged = !spin->keyboardTracking();
+    const QString suffix = spinTypedSuffix(spin);
+    for (qsizetype i = 1; i <= text.size(); ++i) {
+        request.expected_visible.append(text.left(i) + suffix);
+    }
     QString error = typeOneKeyAtATime(request);
     if (!error.isEmpty()) {
         return error;
