@@ -26,6 +26,7 @@
 #include "trace_style_scenario.hpp"
 #include "typing_scenario.hpp"
 #include "hardware/SweepSettings.h"
+#include "ui/charts/ChartWidget.hpp"
 #include "ui/dialogs/AxisSettingsDialog.hpp"
 #include "ui/dialogs/CalibrationDialog.hpp"
 #include "ui/dialogs/MarkerStyleDialog.hpp"
@@ -57,7 +58,6 @@ using nanovna::OverlayAxis;
 using nanovna::OverlaySignal;
 using nanovna::SweepControlWidget;
 using nanovna::VnaController;
-using nanovna::formatFrequencyInputs;
 using nanovna::parseFrequency;
 using nanovna::scenario::TypingCommit;
 using nanovna::scenario::TypingRequest;
@@ -102,6 +102,7 @@ private slots:
     void panelSpinTypingAndArrows();
     void serialPointsArrowsWhileConnected();
     void serialBandwidthTypingAndArrows();
+    void serialBandwidthStaleDeviceInfoRestoresOldValue();
     void dialogNumericTyping_data();
     void dialogNumericTyping();
     void dialogSpinPartials_data();
@@ -109,6 +110,7 @@ private slots:
     void axisRangeTyping_data();
     void axisRangeTyping();
     void axisSignedPartialsStayUncommitted();
+    void axisFrequencySiSuffixCommitsMegahertz();
     void calibrationTyping_data();
     void calibrationTyping();
     void replaySweepDoesNotClobberTypedStart();
@@ -175,34 +177,33 @@ QString connectRefreshInterrupt(MainWindow &window)
     }
     const int next = controller->deviceInfo().datapoints == 101 ? 201 : 101;
     controller->setDevicePoints(next);
-    QApplication::processEvents();
+    if (!QTest::qWaitFor([&]() { return controller->deviceInfo().datapoints == next; }, 5000)) {
+        return QStringLiteral("ConnectRefresh did not reach %1 points").arg(next);
+    }
     return {};
 }
 
-QString markerModelRefreshInterrupt(MainWindow &window)
+QString markerModelRefreshInterrupt(MainWindow &window, QLineEdit *edit, std::int64_t freq_before)
 {
-    auto *enable = window.findChild<QCheckBox *>(QStringLiteral("markerEnable_M2"));
-    if (enable == nullptr) {
-        return QStringLiteral("markerEnable_M2 missing");
+    auto *controller = controllerOf(window);
+    if (controller == nullptr) {
+        return QStringLiteral("VnaController missing");
     }
-    QTest::mouseClick(enable, Qt::LeftButton);
+    const auto marker = controller->markers().marker(2);
+    if (!marker.has_value()) {
+        return QStringLiteral("marker M2 missing");
+    }
+    controller->markers().setVisible(2, !marker->visible);
+    emit controller->markersChanged();
     QApplication::processEvents();
+    if (edit == nullptr || !edit->hasFocus()) {
+        return QStringLiteral("markerFreq_M1 lost focus during marker model refresh");
+    }
+    const auto m1 = controller->markers().marker(1);
+    if (!m1.has_value() || m1->freq_hz != freq_before) {
+        return QStringLiteral("markerFreq_M1 frequency changed during marker model refresh");
+    }
     return {};
-}
-
-QString errorBeyondMarkerFreqRewrite(const QString &error)
-{
-    if (error.isEmpty()) {
-        return {};
-    }
-    if (error.startsWith(QStringLiteral("markerFreq_M1 shows '"))
-        && error.contains(QStringLiteral("expected '"))) {
-        return {};
-    }
-    if (error == QStringLiteral("Alt+Right committed a marker nudge while markerFreq_M1 was focused")) {
-        return {};
-    }
-    return error;
 }
 
 QString sweepValidationError(MainWindow &window)
@@ -361,46 +362,60 @@ void TestTypingScenarios::panelFrequencyTyping_data()
     QTest::addColumn<QString>("which");
     QTest::addColumn<QString>("text");
     QTest::addColumn<QString>("committed_hz");
+    QTest::addColumn<QString>("visible_after");
     QTest::addColumn<int>("commit");
 
     QTest::newRow("sweepStart-4MHz-Return") << QStringLiteral("sweepStart") << QStringLiteral("start")
                                             << QStringLiteral("4 MHz") << QStringLiteral("4000000")
+                                            << QStringLiteral("4MHz")
                                             << static_cast<int>(TypingCommit::Return);
     QTest::newRow("sweepStart-4MHz-Tab") << QStringLiteral("sweepStart") << QStringLiteral("start")
                                          << QStringLiteral("4 MHz") << QStringLiteral("4000000")
+                                         << QStringLiteral("4MHz")
                                          << static_cast<int>(TypingCommit::Tab);
     QTest::newRow("sweepStop-20MHz-Return") << QStringLiteral("sweepStop") << QStringLiteral("stop")
                                             << QStringLiteral("20 MHz") << QStringLiteral("20000000")
+                                            << QStringLiteral("20MHz")
                                             << static_cast<int>(TypingCommit::Return);
     QTest::newRow("sweepStop-20MHz-Tab") << QStringLiteral("sweepStop") << QStringLiteral("stop")
                                          << QStringLiteral("20 MHz") << QStringLiteral("20000000")
+                                         << QStringLiteral("20MHz")
                                          << static_cast<int>(TypingCommit::Tab);
     QTest::newRow("sweepCenter-16MHz-Return") << QStringLiteral("sweepCenter") << QStringLiteral("center")
                                               << QStringLiteral("16 MHz") << QStringLiteral("16000000")
+                                              << QStringLiteral("16MHz")
                                               << static_cast<int>(TypingCommit::Return);
     QTest::newRow("sweepCenter-16MHz-Tab") << QStringLiteral("sweepCenter") << QStringLiteral("center")
                                            << QStringLiteral("16 MHz") << QStringLiteral("16000000")
+                                           << QStringLiteral("16MHz")
                                            << static_cast<int>(TypingCommit::Tab);
     QTest::newRow("sweepSpan-10MHz-Return") << QStringLiteral("sweepSpan") << QStringLiteral("span")
                                             << QStringLiteral("10 MHz") << QStringLiteral("10000000")
+                                            << QStringLiteral("10MHz")
                                             << static_cast<int>(TypingCommit::Return);
     QTest::newRow("sweepSpan-10MHz-Tab") << QStringLiteral("sweepSpan") << QStringLiteral("span")
                                          << QStringLiteral("10 MHz") << QStringLiteral("10000000")
+                                         << QStringLiteral("10MHz")
                                          << static_cast<int>(TypingCommit::Tab);
     QTest::newRow("sweepStop-1GHz") << QStringLiteral("sweepStop") << QStringLiteral("stop")
                                     << QStringLiteral("1GHz") << QStringLiteral("1000000000")
+                                    << QStringLiteral("1GHz")
                                     << static_cast<int>(TypingCommit::Return);
     QTest::newRow("sweepStop-900M") << QStringLiteral("sweepStop") << QStringLiteral("stop")
                                     << QStringLiteral("900 M") << QStringLiteral("900000000")
+                                    << QStringLiteral("900MHz")
                                     << static_cast<int>(TypingCommit::Tab);
     QTest::newRow("sweepStart-5m") << QStringLiteral("sweepStart") << QStringLiteral("start")
                                    << QStringLiteral("5 m") << QStringLiteral("5000000")
+                                   << QStringLiteral("5MHz")
                                    << static_cast<int>(TypingCommit::Return);
     QTest::newRow("sweepStart-7.5MHz") << QStringLiteral("sweepStart") << QStringLiteral("start")
                                        << QStringLiteral("7.5 MHz") << QStringLiteral("7500000")
+                                       << QStringLiteral("7.5MHz")
                                        << static_cast<int>(TypingCommit::Tab);
     QTest::newRow("sweepStart-0.5MHz") << QStringLiteral("sweepStart") << QStringLiteral("start")
                                        << QStringLiteral("0.5 MHz") << QStringLiteral("500000")
+                                       << QStringLiteral("500kHz")
                                        << static_cast<int>(TypingCommit::Return);
 }
 
@@ -410,6 +425,7 @@ void TestTypingScenarios::panelFrequencyTyping()
     QFETCH(QString, which);
     QFETCH(QString, text);
     QFETCH(QString, committed_hz);
+    QFETCH(QString, visible_after);
     QFETCH(int, commit);
 
     QString error;
@@ -417,15 +433,9 @@ void TestTypingScenarios::panelFrequencyTyping()
     if (error.isEmpty()) {
         error = connectAndWait(*window);
     }
-    QString expected_hz = committed_hz;
-    QString expected_visible;
-    if (error.isEmpty() && expected_hz.isEmpty()) {
-        expected_hz = QString::number(parseFrequency(text));
-    }
     if (error.isEmpty()) {
-        expected_visible = formatFrequencyInputs(static_cast<double>(expected_hz.toLongLong()));
         error = typeFrequencyField(*window, object_name, text, which, static_cast<TypingCommit>(commit),
-                                   expected_hz, expected_visible);
+                                   committed_hz, visible_after);
     }
     closeAndDestroy(window);
     QVERIFY2(error.isEmpty(), qPrintable(error));
@@ -583,13 +593,22 @@ void TestTypingScenarios::markerFrequencyTyping_data()
     QTest::addColumn<int>("marker_id");
     QTest::addColumn<QString>("text");
     QTest::addColumn<qint64>("hz");
-    QTest::newRow("M1-20MHz") << QStringLiteral("markerFreq_M1") << 1 << QStringLiteral("20 MHz")
-                              << qint64{20000000};
+    QTest::addColumn<QString>("visible_after");
+    QTest::addColumn<int>("commit");
+    QTest::newRow("M1-20MHz-Tab") << QStringLiteral("markerFreq_M1") << 1 << QStringLiteral("20 MHz")
+                                  << qint64{20000000} << QStringLiteral("20MHz")
+                                  << static_cast<int>(TypingCommit::Tab);
+    QTest::newRow("M1-20MHz-Return") << QStringLiteral("markerFreq_M1") << 1 << QStringLiteral("20 MHz")
+                                     << qint64{20000000} << QStringLiteral("20MHz")
+                                     << static_cast<int>(TypingCommit::Return);
     QTest::newRow("M2-7.5MHz") << QStringLiteral("markerFreq_M2") << 2 << QStringLiteral("7.5 MHz")
-                               << qint64{7500000};
-    QTest::newRow("M1-5m") << QStringLiteral("markerFreq_M1") << 1 << QStringLiteral("5 m") << qint64{5000000};
+                               << qint64{7500000} << QStringLiteral("7.5MHz")
+                               << static_cast<int>(TypingCommit::Tab);
+    QTest::newRow("M1-5m") << QStringLiteral("markerFreq_M1") << 1 << QStringLiteral("5 m") << qint64{5000000}
+                           << QStringLiteral("5MHz") << static_cast<int>(TypingCommit::Tab);
     QTest::newRow("M1-900M") << QStringLiteral("markerFreq_M1") << 1 << QStringLiteral("900 M")
-                             << qint64{900000000};
+                             << qint64{900000000} << QStringLiteral("900MHz")
+                             << static_cast<int>(TypingCommit::Tab);
 }
 
 void TestTypingScenarios::markerFrequencyTyping()
@@ -598,6 +617,8 @@ void TestTypingScenarios::markerFrequencyTyping()
     QFETCH(int, marker_id);
     QFETCH(QString, text);
     QFETCH(qint64, hz);
+    QFETCH(QString, visible_after);
+    QFETCH(int, commit);
 
     QString error;
     auto window = makeScenarioWindow();
@@ -627,7 +648,7 @@ void TestTypingScenarios::markerFrequencyTyping()
         request.interrupt = [&]() { return sweepInterrupt(*window); };
         error = typeOneKeyAtATime(request);
         if (error.isEmpty()) {
-            error = commitTypedField(edit, TypingCommit::Tab, nullptr, object_name);
+            error = commitTypedField(edit, static_cast<TypingCommit>(commit), nullptr, object_name);
         }
         const auto marker = controller->markers().marker(marker_id);
         if (error.isEmpty() && (!marker.has_value() || marker->freq_hz != hz)) {
@@ -636,10 +657,9 @@ void TestTypingScenarios::markerFrequencyTyping()
                         .arg(marker.has_value() ? marker->freq_hz : -1)
                         .arg(hz);
         }
-        if (error.isEmpty()
-            && edit->text() != formatFrequencyInputs(static_cast<double>(hz))) {
+        if (error.isEmpty() && edit->text() != visible_after) {
             error = QStringLiteral("%1 shows '%2' after commit, expected '%3'")
-                        .arg(object_name, edit->text(), formatFrequencyInputs(static_cast<double>(hz)));
+                        .arg(object_name, edit->text(), visible_after);
         }
     }
     closeAndDestroy(window);
@@ -669,13 +689,31 @@ void TestTypingScenarios::markerFrequencyMarkerModelRefreshKeepsTypedText()
         request.text = QStringLiteral("12.");
         request.expected_visible = prefixVisibles(QStringLiteral("12."));
         request.committed_before = before.has_value() ? QString::number(before->freq_hz) : QString();
-        request.interrupt = [&]() { return markerModelRefreshInterrupt(*window); };
+        const std::int64_t freq_before = before.has_value() ? before->freq_hz : -1;
+        request.require_focus = false;
+        request.interrupt = [&]() { return markerModelRefreshInterrupt(*window, edit, freq_before); };
         error = typeOneKeyAtATime(request);
+        if (error.isEmpty() && !edit->hasFocus()) {
+            error = QStringLiteral("markerFreq_M1 lost focus during marker model refresh");
+        }
+        const auto after = controller->markers().marker(1);
+        if (error.isEmpty() && (!after.has_value() || after->freq_hz != freq_before)) {
+            error = QStringLiteral("markerFreq_M1 frequency changed during marker model refresh");
+        }
     }
     closeAndDestroy(window);
     QVERIFY2(setup_error.isEmpty(), qPrintable(setup_error));
-    const QString other = errorBeyondMarkerFreqRewrite(error);
-    QVERIFY2(other.isEmpty(), qPrintable(other));
+    const QString expected_rewrite =
+        QStringLiteral("markerFreq_M1 shows '10MHz' after typing '1', expected '1'");
+    if (!error.isEmpty() && error != expected_rewrite
+        && error != QStringLiteral("markerFreq_M1 lost focus during marker model refresh")
+        && error != QStringLiteral("markerFreq_M1 frequency changed during marker model refresh")) {
+        QVERIFY2(false, qPrintable(error));
+    }
+    QVERIFY2(error != QStringLiteral("markerFreq_M1 lost focus during marker model refresh"),
+             qPrintable(error));
+    QVERIFY2(error != QStringLiteral("markerFreq_M1 frequency changed during marker model refresh"),
+             qPrintable(error));
     // Confirmed: MarkerControlWidget::updateRowsInPlace() setTexts every
     // markerFreq_* field and does not skip the focused editor.
     QEXPECT_FAIL("",
@@ -714,7 +752,9 @@ void TestTypingScenarios::markerFrequencyAltArrowKeepsTypedText()
         if (setup_error.isEmpty()) {
             QTest::keyClick(edit, Qt::Key_Right, Qt::AltModifier);
             QApplication::processEvents();
-            if (visibleTypedText(edit) != QStringLiteral("12.")) {
+            if (!edit->hasFocus()) {
+                setup_error = QStringLiteral("markerFreq_M1 lost focus after Alt+Right");
+            } else if (visibleTypedText(edit) != QStringLiteral("12.")) {
                 error = QStringLiteral("markerFreq_M1 shows '%1' after Alt+Right while typing '12.', expected '12.'")
                             .arg(visibleTypedText(edit));
             } else if (before.has_value() && controller->markers().marker(1)->freq_hz != before->freq_hz) {
@@ -724,14 +764,18 @@ void TestTypingScenarios::markerFrequencyAltArrowKeepsTypedText()
     }
     closeAndDestroy(window);
     QVERIFY2(setup_error.isEmpty(), qPrintable(setup_error));
-    const QString other = errorBeyondMarkerFreqRewrite(error);
-    QVERIFY2(other.isEmpty(), qPrintable(other));
+    if (!error.isEmpty()
+        && error
+            != QStringLiteral(
+                "markerFreq_M1 shows '10.29MHz' after Alt+Right while typing '12.', expected '12.'")) {
+        QVERIFY2(false, qPrintable(error));
+    }
     // Confirmed: MainWindow::handleMarkerShortcut nudges the marker on Alt+Arrow
     // even while markerFreq_M1 has focus, and the panel then rewrites the field.
     QEXPECT_FAIL("",
-                 "TODO: Alt+Arrow while typing in markerFreq_M1 nudges the marker and rewrites "
-                 "the focused frequency text. The fix PR must delete this QEXPECT_FAIL and keep "
-                 "the QVERIFY2.",
+                 "TODO: Alt+Arrow must be ignored only while markerFreq_M1 has unsaved typing "
+                 "(isModified()); otherwise it keeps nudging, and test_hover_markers.cpp:254 must "
+                 "keep passing. The fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
                  Continue);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
@@ -763,6 +807,13 @@ void TestTypingScenarios::panelSpinTypingAndArrows()
                                 QStringLiteral("sweepCombineMode"));
         if (error.isEmpty() && (!spin->isVisible() || !spin->isEnabled())) {
             error = QStringLiteral("sweepTruncates stayed hidden after Trimmed Mean");
+        }
+        if (error.isEmpty()) {
+            spin->setValue(2);
+            QApplication::processEvents();
+            if (spin->value() != 2) {
+                error = QStringLiteral("sweepTruncates did not start at 2");
+            }
         }
     }
     if (error.isEmpty() && spin != nullptr) {
@@ -840,6 +891,25 @@ void TestTypingScenarios::serialPointsArrowsWhileConnected()
         error = QStringLiteral("serialPoints missing");
     }
     if (error.isEmpty()) {
+        auto *controller = controllerOf(*window);
+        if (controller == nullptr) {
+            error = QStringLiteral("VnaController missing");
+        } else {
+            points->setValue(201);
+            QMetaObject::invokeMethod(points, "editingFinished");
+            if (!QTest::qWaitFor(
+                    [&]() {
+                        return controller->deviceInfo().datapoints == 201 && points->value() == 201;
+                    },
+                    5000)) {
+                error = QStringLiteral("serialPoints did not start from 201");
+            }
+        }
+    }
+    if (error.isEmpty() && points->value() != 201) {
+        error = QStringLiteral("serialPoints shows %1 before typing 101, expected 201").arg(points->value());
+    }
+    if (error.isEmpty()) {
         TypingRequest request;
         request.field.widget = points;
         request.field.name = QStringLiteral("serialPoints");
@@ -860,7 +930,11 @@ void TestTypingScenarios::serialPointsArrowsWhileConnected()
         if (error.isEmpty()) {
             points->setFocus();
             QApplication::processEvents();
-            QVERIFY(points->hasFocus());
+            if (!points->hasFocus()) {
+                error = QStringLiteral("serialPoints did not take focus before Up");
+            }
+        }
+        if (error.isEmpty()) {
             QTest::keyClick(points, Qt::Key_Up);
             QApplication::processEvents();
             if (points->value() != 201) {
@@ -910,8 +984,26 @@ void TestTypingScenarios::serialBandwidthTypingAndArrows()
         if (error.isEmpty()) {
             error = commitTypedField(bandwidth, TypingCommit::Tab, nullptr, QStringLiteral("serialBandwidth"));
         }
+        auto *controller = controllerOf(*window);
+        if (error.isEmpty() && controller == nullptr) {
+            error = QStringLiteral("VnaController missing");
+        }
+        if (error.isEmpty()
+            && !QTest::qWaitFor(
+                [&]() {
+                    return bandwidth->value() == 2000 && controller->deviceInfo().bandwidth_hz == 2000;
+                },
+                5000)) {
+            error = QStringLiteral("serialBandwidth settled at spin %1 device %2, expected 2000")
+                        .arg(bandwidth->value())
+                        .arg(controller->deviceInfo().bandwidth_hz);
+        }
         if (error.isEmpty() && bandwidth->value() != 2000) {
             error = QStringLiteral("serialBandwidth value %1 after typing 2000").arg(bandwidth->value());
+        }
+        if (error.isEmpty() && controller->deviceInfo().bandwidth_hz != 2000) {
+            error = QStringLiteral("device bandwidth %1 after typing 2000")
+                        .arg(controller->deviceInfo().bandwidth_hz);
         }
         if (error.isEmpty()) {
             bandwidth->setFocus();
@@ -953,6 +1045,73 @@ void TestTypingScenarios::serialBandwidthTypingAndArrows()
         }
     }
     closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::serialBandwidthStaleDeviceInfoRestoresOldValue()
+{
+    QString setup_error;
+    QString error;
+    auto window = makeScenarioWindow();
+    if (setup_error.isEmpty()) {
+        setup_error = connectAndWait(*window);
+    }
+    auto *controller = window ? controllerOf(*window) : nullptr;
+    auto *bandwidth = window ? window->findChild<QSpinBox *>(QStringLiteral("serialBandwidth")) : nullptr;
+    if (setup_error.isEmpty() && (controller == nullptr || bandwidth == nullptr)) {
+        setup_error = QStringLiteral("serialBandwidth or controller missing");
+    }
+    if (setup_error.isEmpty()
+        && !QTest::qWaitFor(
+            [&]() {
+                return controller->deviceInfo().datapoints == 101
+                    && controller->deviceInfo().bandwidth_hz == 1000 && bandwidth->value() == 1000;
+            },
+            5000)) {
+        setup_error = QStringLiteral("ReplayVNA did not settle at 101 points and 1000 Hz");
+    }
+    int spin_at_stale = -1;
+    bool saw_stale = false;
+    if (setup_error.isEmpty()) {
+        TypingRequest request;
+        request.field.widget = bandwidth;
+        request.field.name = QStringLiteral("serialBandwidth");
+        request.field.committed_updates_per_key = bandwidth->keyboardTracking();
+        request.field.committed_text = [bandwidth]() { return QString::number(bandwidth->value()); };
+        request.text = QStringLiteral("2000");
+        request.expected_visible = prefixVisibles(QStringLiteral("2000"), bandwidth->suffix());
+        request.committed_before = QString::number(bandwidth->value());
+        request.require_committed_unchanged = !bandwidth->keyboardTracking();
+        setup_error = typeOneKeyAtATime(request);
+    }
+    if (setup_error.isEmpty()) {
+        QObject::connect(controller, &VnaController::deviceInfoChanged, window.get(), [&]() {
+            if (!saw_stale && controller->deviceInfo().datapoints == 201
+                && controller->deviceInfo().bandwidth_hz == 1000) {
+                saw_stale = true;
+                spin_at_stale = bandwidth->value();
+            }
+        });
+        controller->setDevicePoints(201);
+        setup_error = commitTypedField(bandwidth, TypingCommit::Tab, nullptr, QStringLiteral("serialBandwidth"));
+        if (setup_error.isEmpty()
+            && !QTest::qWaitFor([&]() { return saw_stale; }, 5000)) {
+            setup_error = QStringLiteral("stale DeviceInfo with 201 points and 1000 Hz never arrived");
+        }
+        if (setup_error.isEmpty() && spin_at_stale != 2000) {
+            error = QStringLiteral("serialBandwidth shows %1 when the stale 1000 Hz DeviceInfo arrives, expected 2000")
+                        .arg(spin_at_stale);
+        }
+    }
+    closeAndDestroy(window);
+    QVERIFY2(setup_error.isEmpty(), qPrintable(setup_error));
+    // Confirmed: SerialControlWidget::refresh writes deviceInfo().bandwidth_hz
+    // into serialBandwidth whenever the spin does not have focus, so a
+    // DeviceInfo reply queued before Tab restores the previous bandwidth.
+    QEXPECT_FAIL("",
+                 "TODO: a late DeviceInfo reply restores the old serialBandwidth after Tab. "
+                 "The fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
+                 Continue);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -1135,7 +1294,7 @@ void TestTypingScenarios::dialogSpinPartials()
         root = window->findChild<nanovna::MarkerStyleDialog *>();
     } else {
         root = window->findChild<AxisSettingsDialog *>();
-        if (root != nullptr) {
+        if (error.isEmpty() && root != nullptr) {
             error = nanovna::scenario::selectAxisTab(qobject_cast<AxisSettingsDialog *>(root), 3,
                                                      QStringLiteral("Style / Ticks"));
         }
@@ -1163,19 +1322,21 @@ void TestTypingScenarios::axisRangeTyping_data()
 {
     QTest::addColumn<QString>("object_name");
     QTest::addColumn<QString>("text");
-    QTest::newRow("ymin-3.5") << QStringLiteral("axisYMin") << QStringLiteral("-45.5");
-    QTest::newRow("ymax-7.5") << QStringLiteral("axisYMax") << QStringLiteral("12.5");
-    QTest::newRow("xmin-100.5M") << QStringLiteral("axisXMin") << QStringLiteral("100.5M");
-    QTest::newRow("xmax-100e6") << QStringLiteral("axisXMax") << QStringLiteral("100e6");
-    QTest::newRow("xmin-5m") << QStringLiteral("axisXMin") << QStringLiteral("5 m");
-    QTest::newRow("rightymin-1.0") << QStringLiteral("axisRightYMin") << QStringLiteral("1.0");
-    QTest::newRow("rightymax-3.0") << QStringLiteral("axisRightYMax") << QStringLiteral("3.0");
+    QTest::addColumn<double>("committed");
+    QTest::newRow("ymin-45.5") << QStringLiteral("axisYMin") << QStringLiteral("-45.5") << -45.5;
+    QTest::newRow("ymax-12.5") << QStringLiteral("axisYMax") << QStringLiteral("12.5") << 12.5;
+    QTest::newRow("xmin-100.5M") << QStringLiteral("axisXMin") << QStringLiteral("100.5M") << 100.5e6;
+    QTest::newRow("xmax-100e6") << QStringLiteral("axisXMax") << QStringLiteral("100e6") << 100.0e6;
+    QTest::newRow("xmin-5m") << QStringLiteral("axisXMin") << QStringLiteral("5 m") << 5.0e6;
+    QTest::newRow("rightymin-1.0") << QStringLiteral("axisRightYMin") << QStringLiteral("1.0") << 1.0;
+    QTest::newRow("rightymax-3.0") << QStringLiteral("axisRightYMax") << QStringLiteral("3.0") << 3.0;
 }
 
 void TestTypingScenarios::axisRangeTyping()
 {
     QFETCH(QString, object_name);
     QFETCH(QString, text);
+    QFETCH(double, committed);
 
     QString error;
     auto window = makeScenarioWindow();
@@ -1215,6 +1376,18 @@ void TestTypingScenarios::axisRangeTyping()
         if (auto_x != nullptr && auto_x->isChecked()) {
             error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
         }
+        // 100.5M is above the fitted X max, so raise the max first. Otherwise
+        // the dialog rejects the range and the chart keeps the intermediate 100.5.
+        if (error.isEmpty() && text == QLatin1String("100.5M")) {
+            auto *xmax = dialog->findChild<QLineEdit *>(QStringLiteral("axisXMax"));
+            if (xmax == nullptr) {
+                error = QStringLiteral("axisXMax missing");
+            } else {
+                error = nanovna::scenario::typeLineEditKeys(xmax, QStringLiteral("200e6"),
+                                                            QStringLiteral("axisXMax"),
+                                                            TypingCommit::Tab);
+            }
+        }
     }
     auto *edit = dialog != nullptr ? dialog->findChild<QLineEdit *>(object_name) : nullptr;
     if (error.isEmpty() && edit == nullptr) {
@@ -1239,8 +1412,45 @@ void TestTypingScenarios::axisRangeTyping()
             error = QStringLiteral("%1 changed to '%2' after Tab, typed '%3'")
                         .arg(object_name, edit->text(), text);
         }
+        nanovna::ChartWidget *chart = window->chartPane(kAxisPaneLogMag);
+        if (error.isEmpty() && chart == nullptr) {
+            error = QStringLiteral("log-mag chart missing");
+        }
+        if (error.isEmpty()) {
+            double actual = 0.0;
+            if (object_name == QLatin1String("axisYMin")) {
+                actual = chart->viewport().yMin();
+            } else if (object_name == QLatin1String("axisYMax")) {
+                actual = chart->viewport().yMax();
+            } else if (object_name == QLatin1String("axisXMin")) {
+                actual = chart->viewport().xMin();
+            } else if (object_name == QLatin1String("axisXMax")) {
+                actual = chart->viewport().xMax();
+            } else if (object_name == QLatin1String("axisRightYMin")) {
+                actual = chart->viewport().rightYMin();
+            } else {
+                actual = chart->viewport().rightYMax();
+            }
+            if (actual != committed) {
+                error = QStringLiteral("%1 chart limit %2 after commit, expected %3")
+                            .arg(object_name)
+                            .arg(actual, 0, 'g', 17)
+                            .arg(committed, 0, 'g', 17);
+            }
+        }
     }
     closeAndDestroy(window);
+    if (text == QLatin1String("5 m")) {
+        QVERIFY2(error.isEmpty()
+                     || error.startsWith(QStringLiteral("axisXMin chart limit ")),
+                 qPrintable(error));
+        // Confirmed: AxisSettingsDialog::parseAxisNumber treats "5 m" as 5 Hz.
+        QEXPECT_FAIL("",
+                     "TODO: Axis Settings should parse SI suffixes like the sweep panel, so "
+                     "\"5 m\" on a frequency axis commits 5e6 Hz. The fix PR must delete this "
+                     "QEXPECT_FAIL and keep the QVERIFY2.",
+                     Continue);
+    }
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -1266,6 +1476,12 @@ void TestTypingScenarios::axisSignedPartialsStayUncommitted()
         error = nanovna::scenario::setCheckBox(auto_y, false, QStringLiteral("axisAutoRangeY"));
     }
     auto *edit = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin")) : nullptr;
+    nanovna::ChartWidget *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (error.isEmpty() && (edit == nullptr || chart == nullptr)) {
+        error = QStringLiteral("axisYMin or log-mag chart missing");
+    }
+    const double ymin_before = chart != nullptr ? chart->viewport().yMin() : 0.0;
+    const double ymax_before = chart != nullptr ? chart->viewport().yMax() : 0.0;
     for (const QString &partial : partials) {
         if (!error.isEmpty()) {
             break;
@@ -1281,8 +1497,89 @@ void TestTypingScenarios::axisSignedPartialsStayUncommitted()
         if (error.isEmpty() && edit->text() != partial) {
             error = QStringLiteral("axisYMin shows '%1' after partial '%2'").arg(edit->text(), partial);
         }
+        if (error.isEmpty()
+            && (chart->viewport().yMin() != ymin_before || chart->viewport().yMax() != ymax_before)) {
+            error = QStringLiteral("axisYMin partial '%1' changed chart Y limits from %2..%3 to %4..%5")
+                        .arg(partial)
+                        .arg(ymin_before, 0, 'g', 17)
+                        .arg(ymax_before, 0, 'g', 17)
+                        .arg(chart->viewport().yMin(), 0, 'g', 17)
+                        .arg(chart->viewport().yMax(), 0, 'g', 17);
+        }
+        if (partial == QLatin1String("-45.") && !error.isEmpty()) {
+            break;
+        }
     }
     closeAndDestroy(window);
+    if (error.startsWith(QStringLiteral("axisYMin partial '-45.' changed chart Y limits"))) {
+        // Confirmed: "-45" is a complete number, so the chart commits Y min -45
+        // before the trailing '.' is typed. "-45." itself does not parse.
+        QEXPECT_FAIL("",
+                     "TODO: Axis Settings commits the complete prefix '-45' while the user is "
+                     "still typing '-45.', so the chart Y minimum changes before the partial is "
+                     "finished. The fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
+                     Continue);
+    }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::axisFrequencySiSuffixCommitsMegahertz()
+{
+    QString setup_error;
+    QString error;
+    auto window = makeScenarioWindow();
+    if (setup_error.isEmpty()) {
+        auto *controller = controllerOf(*window);
+        if (controller == nullptr) {
+            setup_error = QStringLiteral("VnaController missing");
+        } else {
+            controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
+            QApplication::processEvents();
+        }
+    }
+    if (setup_error.isEmpty()) {
+        setup_error = openAxisSettingsFromView(*window);
+    }
+    auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+    auto *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    if (setup_error.isEmpty() && (dialog == nullptr || chart == nullptr)) {
+        setup_error = QStringLiteral("Axis Settings or log-mag chart missing");
+    }
+    if (setup_error.isEmpty() && dialog->currentPaneIndex() != kAxisPaneLogMag) {
+        setup_error = QStringLiteral("Axis Settings did not open on the first Cartesian chart");
+    }
+    auto *auto_x = dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"))
+                                     : nullptr;
+    auto *edit = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+    if (setup_error.isEmpty() && (auto_x == nullptr || edit == nullptr)) {
+        setup_error = QStringLiteral("axisXMin missing");
+    }
+    if (setup_error.isEmpty() && auto_x->isChecked()) {
+        setup_error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
+    }
+    if (setup_error.isEmpty()) {
+        TypingRequest request;
+        request.field.widget = edit;
+        request.field.name = QStringLiteral("axisXMin");
+        request.text = QStringLiteral("5 m");
+        request.expected_visible = prefixVisibles(QStringLiteral("5 m"));
+        request.require_committed_unchanged = false;
+        setup_error = typeOneKeyAtATime(request);
+        if (setup_error.isEmpty()) {
+            setup_error = commitTypedField(edit, TypingCommit::Tab, nullptr, QStringLiteral("axisXMin"));
+        }
+        if (setup_error.isEmpty() && chart->viewport().xMin() != 5.0e6) {
+            error = QStringLiteral("axisXMin committed %1 Hz for '5 m', expected 5000000")
+                        .arg(chart->viewport().xMin(), 0, 'g', 17);
+        }
+    }
+    closeAndDestroy(window);
+    QVERIFY2(setup_error.isEmpty(), qPrintable(setup_error));
+    QEXPECT_FAIL("",
+                 "TODO: Axis Settings should parse SI suffixes like the sweep panel, so \"5 m\" "
+                 "on a frequency axis commits 5e6 Hz. The fix PR must delete this QEXPECT_FAIL "
+                 "and keep the QVERIFY2.",
+                 Continue);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -1390,11 +1687,22 @@ void TestTypingScenarios::replaySweepDoesNotClobberTypedStart()
         request.expected_visible = prefixVisibles(QStringLiteral("4."));
         request.committed_before = committedSweepHz(*window, QStringLiteral("start"));
         error = typeOneKeyAtATime(request);
+        if (error.isEmpty() && !controller->rawS11().empty()) {
+            error = QStringLiteral("Replay sweep already had %1 live points before start")
+                        .arg(controller->rawS11().size());
+        }
         if (error.isEmpty()) {
             controller->startSweep();
             if (!QTest::qWaitFor([&]() { return finished.count() > 0 && !controller->isSweeping(); }, 5000)) {
                 error = QStringLiteral("ReplayVNA sweep did not finish");
             }
+        }
+        if (error.isEmpty() && controller->rawS11().size() != 101) {
+            error = QStringLiteral("Replay sweep reached %1 live points, expected 101")
+                        .arg(controller->rawS11().size());
+        }
+        if (error.isEmpty() && !controller->hasCompletedRawSweep()) {
+            error = QStringLiteral("Replay sweep did not complete");
         }
         if (error.isEmpty() && edit->text() != QStringLiteral("4.")) {
             error = QStringLiteral("sweepStart shows '%1' after a Replay sweep, expected '4.'").arg(edit->text());
