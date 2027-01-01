@@ -212,6 +212,15 @@ CalibrationDialog::CalibrationDialog(VnaController *controller, QWidget *parent)
     connect(reset, &QPushButton::clicked, this, &CalibrationDialog::resetCalibration);
     connect(save, &QPushButton::clicked, this, &CalibrationDialog::saveCal);
     connect(load, &QPushButton::clicked, this, &CalibrationDialog::loadCal);
+    // QDialog makes every QPushButton auto-default, so Return in a parameter
+    // field would otherwise click Capture Short. The Python calibration window
+    // is a plain QWidget with no default button. Return still reaches the
+    // focused QLineEdit and commits it the same way focus-out does.
+    const QList<QPushButton *> buttons = findChildren<QPushButton *>();
+    for (QPushButton *button : buttons) {
+        button->setAutoDefault(false);
+        button->setDefault(false);
+    }
     if (controller_ != nullptr) {
         connect(controller_, &VnaController::calibrationChanged, this, &CalibrationDialog::refresh);
         connect(controller_, &VnaController::sweepFinished, this, [this]() {
