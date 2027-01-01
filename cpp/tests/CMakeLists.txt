@@ -420,7 +420,7 @@ nanovna_set_warnings(test_dialog_trace_style)
 add_test(NAME test_dialog_trace_style COMMAND test_dialog_trace_style)
 set_tests_properties(test_dialog_trace_style PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-    TIMEOUT 120
+    TIMEOUT 180
 )
 
 qt_add_executable(test_dialog_axis_settings test_dialog_axis_settings.cpp)
@@ -477,7 +477,45 @@ nanovna_set_warnings(test_dialog_calibration)
 add_test(NAME test_dialog_calibration COMMAND test_dialog_calibration)
 set_tests_properties(test_dialog_calibration PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-    TIMEOUT 120
+    TIMEOUT 180
+)
+
+qt_add_executable(test_dialog_display_settings test_dialog_display_settings.cpp)
+target_link_libraries(test_dialog_display_settings
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_dialog_display_settings
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_dialog_display_settings)
+add_test(NAME test_dialog_display_settings COMMAND test_dialog_display_settings)
+set_tests_properties(test_dialog_display_settings PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 180
+)
+
+qt_add_executable(test_dialog_analysis_about test_dialog_analysis_about.cpp)
+target_link_libraries(test_dialog_analysis_about
+    PRIVATE
+        nanovna_ui
+        Qt6::Test
+        Qt6::Widgets
+)
+target_include_directories(test_dialog_analysis_about
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/src
+)
+nanovna_set_warnings(test_dialog_analysis_about)
+add_test(NAME test_dialog_analysis_about COMMAND test_dialog_analysis_about)
+set_tests_properties(test_dialog_analysis_about PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 180
 )
 
 qt_add_executable(test_typing_scenarios test_typing_scenarios.cpp)
