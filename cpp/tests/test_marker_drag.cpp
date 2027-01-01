@@ -703,15 +703,15 @@ void TestMarkerDrag::cancelDoesNotResurrectDeletedMarkerStyle()
                                                   static_cast<int>(markers.size() - 1)));
 }
 
-bool typeMarkerSize(QDoubleSpinBox *size, const QString &text, nanovna::VnaController *controller,
-                    bool sweep_between_keys)
+QString typeMarkerSize(QDoubleSpinBox *size, const QString &text, nanovna::VnaController *controller,
+                       bool sweep_between_keys)
 {
     if (size == nullptr) {
-        return false;
+        return QStringLiteral("missing spin markerStyleSize");
     }
     auto *edit = size->findChild<QLineEdit *>();
     if (edit == nullptr) {
-        return false;
+        return QStringLiteral("markerStyleSize has no line edit");
     }
     nanovna::scenario::TypingRequest request;
     request.field.widget = size;
@@ -726,7 +726,7 @@ bool typeMarkerSize(QDoubleSpinBox *size, const QString &text, nanovna::VnaContr
             return {};
         };
     }
-    return nanovna::scenario::typeOneKeyAtATime(request).isEmpty();
+    return nanovna::scenario::typeOneKeyAtATime(request);
 }
 
 void TestMarkerDrag::markerStyleSizeAcceptsTypedDecimals()
@@ -746,19 +746,23 @@ void TestMarkerDrag::markerStyleSizeAcceptsTypedDecimals()
     auto *size = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("markerStyleSize"));
     QVERIFY(size != nullptr);
 
-    QVERIFY(typeMarkerSize(size, QStringLiteral("7.5"), controller, false));
+    const QString typed_75 = typeMarkerSize(size, QStringLiteral("7.5"), controller, false);
+    QVERIFY2(typed_75.isEmpty(), qPrintable(typed_75));
     QCOMPARE(size->value(), 7.5);
     QCOMPARE(controller->markers().marker(1)->size, 7.5);
 
-    QVERIFY(typeMarkerSize(size, QStringLiteral("12.5"), controller, false));
+    const QString typed_125 = typeMarkerSize(size, QStringLiteral("12.5"), controller, false);
+    QVERIFY2(typed_125.isEmpty(), qPrintable(typed_125));
     QCOMPARE(size->value(), 12.5);
     QCOMPARE(controller->markers().marker(1)->size, 12.5);
 
-    QVERIFY(typeMarkerSize(size, QStringLiteral("7.5"), controller, true));
+    const QString typed_75_sweep = typeMarkerSize(size, QStringLiteral("7.5"), controller, true);
+    QVERIFY2(typed_75_sweep.isEmpty(), qPrintable(typed_75_sweep));
     QCOMPARE(size->value(), 7.5);
     QCOMPARE(controller->markers().marker(1)->size, 7.5);
 
-    QVERIFY(typeMarkerSize(size, QStringLiteral("12.5"), controller, true));
+    const QString typed_125_sweep = typeMarkerSize(size, QStringLiteral("12.5"), controller, true);
+    QVERIFY2(typed_125_sweep.isEmpty(), qPrintable(typed_125_sweep));
     QCOMPARE(size->value(), 12.5);
     QCOMPARE(controller->markers().marker(1)->size, 12.5);
 }

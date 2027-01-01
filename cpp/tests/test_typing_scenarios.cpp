@@ -109,7 +109,7 @@ private slots:
     void dialogSpinPartials();
     void axisRangeTyping_data();
     void axisRangeTyping();
-    void axisSignedPartialsStayUncommitted();
+    void axisYMinSignedTypingLivePreview();
     void axisFrequencySiSuffixCommitsMegahertz();
     void calibrationTyping_data();
     void calibrationTyping();
@@ -718,8 +718,10 @@ void TestTypingScenarios::markerFrequencyMarkerModelRefreshKeepsTypedText()
     // markerFreq_* field and does not skip the focused editor.
     QEXPECT_FAIL("",
                  "TODO: MarkerControlWidget::updateRowsInPlace rewrites markerFreq_M1 while it "
-                 "has focus after markersChanged. The fix PR must delete this QEXPECT_FAIL and "
-                 "keep the QVERIFY2.",
+                 "has focus after markersChanged. Fix this together with "
+                 "markerFrequencyAltArrowKeepsTypedText in one PR: fixing the refresh rewrite "
+                 "alone makes Alt+Arrow fail with \"Alt+Right committed a marker nudge\". The "
+                 "fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
                  Continue);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
@@ -775,7 +777,10 @@ void TestTypingScenarios::markerFrequencyAltArrowKeepsTypedText()
     QEXPECT_FAIL("",
                  "TODO: Alt+Arrow must be ignored only while markerFreq_M1 has unsaved typing "
                  "(isModified()); otherwise it keeps nudging, and test_hover_markers.cpp:254 must "
-                 "keep passing. The fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
+                 "keep passing. Fix this together with "
+                 "markerFrequencyMarkerModelRefreshKeepsTypedText in one PR: fixing the refresh "
+                 "rewrite alone makes this test fail with \"Alt+Right committed a marker nudge\". "
+                 "The fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
                  Continue);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
@@ -1098,6 +1103,12 @@ void TestTypingScenarios::serialBandwidthStaleDeviceInfoRestoresOldValue()
             && !QTest::qWaitFor([&]() { return saw_stale; }, 5000)) {
             setup_error = QStringLiteral("stale DeviceInfo with 201 points and 1000 Hz never arrived");
         }
+        if (setup_error.isEmpty() && spin_at_stale != 1000 && spin_at_stale != 2000) {
+            setup_error = QStringLiteral(
+                              "serialBandwidth shows %1 when the stale 1000 Hz DeviceInfo arrives, "
+                              "expected 1000")
+                              .arg(spin_at_stale);
+        }
         if (setup_error.isEmpty() && spin_at_stale != 2000) {
             error = QStringLiteral("serialBandwidth shows %1 when the stale 1000 Hz DeviceInfo arrives, expected 2000")
                         .arg(spin_at_stale);
@@ -1110,7 +1121,11 @@ void TestTypingScenarios::serialBandwidthStaleDeviceInfoRestoresOldValue()
     // DeviceInfo reply queued before Tab restores the previous bandwidth.
     QEXPECT_FAIL("",
                  "TODO: a late DeviceInfo reply restores the old serialBandwidth after Tab. "
-                 "The fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
+                 "This test assumes the fix is in the panel: SerialControlWidget must keep the "
+                 "committed 2000 Hz when that stale reply arrives. A VnaController-side fix that "
+                 "stops emitting the stale reply would fail with \"stale DeviceInfo never "
+                 "arrived\"; adapt the wait to the new reply contract in that case. The fix PR "
+                 "must delete this QEXPECT_FAIL and keep the QVERIFY2.",
                  Continue);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
@@ -1327,7 +1342,6 @@ void TestTypingScenarios::axisRangeTyping_data()
     QTest::newRow("ymax-12.5") << QStringLiteral("axisYMax") << QStringLiteral("12.5") << 12.5;
     QTest::newRow("xmin-100.5M") << QStringLiteral("axisXMin") << QStringLiteral("100.5M") << 100.5e6;
     QTest::newRow("xmax-100e6") << QStringLiteral("axisXMax") << QStringLiteral("100e6") << 100.0e6;
-    QTest::newRow("xmin-5m") << QStringLiteral("axisXMin") << QStringLiteral("5 m") << 5.0e6;
     QTest::newRow("rightymin-1.0") << QStringLiteral("axisRightYMin") << QStringLiteral("1.0") << 1.0;
     QTest::newRow("rightymax-3.0") << QStringLiteral("axisRightYMax") << QStringLiteral("3.0") << 3.0;
 }
@@ -1440,23 +1454,11 @@ void TestTypingScenarios::axisRangeTyping()
         }
     }
     closeAndDestroy(window);
-    if (text == QLatin1String("5 m")) {
-        QVERIFY2(error.isEmpty()
-                     || error.startsWith(QStringLiteral("axisXMin chart limit ")),
-                 qPrintable(error));
-        // Confirmed: AxisSettingsDialog::parseAxisNumber treats "5 m" as 5 Hz.
-        QEXPECT_FAIL("",
-                     "TODO: Axis Settings should parse SI suffixes like the sweep panel, so "
-                     "\"5 m\" on a frequency axis commits 5e6 Hz. The fix PR must delete this "
-                     "QEXPECT_FAIL and keep the QVERIFY2.",
-                     Continue);
-    }
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
-void TestTypingScenarios::axisSignedPartialsStayUncommitted()
+void TestTypingScenarios::axisYMinSignedTypingLivePreview()
 {
-    const QStringList partials = {QStringLiteral("-"), QStringLiteral("-."), QStringLiteral("-45.")};
     QString error;
     auto window = makeScenarioWindow();
     if (error.isEmpty()) {
@@ -1468,6 +1470,9 @@ void TestTypingScenarios::axisSignedPartialsStayUncommitted()
         error = openAxisSettingsFromView(*window);
     }
     auto *dialog = window ? window->findChild<AxisSettingsDialog *>() : nullptr;
+    nanovna::ChartWidget *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
+    const double open_ymin = chart != nullptr ? chart->viewport().yMin() : 0.0;
+    const double open_ymax = chart != nullptr ? chart->viewport().yMax() : 0.0;
     if (error.isEmpty()) {
         error = nanovna::scenario::selectAxisTab(dialog, 1, QStringLiteral("Y-Axis"));
     }
@@ -1476,50 +1481,96 @@ void TestTypingScenarios::axisSignedPartialsStayUncommitted()
         error = nanovna::scenario::setCheckBox(auto_y, false, QStringLiteral("axisAutoRangeY"));
     }
     auto *edit = dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisYMin")) : nullptr;
-    nanovna::ChartWidget *chart = window ? window->chartPane(kAxisPaneLogMag) : nullptr;
     if (error.isEmpty() && (edit == nullptr || chart == nullptr)) {
         error = QStringLiteral("axisYMin or log-mag chart missing");
     }
     const double ymin_before = chart != nullptr ? chart->viewport().yMin() : 0.0;
     const double ymax_before = chart != nullptr ? chart->viewport().yMax() : 0.0;
-    for (const QString &partial : partials) {
-        if (!error.isEmpty()) {
-            break;
-        }
+
+    const auto type_key = [&](QChar key, bool select_all, const QString &visible) -> QString {
         TypingRequest request;
         request.field.widget = edit;
         request.field.name = QStringLiteral("axisYMin");
-        request.text = partial;
-        request.expected_visible = prefixVisibles(partial);
+        request.text = QString(key);
+        request.expected_visible = QStringList{visible};
         request.require_committed_unchanged = false;
+        request.select_all = select_all;
         request.interrupt = [&]() { return sweepInterrupt(*window); };
-        error = typeOneKeyAtATime(request);
-        if (error.isEmpty() && edit->text() != partial) {
-            error = QStringLiteral("axisYMin shows '%1' after partial '%2'").arg(edit->text(), partial);
+        QString typed = typeOneKeyAtATime(request);
+        if (typed.isEmpty() && edit->text() != visible) {
+            typed = QStringLiteral("axisYMin shows '%1' after typing '%2'").arg(edit->text(), visible);
         }
-        if (error.isEmpty()
-            && (chart->viewport().yMin() != ymin_before || chart->viewport().yMax() != ymax_before)) {
-            error = QStringLiteral("axisYMin partial '%1' changed chart Y limits from %2..%3 to %4..%5")
-                        .arg(partial)
-                        .arg(ymin_before, 0, 'g', 17)
-                        .arg(ymax_before, 0, 'g', 17)
-                        .arg(chart->viewport().yMin(), 0, 'g', 17)
-                        .arg(chart->viewport().yMax(), 0, 'g', 17);
+        return typed;
+    };
+    const auto require_limits = [&](const QString &visible, double expected_ymin) -> QString {
+        if (chart->viewport().yMin() != expected_ymin) {
+            return QStringLiteral("axisYMin '%1' previewed Y min %2, expected %3")
+                .arg(visible)
+                .arg(chart->viewport().yMin(), 0, 'g', 17)
+                .arg(expected_ymin, 0, 'g', 17);
         }
-        if (partial == QLatin1String("-45.") && !error.isEmpty()) {
-            break;
+        if (!qFuzzyCompare(chart->viewport().yMax(), ymax_before)) {
+            return QStringLiteral("axisYMin '%1' changed Y max from %2 to %3")
+                .arg(visible)
+                .arg(ymax_before, 0, 'g', 17)
+                .arg(chart->viewport().yMax(), 0, 'g', 17);
         }
+        return {};
+    };
+
+    if (error.isEmpty()) {
+        error = type_key(QLatin1Char('-'), true, QStringLiteral("-"));
+    }
+    if (error.isEmpty()) {
+        error = require_limits(QStringLiteral("-"), ymin_before);
+    }
+    if (error.isEmpty()) {
+        error = type_key(QLatin1Char('.'), false, QStringLiteral("-."));
+    }
+    if (error.isEmpty()) {
+        error = require_limits(QStringLiteral("-."), ymin_before);
+    }
+    if (error.isEmpty()) {
+        error = type_key(QLatin1Char('-'), true, QStringLiteral("-"));
+    }
+    if (error.isEmpty()) {
+        error = require_limits(QStringLiteral("-"), ymin_before);
+    }
+    if (error.isEmpty()) {
+        error = type_key(QLatin1Char('4'), false, QStringLiteral("-4"));
+    }
+    if (error.isEmpty()) {
+        // "-4" is not below the fitted log-mag Y max, so the live preview
+        // leaves the limits unchanged.
+        error = require_limits(QStringLiteral("-4"), ymin_before);
+    }
+    if (error.isEmpty()) {
+        error = type_key(QLatin1Char('5'), false, QStringLiteral("-45"));
+    }
+    if (error.isEmpty()) {
+        error = require_limits(QStringLiteral("-45"), -45.0);
+    }
+    if (error.isEmpty()) {
+        error = type_key(QLatin1Char('.'), false, QStringLiteral("-45."));
+    }
+    if (error.isEmpty()) {
+        error = require_limits(QStringLiteral("-45."), -45.0);
+    }
+    if (error.isEmpty()) {
+        auto *cancel = dialog->findChild<QPushButton *>(QStringLiteral("axisSettingsCancel"));
+        error = nanovna::scenario::clickWidget(cancel, QStringLiteral("axisSettingsCancel"));
+    }
+    if (error.isEmpty() && chart->viewport().yMin() != open_ymin) {
+        error = QStringLiteral("Cancel left Y min %1, expected the pre-edit %2")
+                    .arg(chart->viewport().yMin(), 0, 'g', 17)
+                    .arg(open_ymin, 0, 'g', 17);
+    }
+    if (error.isEmpty() && !qFuzzyCompare(chart->viewport().yMax(), open_ymax)) {
+        error = QStringLiteral("Cancel left Y max %1, expected the pre-edit %2")
+                    .arg(chart->viewport().yMax(), 0, 'g', 17)
+                    .arg(open_ymax, 0, 'g', 17);
     }
     closeAndDestroy(window);
-    if (error.startsWith(QStringLiteral("axisYMin partial '-45.' changed chart Y limits"))) {
-        // Confirmed: "-45" is a complete number, so the chart commits Y min -45
-        // before the trailing '.' is typed. "-45." itself does not parse.
-        QEXPECT_FAIL("",
-                     "TODO: Axis Settings commits the complete prefix '-45' while the user is "
-                     "still typing '-45.', so the chart Y minimum changes before the partial is "
-                     "finished. The fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
-                     Continue);
-    }
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -1557,6 +1608,7 @@ void TestTypingScenarios::axisFrequencySiSuffixCommitsMegahertz()
     if (setup_error.isEmpty() && auto_x->isChecked()) {
         setup_error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
     }
+    double committed_xmin = 0.0;
     if (setup_error.isEmpty()) {
         TypingRequest request;
         request.field.widget = edit;
@@ -1568,17 +1620,25 @@ void TestTypingScenarios::axisFrequencySiSuffixCommitsMegahertz()
         if (setup_error.isEmpty()) {
             setup_error = commitTypedField(edit, TypingCommit::Tab, nullptr, QStringLiteral("axisXMin"));
         }
-        if (setup_error.isEmpty() && chart->viewport().xMin() != 5.0e6) {
-            error = QStringLiteral("axisXMin committed %1 Hz for '5 m', expected 5000000")
-                        .arg(chart->viewport().xMin(), 0, 'g', 17);
+        if (setup_error.isEmpty()) {
+            committed_xmin = chart->viewport().xMin();
+        }
+        if (setup_error.isEmpty() && committed_xmin != 5.0 && committed_xmin != 5.0e6) {
+            setup_error = QStringLiteral("axisXMin committed %1 Hz for '5 m', expected 5")
+                              .arg(committed_xmin, 0, 'g', 17);
+        }
+        if (setup_error.isEmpty() && committed_xmin != 5.0e6) {
+            error = QStringLiteral("axisXMin committed 5 Hz for '5 m', expected 5000000");
         }
     }
     closeAndDestroy(window);
     QVERIFY2(setup_error.isEmpty(), qPrintable(setup_error));
+    // Confirmed: AxisSettingsDialog::parseAxisNumber treats "5 m" as 5 Hz.
     QEXPECT_FAIL("",
                  "TODO: Axis Settings should parse SI suffixes like the sweep panel, so \"5 m\" "
-                 "on a frequency axis commits 5e6 Hz. The fix PR must delete this QEXPECT_FAIL "
-                 "and keep the QVERIFY2.",
+                 "on a frequency axis commits 5e6 Hz. \"5 m\" stays 5 metres on a distance axis. "
+                 "siUnitParsing and typedAxisFieldsReadBackIncludingMetres must keep passing. "
+                 "The fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
                  Continue);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }

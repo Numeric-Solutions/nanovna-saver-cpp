@@ -26,8 +26,8 @@
 // then checks the visible text (including a spin-box suffix), that the field
 // still has focus, that no premature error appeared, and, when the field
 // commits only on editingFinished / Apply, that the committed value is still
-// the pre-edit value. commitTypedField() then sends Return, Tab, a focus-out
-// click, or an Apply click. Helpers return an error string and never assert,
+// the pre-edit value. commitTypedField() then sends Return, Tab, or an Apply
+// click. Helpers return an error string and never assert,
 // so a test can end with one QVERIFY2. QEXPECT_FAIL must wrap only the
 // remaining known-bug check.
 //

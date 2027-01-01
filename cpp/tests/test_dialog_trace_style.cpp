@@ -354,8 +354,9 @@ void TestDialogTraceStyle::typedSpinRejectsValueThatDoesNotTake()
                           ? dialog->findChild<QDoubleSpinBox *>(QStringLiteral("traceLineWidth"))
                           : nullptr;
         // 9 is above the line-width maximum, so the spin keeps the previous
-        // visible text. typeSpinKeys now checks that prefix and would fail
-        // before the original value assertion.
+        // visible text. Type those keys without a prefix check and keep the
+        // original assertion that 99 is not accepted. "0" can be typed and is
+        // below the minimum, so typeSpinValue must report that it did not take.
         if (width == nullptr) {
             error = QStringLiteral("missing spin traceLineWidth");
         } else {
@@ -373,6 +374,13 @@ void TestDialogTraceStyle::typedSpinRejectsValueThatDoesNotTake()
             }
             if (error.isEmpty() && width->value() == 99.0) {
                 error = QStringLiteral("width 99 was accepted");
+            }
+            if (error.isEmpty()) {
+                const QString typed =
+                    typeSpinValue(width, QStringLiteral("0"), QStringLiteral("traceLineWidth"));
+                if (!typed.contains(QStringLiteral("did not take"))) {
+                    error = typed.isEmpty() ? QStringLiteral("width 0 was accepted") : typed;
+                }
             }
         }
     }
