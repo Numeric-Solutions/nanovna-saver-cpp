@@ -31,6 +31,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFile>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
@@ -229,6 +230,7 @@ private slots:
     void l3SmithToCartesianThenCancelRestoresByPane();
     void l3SmithToCartesianThenEscapeRestoresByPane();
     void l3SmithToCartesianThenDialogCloseRestoresByPane();
+    void axisRangeErrorClearsWhenFieldsReload();
 };
 
 namespace {
@@ -4198,6 +4200,122 @@ void TestDialogAxisSettings::layoutOneByTwoRestoresTabAndChartLimits()
     }
     if (error.isEmpty()) {
         error = requireAxisDialogMatchesChart(*window, kAxisPaneLogMag);
+    }
+    closeAndDestroy(window);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogAxisSettings::axisRangeErrorClearsWhenFieldsReload()
+{
+    const QString kilo_hint =
+        QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo");
+    const auto reject_five_k = [&](MainWindow &window) -> QString {
+        QString error = openAxisSettingsFromView(window);
+        auto *dialog = visibleAxisSettingsDialog(window);
+        auto *auto_x = dialog != nullptr
+                           ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"))
+                           : nullptr;
+        auto *xmin =
+            dialog != nullptr ? dialog->findChild<QLineEdit *>(QStringLiteral("axisXMin")) : nullptr;
+        auto *range_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisRangeError")) : nullptr;
+        if (error.isEmpty() && (dialog == nullptr || auto_x == nullptr || xmin == nullptr
+                                || range_error == nullptr)) {
+            error = QStringLiteral("Axis Settings error widgets missing");
+        }
+        if (error.isEmpty() && auto_x->isChecked()) {
+            error = nanovna::scenario::setCheckBox(auto_x, false, QStringLiteral("axisAutoRangeX"));
+        }
+        if (error.isEmpty()) {
+            error = typeAxisLineEdit(xmin, QStringLiteral("5K"), QStringLiteral("axisXMin"));
+        }
+        if (error.isEmpty() && range_error->text() != kilo_hint) {
+            error = QStringLiteral("axisRangeError shows '%1' after '5K', expected the K hint")
+                        .arg(range_error->text());
+        }
+        return error;
+    };
+    const auto require_error_cleared = [](MainWindow &window, const QString &when) -> QString {
+        auto *dialog = visibleAxisSettingsDialog(window);
+        auto *range_error =
+            dialog != nullptr ? dialog->findChild<QLabel *>(QStringLiteral("axisRangeError")) : nullptr;
+        if (range_error == nullptr) {
+            return QStringLiteral("axisRangeError missing %1").arg(when);
+        }
+        if (!range_error->text().isEmpty()) {
+            return QStringLiteral("axisRangeError still shows '%1' %2")
+                .arg(range_error->text(), when);
+        }
+        return {};
+    };
+
+    QString error;
+    auto window = makeScenarioWindow();
+    if (error.isEmpty()) {
+        error = seedAxisScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = reject_five_k(*window);
+    }
+    if (error.isEmpty()) {
+        error = selectAxisChartPane(visibleAxisSettingsDialog(*window), kAxisPaneTdr);
+    }
+    if (error.isEmpty()) {
+        error = require_error_cleared(*window, QStringLiteral("after switching chart"));
+    }
+    closeAndDestroy(window);
+
+    if (error.isEmpty()) {
+        window = makeScenarioWindow();
+        error = seedAxisScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = reject_five_k(*window);
+    }
+    if (error.isEmpty()) {
+        auto *dialog = visibleAxisSettingsDialog(*window);
+        error = nanovna::scenario::setCheckBox(
+            dialog != nullptr ? dialog->findChild<QCheckBox *>(QStringLiteral("axisAutoRangeX"))
+                              : nullptr,
+            true, QStringLiteral("axisAutoRangeX"));
+    }
+    if (error.isEmpty()) {
+        error = require_error_cleared(*window, QStringLiteral("after Auto Range on"));
+    }
+    closeAndDestroy(window);
+
+    if (error.isEmpty()) {
+        window = makeScenarioWindow();
+        error = seedAxisScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = reject_five_k(*window);
+    }
+    if (error.isEmpty()) {
+        error = clickAxisDialogButton(visibleAxisSettingsDialog(*window),
+                                      QStringLiteral("axisSettingsReset"));
+    }
+    if (error.isEmpty()) {
+        error = require_error_cleared(*window, QStringLiteral("after Reset to Defaults"));
+    }
+    closeAndDestroy(window);
+
+    if (error.isEmpty()) {
+        window = makeScenarioWindow();
+        error = seedAxisScenarioState(*window);
+    }
+    if (error.isEmpty()) {
+        error = reject_five_k(*window);
+    }
+    if (error.isEmpty()) {
+        error = closeAxisSettingsDialog(visibleAxisSettingsDialog(*window),
+                                        AxisSettingsClosePath::CancelButton);
+    }
+    if (error.isEmpty()) {
+        error = openAxisSettingsFromView(*window);
+    }
+    if (error.isEmpty()) {
+        error = require_error_cleared(*window, QStringLiteral("after Cancel then reopen"));
     }
     closeAndDestroy(window);
     QVERIFY2(error.isEmpty(), qPrintable(error));

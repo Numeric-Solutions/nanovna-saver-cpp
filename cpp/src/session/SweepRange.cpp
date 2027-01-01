@@ -22,6 +22,8 @@
 #include "core/Formatting.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <optional>
 
 namespace nanovna {
 
@@ -65,6 +67,31 @@ SweepRange SweepRange::clampToDevice(SweepRange range, std::int64_t min_hz, std:
 
 namespace {
 
+QString frequencyFieldError(const QString &text, const QString &fallback)
+{
+    const QString hint = frequencyPrefixHint(text);
+    if (!hint.isEmpty()) {
+        return hint;
+    }
+    const auto hz = parseFrequencyHz(text);
+    if (hz.has_value() && *hz != 0.0 && std::abs(*hz) < 1.0) {
+        return QStringLiteral("Frequency is below 1 Hz");
+    }
+    return fallback;
+}
+
+std::optional<std::int64_t> committedFrequencyHz(const QString &text)
+{
+    if (!frequencyPrefixHint(text).isEmpty()) {
+        return std::nullopt;
+    }
+    const auto hz = parseFrequencyHz(text);
+    if (!hz.has_value() || (*hz != 0.0 && std::abs(*hz) < 1.0) || *hz < 0.0) {
+        return std::nullopt;
+    }
+    return static_cast<std::int64_t>(std::nearbyint(*hz));
+}
+
 SweepRangeParse validateRange(std::int64_t start_hz, std::int64_t stop_hz, std::int64_t min_hz,
                               std::int64_t max_hz)
 {
@@ -96,27 +123,39 @@ SweepRangeParse validateRange(std::int64_t start_hz, std::int64_t stop_hz, std::
 SweepRangeParse parseStartStopText(const QString &start_text, const QString &stop_text,
                                    std::int64_t min_hz, std::int64_t max_hz)
 {
-    const std::int64_t start_hz = parseFrequency(start_text);
-    const std::int64_t stop_hz = parseFrequency(stop_text);
-    if (start_hz <= 0 || stop_hz <= 0) {
+    const auto start_hz = committedFrequencyHz(start_text);
+    const auto stop_hz = committedFrequencyHz(stop_text);
+    if (!start_hz.has_value() || !stop_hz.has_value() || *start_hz <= 0 || *stop_hz <= 0) {
         SweepRangeParse parsed;
-        parsed.error = QStringLiteral("Could not parse start/stop frequency");
+        if (!start_hz.has_value() || *start_hz <= 0) {
+            parsed.error = frequencyFieldError(start_text,
+                                               QStringLiteral("Could not parse start/stop frequency"));
+        } else {
+            parsed.error = frequencyFieldError(stop_text,
+                                               QStringLiteral("Could not parse start/stop frequency"));
+        }
         return parsed;
     }
-    return validateRange(start_hz, stop_hz, min_hz, max_hz);
+    return validateRange(*start_hz, *stop_hz, min_hz, max_hz);
 }
 
 SweepRangeParse parseCenterSpanText(const QString &center_text, const QString &span_text,
                                     std::int64_t min_hz, std::int64_t max_hz)
 {
-    const std::int64_t center_hz = parseFrequency(center_text);
-    const std::int64_t span_hz = parseFrequency(span_text);
-    if (center_hz <= 0 || span_hz < 0) {
+    const auto center_hz = committedFrequencyHz(center_text);
+    const auto span_hz = committedFrequencyHz(span_text);
+    if (!center_hz.has_value() || !span_hz.has_value() || *center_hz <= 0 || *span_hz < 0) {
         SweepRangeParse parsed;
-        parsed.error = QStringLiteral("Could not parse center/span frequency");
+        if (!center_hz.has_value() || *center_hz <= 0) {
+            parsed.error = frequencyFieldError(center_text,
+                                               QStringLiteral("Could not parse center/span frequency"));
+        } else {
+            parsed.error = frequencyFieldError(span_text,
+                                               QStringLiteral("Could not parse center/span frequency"));
+        }
         return parsed;
     }
-    const SweepRange range = SweepRange::fromCenterSpan(center_hz, span_hz);
+    const SweepRange range = SweepRange::fromCenterSpan(*center_hz, *span_hz);
     return validateRange(range.start_hz, range.stop_hz, min_hz, max_hz);
 }
 

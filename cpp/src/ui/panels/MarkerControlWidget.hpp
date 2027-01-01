@@ -59,6 +59,7 @@ private:
         QCheckBox *enable = nullptr;
         QLineEdit *frequency = nullptr;
         QLabel *readout = nullptr;
+        QString default_tooltip;
     };
 
     void syncRows();
@@ -66,6 +67,8 @@ private:
     void updateRowsInPlace();
     void applyVisible(int id, bool visible);
     void applyFrequency(int id);
+    void clearFrequencyFeedback(MarkerRow &row);
+    void showFrequencyRejection(MarkerRow &row, const QString &reason);
     void snap(int kind);
     void notifyMarkersChanged();
     [[nodiscard]] bool rowsMatchModel() const;
@@ -80,6 +83,7 @@ protected:
     VnaController *controller_ = nullptr;
     QVBoxLayout *rows_layout_ = nullptr;
     QLabel *delta_label_ = nullptr;
+    QLabel *frequency_error_ = nullptr;
     std::vector<MarkerRow> rows_;
     int active_marker_id_ = 0;
     bool updating_ = false;

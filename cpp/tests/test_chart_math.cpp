@@ -79,6 +79,7 @@ private slots:
     void unitToggleResetsZoomedViewport();
     void fractionalWheelZoom();
     void frequencyAxisZoomLimits();
+    void frequencyAxisKeepsSubHertzLimit();
     void dualYZoomPanAndBox();
 };
 
@@ -595,7 +596,45 @@ void TestChartMath::frequencyAxisZoomLimits()
     QVERIFY(viewport.xMin() < 0.0);
     QCOMPARE(viewport.xSpan(), span);
     viewport.zoomAroundCursor(50.0, 50.0, 1e-9);
-    QVERIFY(viewport.xSpan() >= 1.0);
+    // Frequency axes allow sub-hertz spans so limits can sit at 0 Hz or below.
+    QVERIFY(viewport.xSpan() > 0.0);
+    QVERIFY(viewport.xSpan() < span);
+    viewport.setXBounds(-0.002, 0.005);
+    QCOMPARE(viewport.xMin(), -0.002);
+    QCOMPARE(viewport.xMax(), 0.005);
+    double previous_span = viewport.xSpan();
+    for (int i = 0; i < 400; ++i) {
+        viewport.zoomAroundCursor(50.0, 50.0, 1e-3);
+        QVERIFY(std::isfinite(viewport.xMin()));
+        QVERIFY(std::isfinite(viewport.xMax()));
+        QVERIFY(std::isfinite(viewport.xSpan()));
+        QVERIFY(viewport.xSpan() > 0.0);
+        QVERIFY(viewport.xSpan() <= previous_span);
+        if (viewport.xSpan() == previous_span) {
+            break;
+        }
+        previous_span = viewport.xSpan();
+    }
+    const double deep_span = viewport.xSpan();
+    QVERIFY(deep_span > 0.0);
+    QVERIFY(deep_span < 1.0);
+    viewport.zoomAroundCursor(50.0, 50.0, 1.0e6);
+    QVERIFY(std::isfinite(viewport.xSpan()));
+    QVERIFY(viewport.xSpan() > deep_span);
+}
+
+void TestChartMath::frequencyAxisKeepsSubHertzLimit()
+{
+    nanovna::ChartViewport viewport;
+    viewport.setFrequencyAxisLimits(true);
+    viewport.setPlotRect({0.0, 0.0, 100.0, 100.0});
+    viewport.setDataBounds({0.005, 4.0e7, -10.0, 0.0});
+    QCOMPARE(viewport.xMin(), 0.005);
+    QCOMPARE(viewport.xMax(), 4.0e7);
+    viewport.setXBounds(-0.002, 0.005);
+    QCOMPARE(viewport.xMin(), -0.002);
+    QCOMPARE(viewport.xMax(), 0.005);
+    QCOMPARE(viewport.xSpan(), 0.007);
 }
 
 void TestChartMath::dualYZoomPanAndBox()

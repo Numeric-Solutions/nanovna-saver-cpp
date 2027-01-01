@@ -156,9 +156,10 @@ void ChartViewport::setMaxSpan(double max_x_span, double max_y_span)
 
 void ChartViewport::setFrequencyAxisLimits(bool enabled)
 {
-    if (enabled) {
-        min_x_span_ = std::max(min_x_span_, 1.0);
-    } else if (min_x_span_ <= 1.0) {
+    // Frequency axes accept 0 Hz, negative limits, and sub-hertz spans so a
+    // user can pull a sweep away from the Y axis. Distance axes keep the
+    // same tiny floor. Neither path clamps the span to 1 Hz.
+    if (enabled || min_x_span_ <= 1.0) {
         min_x_span_ = 1e-12;
     }
 }
@@ -262,10 +263,16 @@ void ChartViewport::applyRightYBounds(double y_min, double y_max)
     bounds = sanitizedBounds(bounds);
     const double min_y = min_y_span_ > 0.0 ? min_y_span_ : 1e-12;
     const double max_y = max_y_span_ > min_y ? max_y_span_ : 1e18;
-    const double y_span = clampSpan(bounds.ySpan(), min_y, max_y);
-    const double y_mid = 0.5 * (bounds.y_min + bounds.y_max);
-    right_y_min_ = y_mid - 0.5 * y_span;
-    right_y_max_ = right_y_min_ + y_span;
+    const double requested_y_span = bounds.ySpan();
+    const double y_span = clampSpan(requested_y_span, min_y, max_y);
+    if (y_span == requested_y_span) {
+        right_y_min_ = bounds.y_min;
+        right_y_max_ = bounds.y_max;
+    } else {
+        const double y_mid = 0.5 * (bounds.y_min + bounds.y_max);
+        right_y_min_ = y_mid - 0.5 * y_span;
+        right_y_max_ = right_y_min_ + y_span;
+    }
     auto_right_y_ = false;
 }
 
@@ -283,16 +290,31 @@ void ChartViewport::applyBounds(DataBounds bounds)
     const double min_y = min_y_span_ > 0.0 ? min_y_span_ : 1e-12;
     const double max_x = max_x_span_ > min_x ? max_x_span_ : 1e18;
     const double max_y = max_y_span_ > min_y ? max_y_span_ : 1e18;
-    const double x_span = clampSpan(bounds.xSpan(), min_x, max_x);
-    const double y_span = clampSpan(bounds.ySpan(), min_y, max_y);
-    const double x_mid = 0.5 * (bounds.x_min + bounds.x_max);
-    const double y_mid = 0.5 * (bounds.y_min + bounds.y_max);
-    // Keep the max edge derived from the min edge so compilers cannot rewrite
-    // x_mid ± 0.5 * span into a contracted FMA with the wrong operands.
-    bounds_.x_min = x_mid - 0.5 * x_span;
-    bounds_.x_max = bounds_.x_min + x_span;
-    bounds_.y_min = y_mid - 0.5 * y_span;
-    bounds_.y_max = bounds_.y_min + y_span;
+    const double requested_x_span = bounds.xSpan();
+    const double requested_y_span = bounds.ySpan();
+    const double x_span = clampSpan(requested_x_span, min_x, max_x);
+    const double y_span = clampSpan(requested_y_span, min_y, max_y);
+    // Keep the committed edges when the span is already valid. Rebuilding
+    // min/max from the midpoint loses low-order bits when the two edges
+    // differ by many orders of magnitude, for example 0.005 Hz to 40 MHz.
+    if (x_span == requested_x_span) {
+        bounds_.x_min = bounds.x_min;
+        bounds_.x_max = bounds.x_max;
+    } else {
+        const double x_mid = 0.5 * (bounds.x_min + bounds.x_max);
+        // Keep the max edge derived from the min edge so compilers cannot rewrite
+        // x_mid ± 0.5 * span into a contracted FMA with the wrong operands.
+        bounds_.x_min = x_mid - 0.5 * x_span;
+        bounds_.x_max = bounds_.x_min + x_span;
+    }
+    if (y_span == requested_y_span) {
+        bounds_.y_min = bounds.y_min;
+        bounds_.y_max = bounds.y_max;
+    } else {
+        const double y_mid = 0.5 * (bounds.y_min + bounds.y_max);
+        bounds_.y_min = y_mid - 0.5 * y_span;
+        bounds_.y_max = bounds_.y_min + y_span;
+    }
 }
 
 void ChartViewport::zoomAroundCursor(double pixel_x, double pixel_y, double factor)

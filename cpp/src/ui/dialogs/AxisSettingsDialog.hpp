@@ -29,6 +29,7 @@
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
+class QLabel;
 class QLineEdit;
 class QSpinBox;
 class QTabWidget;
@@ -40,6 +41,7 @@ struct AxisDialogChart {
     int pane_index = -1;
     QString title;
     ChartAxisRange range{};
+    bool x_is_frequency = true;
 };
 
 class AxisSettingsDialog : public QDialog
@@ -48,6 +50,7 @@ class AxisSettingsDialog : public QDialog
 
 public:
     explicit AxisSettingsDialog(QWidget *parent = nullptr);
+    ~AxisSettingsDialog() override;
 
     void setStyle(const AxisStyleSettings &style);
     void setCharts(const QVector<AxisDialogChart> &charts);
@@ -70,7 +73,11 @@ public:
     [[nodiscard]] bool rangeEdited(int pane_index) const;
     [[nodiscard]] bool axisEdited(int pane_index, bool x_axis) const;
     [[nodiscard]] bool rightYEdited(int pane_index) const;
-    [[nodiscard]] static bool parseAxisNumber(const QString &text, double *value);
+    [[nodiscard]] static bool parseAxisNumber(const QString &text, double *value,
+                                              QString *error = nullptr,
+                                              bool frequency_prefixes = false,
+                                              bool reject_uppercase_k = false,
+                                              bool reject_trailing_exponent = false);
 
 signals:
     void previewChanged(const AxisStyleSettings &style, int pane_index, const ChartAxisRange &range,
@@ -105,6 +112,19 @@ private:
     void onRangeTextEdited();
     void onStyleEdited();
     [[nodiscard]] bool parseRangeEditors(ChartAxisRange *range, bool require_complete) const;
+    [[nodiscard]] bool currentChartUsesFrequencyX() const;
+    void setRangeError(const QString &error);
+    void setYRangeError(const QString &error);
+    void setRightYRangeError(const QString &error);
+    void clearRangeErrors();
+    void updateRangeErrors();
+    void commitRangeEditors();
+    void commitTrailingFrequencyExponent(QLineEdit *edit);
+    void beginRangeEditIfNeeded(const QObject *source);
+    void restoreRejectedAxisPreviews(ChartAxisRange *range) const;
+    [[nodiscard]] bool axisEditorsRejected(bool x_axis, bool y_axis, bool right_y_axis) const;
+    [[nodiscard]] bool rangeTextStillTyping(const QString &text, bool frequency_axis) const;
+    void adoptExternalRangeBeforeEdit(bool x_changed, bool y_changed, bool right_y_changed);
     [[nodiscard]] static QString formatAxisNumber(double value);
     [[nodiscard]] static bool isIncompleteNumber(const QString &text);
     void markRangeEdited(bool x_axis, bool y_axis, bool right_y_axis = false);
@@ -127,6 +147,10 @@ private:
     bool current_x_external_ = false;
     bool current_y_external_ = false;
     bool current_right_y_external_ = false;
+    const QObject *range_edit_source_ = nullptr;
+    ChartAxisRange range_before_edit_{};
+    bool has_range_before_edit_ = false;
+    bool commit_range_parse_ = false;
 
     QComboBox *chart_combo_ = nullptr;
     QTabWidget *tabs_ = nullptr;
@@ -146,6 +170,9 @@ private:
     QWidget *right_y_page_ = nullptr;
     QSpinBox *minor_ticks_ = nullptr;
     QDoubleSpinBox *font_size_ = nullptr;
+    QLabel *range_error_ = nullptr;
+    QLabel *y_range_error_ = nullptr;
+    QLabel *right_y_range_error_ = nullptr;
 };
 
 }  // namespace nanovna
