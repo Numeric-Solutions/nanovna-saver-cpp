@@ -183,25 +183,89 @@ QString connectRefreshInterrupt(MainWindow &window)
     return {};
 }
 
-QString markerModelRefreshInterrupt(MainWindow &window, QLineEdit *edit, std::int64_t freq_before)
+QString markerFieldName(int marker_id)
+{
+    return QStringLiteral("markerFreq_M%1").arg(marker_id);
+}
+
+QString requireMarkerFieldShowsCommitted(QLineEdit *edit, VnaController *controller, int marker_id,
+                                         const QString &name)
+{
+    if (edit == nullptr || controller == nullptr) {
+        return QStringLiteral("%1 or controller missing after commit").arg(name);
+    }
+    const auto marker = controller->markers().marker(marker_id);
+    if (!marker.has_value()) {
+        return QStringLiteral("%1 marker missing after commit").arg(name);
+    }
+    const QString expected = nanovna::formatFrequencyInputs(static_cast<double>(marker->freq_hz));
+    if (edit->text() != expected) {
+        return QStringLiteral("%1 shows '%2' after commit, expected '%3'").arg(name, edit->text(), expected);
+    }
+    return {};
+}
+
+QString markerModelRefreshInterrupt(MainWindow &window, QLineEdit *edit, int marker_id,
+                                    std::int64_t freq_before)
 {
     auto *controller = controllerOf(window);
     if (controller == nullptr) {
         return QStringLiteral("VnaController missing");
     }
-    const auto marker = controller->markers().marker(2);
-    if (!marker.has_value()) {
-        return QStringLiteral("marker M2 missing");
+    const int other_id = marker_id == 1 ? 2 : 1;
+    const auto other = controller->markers().marker(other_id);
+    if (!other.has_value()) {
+        return QStringLiteral("marker M%1 missing").arg(other_id);
     }
-    controller->markers().setVisible(2, !marker->visible);
+    controller->markers().setVisible(other_id, !other->visible);
     emit controller->markersChanged();
     QApplication::processEvents();
-    if (edit == nullptr || !edit->hasFocus()) {
-        return QStringLiteral("markerFreq_M1 lost focus during marker model refresh");
+    const QString sweep_error = sweepInterrupt(window);
+    if (!sweep_error.isEmpty()) {
+        return sweep_error;
     }
-    const auto m1 = controller->markers().marker(1);
-    if (!m1.has_value() || m1->freq_hz != freq_before) {
-        return QStringLiteral("markerFreq_M1 frequency changed during marker model refresh");
+    const QString name = markerFieldName(marker_id);
+    if (edit == nullptr || !edit->hasFocus()) {
+        return QStringLiteral("%1 lost focus during marker model refresh").arg(name);
+    }
+    const auto marker = controller->markers().marker(marker_id);
+    if (!marker.has_value() || marker->freq_hz != freq_before) {
+        return QStringLiteral("%1 frequency changed during marker model refresh").arg(name);
+    }
+    return {};
+}
+
+QString refreshUnmodifiedMarkerField(MainWindow &window, int marker_id, std::int64_t freq_hz, bool keep_focus)
+{
+    auto *controller = controllerOf(window);
+    const QString name = markerFieldName(marker_id);
+    auto *edit = window.findChild<QLineEdit *>(name);
+    if (controller == nullptr || edit == nullptr) {
+        return QStringLiteral("%1 or controller missing").arg(name);
+    }
+    if (keep_focus) {
+        edit->setFocus(Qt::OtherFocusReason);
+        QApplication::processEvents();
+        if (!edit->hasFocus()) {
+            return QStringLiteral("%1 did not take focus before unmodified refresh").arg(name);
+        }
+        if (edit->isModified()) {
+            return QStringLiteral("%1 was modified before unmodified refresh").arg(name);
+        }
+    } else if (edit->hasFocus()) {
+        edit->clearFocus();
+        QApplication::processEvents();
+    }
+    controller->markers().setFrequency(marker_id, freq_hz);
+    emit controller->markersChanged();
+    QApplication::processEvents();
+    const QString expected = nanovna::formatFrequencyInputs(static_cast<double>(freq_hz));
+    if (edit->text() != expected) {
+        return QStringLiteral("%1 shows '%2' after unmodified refresh, expected '%3'")
+            .arg(name, edit->text(), expected);
+    }
+    if (keep_focus && !edit->hasFocus()) {
+        return QStringLiteral("%1 lost focus during unmodified refresh").arg(name);
     }
     return {};
 }
@@ -672,57 +736,89 @@ void TestTypingScenarios::markerFrequencyMarkerModelRefreshKeepsTypedText()
     QString error;
     auto window = makeScenarioWindow();
     auto *controller = window ? controllerOf(*window) : nullptr;
-    auto *edit = window ? window->findChild<QLineEdit *>(QStringLiteral("markerFreq_M1")) : nullptr;
-    if (controller == nullptr || edit == nullptr) {
-        setup_error = QStringLiteral("markerFreq_M1 or controller missing");
+    if (controller == nullptr) {
+        setup_error = QStringLiteral("VnaController missing");
     } else {
         controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
         QApplication::processEvents();
-        const auto before = controller->markers().marker(1);
-        TypingRequest request;
-        request.field.widget = edit;
-        request.field.name = QStringLiteral("markerFreq_M1");
-        request.field.committed_text = [controller]() {
-            const auto marker = controller->markers().marker(1);
-            return marker.has_value() ? QString::number(marker->freq_hz) : QStringLiteral("<missing>");
-        };
-        request.text = QStringLiteral("12.");
-        request.expected_visible = prefixVisibles(QStringLiteral("12."));
-        request.committed_before = before.has_value() ? QString::number(before->freq_hz) : QString();
-        const std::int64_t freq_before = before.has_value() ? before->freq_hz : -1;
-        request.require_focus = false;
-        request.interrupt = [&]() { return markerModelRefreshInterrupt(*window, edit, freq_before); };
-        error = typeOneKeyAtATime(request);
-        if (error.isEmpty() && !edit->hasFocus()) {
-            error = QStringLiteral("markerFreq_M1 lost focus during marker model refresh");
+        for (int marker_id : {1, 2}) {
+            const QString name = markerFieldName(marker_id);
+            auto *edit = window->findChild<QLineEdit *>(name);
+            if (edit == nullptr) {
+                setup_error = QStringLiteral("%1 missing").arg(name);
+                break;
+            }
+            const auto before = controller->markers().marker(marker_id);
+            TypingRequest request;
+            request.field.widget = edit;
+            request.field.name = name;
+            request.field.committed_text = [controller, marker_id]() {
+                const auto marker = controller->markers().marker(marker_id);
+                return marker.has_value() ? QString::number(marker->freq_hz) : QStringLiteral("<missing>");
+            };
+            request.text = QStringLiteral("12.");
+            request.expected_visible = prefixVisibles(QStringLiteral("12."));
+            request.committed_before = before.has_value() ? QString::number(before->freq_hz) : QString();
+            const std::int64_t freq_before = before.has_value() ? before->freq_hz : -1;
+            request.require_focus = false;
+            request.interrupt = [&, marker_id, freq_before, edit]() {
+                return markerModelRefreshInterrupt(*window, edit, marker_id, freq_before);
+            };
+            error = typeOneKeyAtATime(request);
+            if (error.isEmpty() && !edit->hasFocus()) {
+                error = QStringLiteral("%1 lost focus during marker model refresh").arg(name);
+            }
+            const auto after = controller->markers().marker(marker_id);
+            if (error.isEmpty() && (!after.has_value() || after->freq_hz != freq_before)) {
+                error = QStringLiteral("%1 frequency changed during marker model refresh").arg(name);
+            }
+            if (error.isEmpty() && visibleTypedText(edit) != QStringLiteral("12.")) {
+                error = QStringLiteral("%1 shows '%2' after typing '12.', expected '12.'")
+                            .arg(name, visibleTypedText(edit));
+            }
+            if (error.isEmpty()) {
+                error = commitTypedField(edit, TypingCommit::Tab, nullptr, name);
+            }
+            if (error.isEmpty()) {
+                const qint64 parsed = parseFrequency(QStringLiteral("12."));
+                const auto committed = controller->markers().marker(marker_id);
+                if (parsed > 0 && (!committed.has_value() || committed->freq_hz != parsed)) {
+                    error = QStringLiteral("%1 committed %2 after Tab, expected %3")
+                                .arg(name)
+                                .arg(committed.has_value() ? committed->freq_hz : -1)
+                                .arg(parsed);
+                }
+            }
+            if (error.isEmpty()) {
+                error = requireMarkerFieldShowsCommitted(edit, controller, marker_id, name);
+            }
+            if (!error.isEmpty()) {
+                break;
+            }
         }
-        const auto after = controller->markers().marker(1);
-        if (error.isEmpty() && (!after.has_value() || after->freq_hz != freq_before)) {
-            error = QStringLiteral("markerFreq_M1 frequency changed during marker model refresh");
+        if (setup_error.isEmpty() && error.isEmpty()) {
+            error = refreshUnmodifiedMarkerField(*window, 1, 15000000, false);
+        }
+        if (setup_error.isEmpty() && error.isEmpty()) {
+            error = refreshUnmodifiedMarkerField(*window, 2, 25000000, false);
+        }
+        if (setup_error.isEmpty() && error.isEmpty()) {
+            error = refreshUnmodifiedMarkerField(*window, 1, 18000000, true);
+        }
+        if (setup_error.isEmpty() && error.isEmpty()) {
+            error = refreshUnmodifiedMarkerField(*window, 2, 28000000, true);
         }
     }
     closeAndDestroy(window);
     QVERIFY2(setup_error.isEmpty(), qPrintable(setup_error));
-    const QString expected_rewrite =
-        QStringLiteral("markerFreq_M1 shows '10MHz' after typing '1', expected '1'");
-    if (!error.isEmpty() && error != expected_rewrite
-        && error != QStringLiteral("markerFreq_M1 lost focus during marker model refresh")
-        && error != QStringLiteral("markerFreq_M1 frequency changed during marker model refresh")) {
-        QVERIFY2(false, qPrintable(error));
-    }
     QVERIFY2(error != QStringLiteral("markerFreq_M1 lost focus during marker model refresh"),
              qPrintable(error));
     QVERIFY2(error != QStringLiteral("markerFreq_M1 frequency changed during marker model refresh"),
              qPrintable(error));
-    // Confirmed: MarkerControlWidget::updateRowsInPlace() setTexts every
-    // markerFreq_* field and does not skip the focused editor.
-    QEXPECT_FAIL("",
-                 "TODO: MarkerControlWidget::updateRowsInPlace rewrites markerFreq_M1 while it "
-                 "has focus after markersChanged. Fix this together with "
-                 "markerFrequencyAltArrowKeepsTypedText in one PR: fixing the refresh rewrite "
-                 "alone makes Alt+Arrow fail with \"Alt+Right committed a marker nudge\". The "
-                 "fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
-                 Continue);
+    QVERIFY2(error != QStringLiteral("markerFreq_M2 lost focus during marker model refresh"),
+             qPrintable(error));
+    QVERIFY2(error != QStringLiteral("markerFreq_M2 frequency changed during marker model refresh"),
+             qPrintable(error));
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
@@ -732,56 +828,88 @@ void TestTypingScenarios::markerFrequencyAltArrowKeepsTypedText()
     QString error;
     auto window = makeScenarioWindow();
     auto *controller = window ? controllerOf(*window) : nullptr;
-    auto *edit = window ? window->findChild<QLineEdit *>(QStringLiteral("markerFreq_M1")) : nullptr;
-    if (controller == nullptr || edit == nullptr) {
-        setup_error = QStringLiteral("markerFreq_M1 or controller missing");
+    if (controller == nullptr) {
+        setup_error = QStringLiteral("VnaController missing");
     } else {
         controller->setLiveSweep(axisSampleSweep(), axisSampleSweep());
         QApplication::processEvents();
-        const auto before = controller->markers().marker(1);
-        TypingRequest request;
-        request.field.widget = edit;
-        request.field.name = QStringLiteral("markerFreq_M1");
-        request.field.committed_text = [controller]() {
-            const auto marker = controller->markers().marker(1);
-            return marker.has_value() ? QString::number(marker->freq_hz) : QStringLiteral("<missing>");
-        };
-        request.text = QStringLiteral("12.");
-        request.expected_visible = prefixVisibles(QStringLiteral("12."));
-        request.committed_before = before.has_value() ? QString::number(before->freq_hz) : QString();
-        request.require_committed_unchanged = true;
-        setup_error = typeOneKeyAtATime(request);
-        if (setup_error.isEmpty()) {
+        for (int marker_id : {1, 2}) {
+            const QString name = markerFieldName(marker_id);
+            auto *edit = window->findChild<QLineEdit *>(name);
+            if (edit == nullptr) {
+                setup_error = QStringLiteral("%1 missing").arg(name);
+                break;
+            }
+            const auto before = controller->markers().marker(marker_id);
+            TypingRequest request;
+            request.field.widget = edit;
+            request.field.name = name;
+            request.field.committed_text = [controller, marker_id]() {
+                const auto marker = controller->markers().marker(marker_id);
+                return marker.has_value() ? QString::number(marker->freq_hz) : QStringLiteral("<missing>");
+            };
+            request.text = QStringLiteral("12.");
+            request.expected_visible = prefixVisibles(QStringLiteral("12."));
+            request.committed_before = before.has_value() ? QString::number(before->freq_hz) : QString();
+            request.require_committed_unchanged = true;
+            setup_error = typeOneKeyAtATime(request);
+            if (!setup_error.isEmpty()) {
+                break;
+            }
             QTest::keyClick(edit, Qt::Key_Right, Qt::AltModifier);
             QApplication::processEvents();
             if (!edit->hasFocus()) {
-                setup_error = QStringLiteral("markerFreq_M1 lost focus after Alt+Right");
-            } else if (visibleTypedText(edit) != QStringLiteral("12.")) {
-                error = QStringLiteral("markerFreq_M1 shows '%1' after Alt+Right while typing '12.', expected '12.'")
-                            .arg(visibleTypedText(edit));
-            } else if (before.has_value() && controller->markers().marker(1)->freq_hz != before->freq_hz) {
-                error = QStringLiteral("Alt+Right committed a marker nudge while markerFreq_M1 was focused");
+                setup_error = QStringLiteral("%1 lost focus after Alt+Right").arg(name);
+                break;
+            }
+            if (visibleTypedText(edit) != QStringLiteral("12.")) {
+                error = QStringLiteral("%1 shows '%2' after Alt+Right while typing '12.', expected '12.'")
+                            .arg(name, visibleTypedText(edit));
+                break;
+            }
+            if (before.has_value() && controller->markers().marker(marker_id)->freq_hz != before->freq_hz) {
+                error = QStringLiteral("Alt+Right committed a marker nudge while %1 was focused").arg(name);
+                break;
+            }
+            setup_error = commitTypedField(edit, TypingCommit::Tab, nullptr, name);
+            if (!setup_error.isEmpty()) {
+                break;
+            }
+            error = requireMarkerFieldShowsCommitted(edit, controller, marker_id, name);
+            if (!error.isEmpty()) {
+                break;
+            }
+        }
+        if (setup_error.isEmpty() && error.isEmpty()) {
+            auto *edit = window->findChild<QLineEdit *>(QStringLiteral("markerFreq_M1"));
+            if (edit == nullptr) {
+                setup_error = QStringLiteral("markerFreq_M1 missing");
+            } else {
+                edit->setFocus(Qt::OtherFocusReason);
+                QApplication::processEvents();
+                if (!edit->hasFocus()) {
+                    setup_error = QStringLiteral("markerFreq_M1 did not take focus before unmodified Alt+Right");
+                } else if (edit->isModified()) {
+                    setup_error = QStringLiteral("markerFreq_M1 was modified before unmodified Alt+Right");
+                } else {
+                    const auto before = controller->markers().marker(1);
+                    QTest::keyClick(edit, Qt::Key_Right, Qt::AltModifier);
+                    QApplication::processEvents();
+                    const auto after = controller->markers().marker(1);
+                    if (!before.has_value() || !after.has_value() || after->freq_hz == before->freq_hz) {
+                        error = QStringLiteral("Alt+Right did not nudge markerFreq_M1 when the field was unmodified");
+                    } else {
+                        error = requireMarkerFieldShowsCommitted(edit, controller, 1,
+                                                                QStringLiteral("markerFreq_M1"));
+                    }
+                }
             }
         }
     }
     closeAndDestroy(window);
     QVERIFY2(setup_error.isEmpty(), qPrintable(setup_error));
-    if (!error.isEmpty()
-        && error
-            != QStringLiteral(
-                "markerFreq_M1 shows '10.29MHz' after Alt+Right while typing '12.', expected '12.'")) {
-        QVERIFY2(false, qPrintable(error));
-    }
-    // Confirmed: MainWindow::handleMarkerShortcut nudges the marker on Alt+Arrow
-    // even while markerFreq_M1 has focus, and the panel then rewrites the field.
-    QEXPECT_FAIL("",
-                 "TODO: Alt+Arrow must be ignored only while markerFreq_M1 has unsaved typing "
-                 "(isModified()); otherwise it keeps nudging, and test_hover_markers.cpp:254 must "
-                 "keep passing. Fix this together with "
-                 "markerFrequencyMarkerModelRefreshKeepsTypedText in one PR: fixing the refresh "
-                 "rewrite alone makes this test fail with \"Alt+Right committed a marker nudge\". "
-                 "The fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
-                 Continue);
+    QVERIFY2(error != QStringLiteral("markerFreq_M1 lost focus after Alt+Right"), qPrintable(error));
+    QVERIFY2(error != QStringLiteral("markerFreq_M2 lost focus after Alt+Right"), qPrintable(error));
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 

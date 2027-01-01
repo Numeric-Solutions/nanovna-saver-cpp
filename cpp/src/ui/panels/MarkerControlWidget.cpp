@@ -289,7 +289,9 @@ void MarkerControlWidget::rebuildRows()
         row.frequency =
             new QLineEdit(formatFrequencyInputs(static_cast<double>(marker.freq_hz)), row.container);
         row.frequency->setObjectName(QStringLiteral("markerFreq_%1").arg(marker.name));
-        row.frequency->setToolTip(QStringLiteral("Marker %1 frequency").arg(marker.name));
+        row.frequency->setToolTip(
+            QStringLiteral("Marker %1 frequency. Unsaved typing is kept while this field has focus.")
+                .arg(marker.name));
         row.readout = new QLabel(this);
         row.readout->setObjectName(QStringLiteral("markerReadout_%1").arg(marker.name));
         row.readout->setWordWrap(true);
@@ -325,8 +327,13 @@ void MarkerControlWidget::updateRowsInPlace()
             row.enable->setText(marker.name);
         }
         if (row.frequency != nullptr) {
-            const QSignalBlocker blocker(row.frequency);
-            row.frequency->setText(formatFrequencyInputs(static_cast<double>(marker.freq_hz)));
+            // Keep half-typed text while the user is still editing this field.
+            // Unfocused or unmodified fields still follow the marker model.
+            const bool keep_unsaved_typing = row.frequency->hasFocus() && row.frequency->isModified();
+            if (!keep_unsaved_typing) {
+                const QSignalBlocker blocker(row.frequency);
+                row.frequency->setText(formatFrequencyInputs(static_cast<double>(marker.freq_hz)));
+            }
         }
     }
 }
@@ -358,11 +365,25 @@ void MarkerControlWidget::applyFrequency(int id)
     const std::int64_t value = parseFrequency(row->frequency->text());
     if (value > 0) {
         controller_->markers().setFrequency(id, value);
+        if (const auto marker = controller_->markers().marker(id)) {
+            const QSignalBlocker blocker(row->frequency);
+            row->frequency->setText(formatFrequencyInputs(static_cast<double>(marker->freq_hz)));
+        }
         notifyMarkersChanged();
     } else if (const auto marker = controller_->markers().marker(id)) {
         const QSignalBlocker blocker(row->frequency);
         row->frequency->setText(formatFrequencyInputs(static_cast<double>(marker->freq_hz)));
     }
+}
+
+bool MarkerControlWidget::focusedFrequencyHasUnsavedTyping() const
+{
+    for (const MarkerRow &row : rows_) {
+        if (row.frequency != nullptr && row.frequency->hasFocus() && row.frequency->isModified()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void MarkerControlWidget::snap(int kind)
