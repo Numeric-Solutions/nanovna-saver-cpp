@@ -28,8 +28,11 @@
 #include "dialog_scenario.hpp"
 #include "session/DisplayLayout.hpp"
 #include "session/VnaController.hpp"
+#include "ui/charts/AxisStyle.hpp"
 #include "ui/charts/ChartTheme.hpp"
 #include "ui/charts/ChartTypes.hpp"
+#include "ui/charts/ChartWidget.hpp"
+#include "ui/charts/OverlaySignal.hpp"
 #include "ui/dialogs/DisplaySettingsDialog.hpp"
 #include "ui/main_window.hpp"
 #include "ui_snapshot.hpp"
@@ -56,7 +59,28 @@ enum class DisplayClosePath {
     CancelButton,
     OkButton,
     Escape,
+    WindowClose,
 };
+
+inline AxisStyleSettings seededDisplayAxisStyle()
+{
+    AxisStyleSettings style;
+    style.showHorizontalGrid = false;
+    style.showVerticalGrid = true;
+    style.showMinorTicksX = false;
+    style.showMinorTicksY = true;
+    style.minorTicksPerMajor = 3;
+    style.axisFontSizePt = 12.0;
+    return style;
+}
+
+inline PaneOverlaySettings seededDisplayOverlay()
+{
+    PaneOverlaySettings overlay;
+    overlay.signal = OverlaySignal::S11Swr;
+    overlay.axis = OverlayAxis::RightY;
+    return overlay;
+}
 
 inline DisplayLayout seededDisplayLayout()
 {
@@ -105,12 +129,52 @@ inline QString requireDisplayLayout(const DisplayLayout &actual, const DisplayLa
     return {};
 }
 
+inline QString requireDisplayAxisStyle(const AxisStyleSettings &actual, const AxisStyleSettings &expected,
+                                      const QString &context)
+{
+    if (actual == expected) {
+        return {};
+    }
+    return QStringLiteral("%1 axis style changed").arg(context);
+}
+
+inline QString requireDisplayOverlay(const PaneOverlaySettings &actual, const PaneOverlaySettings &expected,
+                                     const QString &context)
+{
+    if (actual == expected) {
+        return {};
+    }
+    return QStringLiteral("%1 overlay changed: signal %2 axis %3")
+        .arg(context)
+        .arg(static_cast<int>(actual.signal))
+        .arg(static_cast<int>(actual.axis));
+}
+
+inline QString requireNonLayoutDisplaySettings(MainWindow &window, const QString &context)
+{
+    QString error = requireDisplayAxisStyle(window.currentAxisStyle(), seededDisplayAxisStyle(), context);
+    ChartWidget *chart = window.chartPane(0);
+    if (chart == nullptr) {
+        return appendError(error, QStringLiteral("%1 chart pane 0 missing").arg(context));
+    }
+    error = appendError(error, requireDisplayOverlay(chart->overlaySettings(), seededDisplayOverlay(), context));
+    return error;
+}
+
 inline QString seedDisplayLayout(MainWindow &window)
 {
     window.setDisplayLayout(seededDisplayLayout());
+    window.setAxisStyle(seededDisplayAxisStyle());
+    ChartWidget *chart = window.chartPane(0);
+    if (chart == nullptr) {
+        return QStringLiteral("chart pane 0 missing while seeding Display settings");
+    }
+    chart->setOverlaySettings(seededDisplayOverlay());
     QApplication::processEvents();
-    return requireDisplayLayout(window.currentDisplayLayout(), seededDisplayLayout(),
-                                QStringLiteral("seeded display layout"));
+    QString error = requireDisplayLayout(window.currentDisplayLayout(), seededDisplayLayout(),
+                                         QStringLiteral("seeded display layout"));
+    error = appendError(error, requireNonLayoutDisplaySettings(window, QStringLiteral("seeded")));
+    return error;
 }
 
 inline DisplaySettingsDialog *activeDisplaySettingsDialog()
@@ -206,6 +270,14 @@ inline QString closeDisplayDialog(DisplaySettingsDialog &dialog, DisplayClosePat
     }
     if (path == DisplayClosePath::Escape) {
         return sendEscapeToFocusedControl(&dialog);
+    }
+    if (path == DisplayClosePath::WindowClose) {
+        dialog.close();
+        QApplication::processEvents();
+        if (dialog.isVisible()) {
+            return QStringLiteral("Display settings stayed open after the title-bar close");
+        }
+        return {};
     }
     return clickDisplayButton(dialog, QDialogButtonBox::Cancel, QStringLiteral("Display Cancel"));
 }

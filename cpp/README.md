@@ -407,7 +407,7 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
 - `test_axis_dialog` — Axis Settings dialog lifecycle, double-click axis tabs,
   persistence, and popped-out chart access
 - `test_dialog_trace_style` — Trace Style Cancel, reopen, Reset, Hide
-  quick-edit, OK, and Apply scenario helpers
+  quick-edit, sweep during a live preview, OK, and Apply scenario helpers
 - `test_dialog_axis_settings` — Axis Settings Cancel, reopen, Reset, range
   interactions, mixed range-edit and drag/zoom Cancel, focused-field wheel
   then another-axis edit, bit-exact unedited X and Right Y drag restore, two-pane mixed
@@ -432,12 +432,14 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   those delays, empty-directory checks that include hidden files
   and directories, Close without Apply, reopen of unapplied typed text,
   Reset as a committed clear, sweepFinished while a parameter field is
-  focused, window close without Apply, and Return in a parameter field
+  focused, window close without Apply, theme and plot changes while
+  unapplied typed text is showing, and Return in a parameter field
 - `test_dialog_display_settings` — Display settings Cancel from View and
-  the toolbar, Esc, close after Cancel, OK of grid/theme/chart combos,
+  the toolbar, Esc, title-bar close, OK of grid/theme/chart combos,
   and a sweep while the modal is open
 - `test_dialog_analysis_about` — Sweep analysis Close, reopen, sweep
-  without Run, and window close; About Close, reopen, and window close
+  without Run, Run analysis, theme and plot changes, and window close;
+  About Close, reopen, and window close
 - `test_help_about` — Help → About rich text and links, Help → User Guide
   action wiring, and URL open without spawning a browser
 - `test_menu_tooltips` — menu action tooltips on the menu bar and chart

@@ -37,6 +37,7 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -66,6 +67,7 @@ using nanovna::scenario::isolateProcessSettings;
 using nanovna::scenario::makeScenarioWindow;
 using nanovna::scenario::setCheckBox;
 using nanovna::scenario::SnapshotPair;
+using nanovna::scenario::triggerViewAction;
 
 class TestDialogCalibration : public QObject
 {
@@ -94,7 +96,7 @@ private slots:
     void s7WindowCloseWithoutApplyLeavesWorkingCalibrationUnchanged();
     void returnInParameterFieldRecordsAction();
     void s4QuickEditIsNotApplicable();
-    void s5ThemePlotInterruptIsNotApplicable();
+    void s5ThemeAndPlotKeepUnappliedTypedText();
     void s9ApplyThenCancelIsNotApplicable();
 };
 
@@ -355,6 +357,19 @@ QString workingCalibrationFingerprint(const Calibration &cal)
         add_bool(prefix + QStringLiteral("has_isolation"), point.has_isolation);
     }
     return lines.join(QLatin1Char('\n'));
+}
+
+QString fingerprintWithoutShortMeasurements(const QString &fingerprint)
+{
+    QStringList kept;
+    const QStringList lines = fingerprint.split(QLatin1Char('\n'));
+    for (const QString &line : lines) {
+        if (line.contains(QLatin1String(" short."))) {
+            continue;
+        }
+        kept.append(line);
+    }
+    return kept.join(QLatin1Char('\n'));
 }
 
 QString typeLineEdit(QLineEdit *edit, const QString &text, const QString &name)
@@ -1736,9 +1751,10 @@ void TestDialogCalibration::s2ReopenRecordsUnappliedTypedText()
     error = requirePrimaryWorkingCalibration(controller->workingCalibration());
     QVERIFY2(error.isEmpty(), qPrintable(error));
 
-    // Recorded on main: Close hides the reused dialog, and reopen calls
-    // refresh() without syncFieldsFromCalibration(), so unapplied typed text
-    // stays in the editors. Working calibration stays at the last Apply.
+    // Intended: Close hides the reused dialog, and reopen calls refresh()
+    // without syncFieldsFromCalibration(), so unapplied typed text stays in
+    // the editors. Working calibration stays at the last Apply. Python keeps
+    // the same unapplied editor text.
     QVERIFY2(kept_unapplied,
              qPrintable(QStringLiteral("reopen reloaded committed fields: calLoadR '%1' calShortL0 '%2' "
                                        "calShortDelay '%3'")
@@ -1965,6 +1981,12 @@ void TestDialogCalibration::returnInParameterFieldRecordsAction()
              qPrintable(QStringLiteral("Return in calLoadR applied calibration without capturing Short")));
     QVERIFY2(!closed, "Return in calLoadR closed the Calibration dialog");
     QCOMPARE(field_after, QStringLiteral("49.25"));
+    const QString before_without_short = fingerprintWithoutShortMeasurements(before_cal);
+    const QString after_without_short = fingerprintWithoutShortMeasurements(after_cal);
+    QVERIFY2(before_without_short == after_without_short,
+             qPrintable(QStringLiteral("Return in calLoadR changed calibration fields other than Short "
+                                       "measurements:\nbefore:\n%1\nafter:\n%2")
+                            .arg(before_without_short, after_without_short)));
     if (captured_short) {
         const QString expected_capture = QStringLiteral(
             "Return in calLoadR captured Short: shortCount 2 -> 2, "
@@ -1978,6 +2000,8 @@ void TestDialogCalibration::returnInParameterFieldRecordsAction()
     QEXPECT_FAIL("",
                  "TODO: Return in a Calibration parameter field must not activate Capture Short. "
                  "Keep calLoadR at 49.25 and leave the working Short measurement unchanged. "
+                 "Likely fix: QPushButton::setAutoDefault(false) on the Calibration dialog buttons; "
+                 "the Python calibration window is a plain QWidget with no default button. "
                  "The fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
                  Continue);
     QVERIFY2(!captured_short && after_cal == before_cal, qPrintable(capture_error));
@@ -1990,12 +2014,47 @@ void TestDialogCalibration::s4QuickEditIsNotApplicable()
     QVERIFY2(!reason.isEmpty(), "Calibration S4 needs a one-line N/A reason");
 }
 
-void TestDialogCalibration::s5ThemePlotInterruptIsNotApplicable()
+void TestDialogCalibration::s5ThemeAndPlotKeepUnappliedTypedText()
 {
-    // N/A: Calibration does not own theme, plot, units, or overlay settings.
-    const QString reason =
-        QStringLiteral("S5 N/A: Calibration does not own theme, plot, units, or overlay");
-    QVERIFY2(!reason.isEmpty(), "Calibration S5 needs a one-line N/A reason");
+    nanovna::scenario::clearProcessSettings();
+    auto window = makeScenarioWindow();
+    QString error = prepareCalibrationDialog(*window, true);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    CalibrationDialog *dialog = window->calibrationDialog();
+    QVERIFY(dialog != nullptr);
+    auto *controller = window->findChild<VnaController *>();
+    QVERIFY(controller != nullptr);
+    const QString before_cal = workingCalibrationFingerprint(controller->workingCalibration());
+    error = typePrimaryParameters(*dialog);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    error = requirePrimaryTypedFields(*dialog);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    error = triggerViewAction(*window, QStringLiteral("Light theme"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(dialog->isVisible());
+    error = requirePrimaryTypedFields(*dialog);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(workingCalibrationFingerprint(controller->workingCalibration()), before_cal);
+
+    nanovna::ChartWidget *chart = window->chartPane(1);
+    QVERIFY(chart != nullptr);
+    QMenu menu;
+    chart->fillContextMenu(&menu);
+    QMenu *plot_type = nanovna::scenario::findSubMenu(&menu, QStringLiteral("Plot Type"));
+    error = nanovna::scenario::triggerEnabledAction(
+        nanovna::scenario::findMenuAction(plot_type, QStringLiteral("S11 Phase")),
+        QStringLiteral("Plot Type S11 Phase"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(dialog->isVisible());
+    error = requirePrimaryTypedFields(*dialog);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(workingCalibrationFingerprint(controller->workingCalibration()), before_cal);
+    error = requireDefaultWorkingCalibration(controller->workingCalibration());
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    closeAndDestroy(window);
 }
 
 void TestDialogCalibration::s9ApplyThenCancelIsNotApplicable()

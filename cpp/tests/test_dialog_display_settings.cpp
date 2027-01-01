@@ -55,8 +55,11 @@ using nanovna::scenario::makeScenarioWindow;
 using nanovna::scenario::closeDisplayDialog;
 using nanovna::scenario::requireDisplayCombos;
 using nanovna::scenario::requireDisplayLayout;
+using nanovna::scenario::requireNonLayoutDisplaySettings;
 using nanovna::scenario::runDisplayModal;
 using nanovna::scenario::seedDisplayLayout;
+using nanovna::scenario::seededDisplayAxisStyle;
+using nanovna::scenario::seededDisplayOverlay;
 using nanovna::scenario::seededDisplayLayout;
 using nanovna::scenario::startDisplayReplaySweep;
 using nanovna::scenario::waitForDisplaySweep;
@@ -72,7 +75,7 @@ private slots:
     void s1CancelFromViewRestoresControlState();
     void s1CancelFromToolbarRestoresControlState();
     void s1EscapeFromViewRestoresControlState();
-    void s1CancelThenWindowCloseRestoresControlState();
+    void s1TitleBarCloseRestoresControlState();
     void s8OkFromViewCommitsGridThemeAndChartCombos();
     void s8OkFromToolbarCommitsGridThemeAndChartCombos();
     void s6ReplaySweepWhileModalOpenDoesNotChangeLayout();
@@ -170,12 +173,26 @@ QString runDisplayOk(DisplayEntry entry)
             if (!body.isEmpty()) {
                 return body;
             }
+            body = requireNonLayoutDisplaySettings(live, QStringLiteral("before Display OK"));
+            if (!body.isEmpty()) {
+                return body;
+            }
             return closeDisplayDialog(dialog, DisplayClosePath::OkButton);
         });
     }
+    UiSnapshot after_ok;
     if (error.isEmpty()) {
         error = requireDisplayLayout(window->currentDisplayLayout(), editedDisplayLayout(),
                                      QStringLiteral("layout after Display OK"));
+    }
+    if (error.isEmpty()) {
+        error = requireNonLayoutDisplaySettings(*window, QStringLiteral("after Display OK"));
+    }
+    if (error.isEmpty()) {
+        after_ok = captureUiSnapshot(*window);
+        if (window->currentAxisStyle() != seededDisplayAxisStyle()) {
+            error = QStringLiteral("Display OK reset axis style");
+        }
     }
     if (error.isEmpty()) {
         window->close();
@@ -194,6 +211,25 @@ QString runDisplayOk(DisplayEntry entry)
             const DisplayLayout loaded = next->currentDisplayLayout();
             error = requireDisplayLayout(loaded, editedDisplayLayout(),
                                          QStringLiteral("restored live layout"));
+        }
+        if (error.isEmpty()) {
+            error = requireNonLayoutDisplaySettings(*next, QStringLiteral("restored after Display OK"));
+        }
+        if (error.isEmpty()) {
+            error = diffUiSnapshotsPrefix(after_ok, restored.live, QStringLiteral("live.axis."),
+                                          QStringLiteral("axis style after Display OK restore"));
+        }
+        if (error.isEmpty()) {
+            error = diffUiSnapshotsPrefix(after_ok, restored.live, QStringLiteral("settings.axis."),
+                                          QStringLiteral("saved axis style after Display OK"));
+        }
+        if (error.isEmpty()) {
+            error = diffUiSnapshotsPrefix(after_ok, restored.live, QStringLiteral("settings.overlay."),
+                                          QStringLiteral("saved overlay after Display OK"));
+        }
+        if (error.isEmpty() && next->chartPane(0) != nullptr
+            && next->chartPane(0)->overlaySettings() != seededDisplayOverlay()) {
+            error = QStringLiteral("restored overlay after Display OK does not match the seed");
         }
         closeAndDestroy(next);
     } else {
@@ -241,9 +277,9 @@ void TestDialogDisplaySettings::s1EscapeFromViewRestoresControlState()
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
-void TestDialogDisplaySettings::s1CancelThenWindowCloseRestoresControlState()
+void TestDialogDisplaySettings::s1TitleBarCloseRestoresControlState()
 {
-    const QString error = runDisplayCancel(DisplayEntry::ViewMenu, DisplayClosePath::CancelButton);
+    const QString error = runDisplayCancel(DisplayEntry::ViewMenu, DisplayClosePath::WindowClose);
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 

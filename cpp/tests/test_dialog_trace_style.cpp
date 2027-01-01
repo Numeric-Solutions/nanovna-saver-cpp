@@ -19,6 +19,7 @@
 
 #include "dialog_scenario.hpp"
 #include "scenario_settings.hpp"
+#include "session/VnaController.hpp"
 #include "trace_style_scenario.hpp"
 #include "ui/charts/TraceStyle.hpp"
 #include "ui/dialogs/TraceStyleDialog.hpp"
@@ -30,7 +31,9 @@
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QMenu>
+#include <QPushButton>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QTimer>
 #include <QtTest>
 
@@ -40,6 +43,7 @@ using nanovna::LineStyle;
 using nanovna::MainWindow;
 using nanovna::PointMarkerShape;
 using nanovna::TraceStyleDialog;
+using nanovna::VnaController;
 using nanovna::TraceStyleSet;
 using nanovna::TraceStyleSlot;
 using nanovna::scenario::ModalScenarioWatch;
@@ -107,6 +111,7 @@ private slots:
     void cancelScenarioRejectsMissingSteps();
     void cancelScenarioRejectsUnchangedEdit();
     void s4HideQuickEditDuringPreviewKeepsHideAndRestoresPreview();
+    void s6ReplaySweepDuringPreviewThenCancelRestoresControlState();
 };
 
 namespace {
@@ -158,6 +163,40 @@ QString originalsMatchSeed(TraceStyleDialog *dialog)
     }
     if (dialog->originalStyles() != seededTraceStyles()) {
         return QStringLiteral("dialog originalStyles changed after reopen");
+    }
+    return {};
+}
+
+QString connectReplayForTraceStyle(MainWindow &window)
+{
+    auto *connect = window.findChild<QPushButton *>(QStringLiteral("serialConnect"));
+    const QString click_error = nanovna::scenario::clickWidget(connect, QStringLiteral("serialConnect"));
+    if (!click_error.isEmpty()) {
+        return click_error;
+    }
+    auto *controller = window.findChild<VnaController *>();
+    if (controller == nullptr) {
+        return QStringLiteral("VnaController missing");
+    }
+    if (!QTest::qWaitFor([&]() { return controller->isConnected(); }, 5000)) {
+        return QStringLiteral("ReplayVNA did not connect");
+    }
+    return {};
+}
+
+QString runTraceReplaySweep(MainWindow &window, const QString &context)
+{
+    auto *controller = window.findChild<VnaController *>();
+    if (controller == nullptr) {
+        return QStringLiteral("VnaController missing");
+    }
+    QSignalSpy spy(controller, &VnaController::sweepFinished);
+    controller->setSweepRange(1000000, 30000000, 1, 11);
+    controller->setSweepMode(nanovna::SweepMode::Single);
+    controller->startSweep();
+    QApplication::processEvents();
+    if (!QTest::qWaitFor([&]() { return spy.count() >= 1 && !controller->isSweeping(); }, 5000)) {
+        return QStringLiteral("%1 sweepFinished did not arrive").arg(context);
     }
     return {};
 }
@@ -845,6 +884,82 @@ void TestDialogTraceStyle::s4HideQuickEditDuringPreviewKeepsHideAndRestoresPrevi
         [](MainWindow &window) {
             return closeTraceStyleDialog(visibleTraceStyleDialog(window), TraceStyleClosePath::CancelButton);
         });
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestDialogTraceStyle::s6ReplaySweepDuringPreviewThenCancelRestoresControlState()
+{
+    QString error;
+    SnapshotPair control;
+    {
+        auto window = makeScenarioWindow();
+        if (error.isEmpty()) {
+            error = seedDistinctScenarioState(*window);
+        }
+        if (error.isEmpty()) {
+            error = saveLayoutTwoByTwo(*window);
+        }
+        if (error.isEmpty()) {
+            error = connectReplayForTraceStyle(*window);
+        }
+        if (error.isEmpty()) {
+            error = runTraceReplaySweep(*window, QStringLiteral("control"));
+        }
+        if (error.isEmpty()) {
+            control = captureThenCloseRestore(window);
+            error = control.error;
+        } else {
+            closeAndDestroy(window);
+        }
+    }
+    clearProcessSettings();
+
+    SnapshotPair actual;
+    if (error.isEmpty()) {
+        auto window = makeScenarioWindow();
+        if (error.isEmpty()) {
+            error = seedDistinctScenarioState(*window);
+        }
+        if (error.isEmpty()) {
+            error = saveLayoutTwoByTwo(*window);
+        }
+        if (error.isEmpty()) {
+            error = connectReplayForTraceStyle(*window);
+        }
+        if (error.isEmpty()) {
+            error = openTraceStyleFromView(*window);
+        }
+        TraceStyleSet expected = seededTraceStyles();
+        if (error.isEmpty()) {
+            error = applyTraceStyleEdit(*window, visibleTraceStyleDialog(*window), primaryPreviewEdit(),
+                                        &expected);
+        }
+        if (error.isEmpty()) {
+            error = runTraceReplaySweep(*window, QStringLiteral("Trace Style preview"));
+        }
+        if (error.isEmpty()) {
+            auto *dialog = visibleTraceStyleDialog(*window);
+            if (dialog == nullptr || !dialog->isVisible()) {
+                error = QStringLiteral("Trace Style closed during the sweep");
+            } else if (window->currentTraceStyles() == seededTraceStyles()) {
+                error = QStringLiteral("sweep dropped the Trace Style preview");
+            }
+        }
+        if (error.isEmpty()) {
+            error = closeTraceStyleDialog(visibleTraceStyleDialog(*window),
+                                          TraceStyleClosePath::CancelButton);
+        }
+        if (error.isEmpty()) {
+            actual = captureThenCloseRestore(window);
+            error = actual.error;
+        } else {
+            closeAndDestroy(window);
+        }
+    }
+    if (error.isEmpty()) {
+        error = diffUiSnapshotsPair(control.live, actual.live, control.restored, actual.restored,
+                                    QStringLiteral("Trace Style sweep Cancel"));
+    }
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 

@@ -420,7 +420,7 @@ nanovna_set_warnings(test_dialog_trace_style)
 add_test(NAME test_dialog_trace_style COMMAND test_dialog_trace_style)
 set_tests_properties(test_dialog_trace_style PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-    TIMEOUT 120
+    TIMEOUT 180
 )
 
 qt_add_executable(test_dialog_axis_settings test_dialog_axis_settings.cpp)
