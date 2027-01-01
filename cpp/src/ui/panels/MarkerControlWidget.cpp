@@ -35,6 +35,8 @@
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
+#include <cmath>
+
 namespace nanovna {
 
 MarkerControlWidget::MarkerControlWidget(VnaController *controller, QWidget *parent)
@@ -290,7 +292,8 @@ void MarkerControlWidget::rebuildRows()
             new QLineEdit(formatFrequencyInputs(static_cast<double>(marker.freq_hz)), row.container);
         row.frequency->setObjectName(QStringLiteral("markerFreq_%1").arg(marker.name));
         row.frequency->setToolTip(
-            QStringLiteral("Marker %1 frequency. Unsaved typing is kept while this field has focus.")
+            QStringLiteral("Marker %1 frequency. Unsaved typing is kept while this field has focus. "
+                           "Prefixes are case-strict: k kilo, M mega, G giga, m milli. Use k, not K.")
                 .arg(marker.name));
         row.readout = new QLabel(this);
         row.readout->setObjectName(QStringLiteral("markerReadout_%1").arg(marker.name));
@@ -362,17 +365,35 @@ void MarkerControlWidget::applyFrequency(int id)
     if (row == nullptr || row->frequency == nullptr) {
         return;
     }
-    const std::int64_t value = parseFrequency(row->frequency->text());
-    if (value > 0) {
+    const QString typed = row->frequency->text();
+    const QString hint = frequencyPrefixHint(typed);
+    const auto parsed_hz = parseFrequencyHz(typed);
+    const bool sub_hz = parsed_hz.has_value() && *parsed_hz != 0.0 && std::abs(*parsed_hz) < 1.0;
+    const std::int64_t value = parseFrequency(typed);
+    if (hint.isEmpty() && !sub_hz && value > 0) {
         controller_->markers().setFrequency(id, value);
         if (const auto marker = controller_->markers().marker(id)) {
             const QSignalBlocker blocker(row->frequency);
             row->frequency->setText(formatFrequencyInputs(static_cast<double>(marker->freq_hz)));
+            row->frequency->setStyleSheet(QString());
+            row->frequency->setToolTip(
+                QStringLiteral("Marker %1 frequency. Unsaved typing is kept while this field has focus. "
+                               "Prefixes are case-strict: k kilo, M mega, G giga, m milli. Use k, not K.")
+                    .arg(marker->name));
         }
         notifyMarkersChanged();
     } else if (const auto marker = controller_->markers().marker(id)) {
         const QSignalBlocker blocker(row->frequency);
         row->frequency->setText(formatFrequencyInputs(static_cast<double>(marker->freq_hz)));
+        if (!hint.isEmpty()) {
+            row->frequency->setStyleSheet(QStringLiteral("QLineEdit { color: #c62828; }"));
+            row->frequency->setToolTip(hint);
+        } else if (sub_hz) {
+            row->frequency->setStyleSheet(QStringLiteral("QLineEdit { color: #c62828; }"));
+            row->frequency->setToolTip(QStringLiteral("Frequency is below 1 Hz"));
+        } else {
+            row->frequency->setStyleSheet(QString());
+        }
     }
 }
 

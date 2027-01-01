@@ -645,6 +645,18 @@ void TestAxisDialog::siUnitParsing()
     QCOMPARE(value, 500.0);
     QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("500m"), &value));
     QCOMPARE(value, 0.5);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5m"), &value, nullptr, true));
+    QCOMPARE(value, 0.005);
+    QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5k"), &value, nullptr, true));
+    QCOMPARE(value, 5000.0);
+    QString prefix_error;
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5K"), &value, &prefix_error,
+                                                          true));
+    QCOMPARE(prefix_error,
+             QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo"));
+    QVERIFY(!nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5g"), &value, &prefix_error,
+                                                          true));
+    QCOMPARE(prefix_error, QStringLiteral("'g' is not a recognized prefix; use 'G' for giga"));
     QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("5 m"), &value));
     QCOMPARE(value, 5.0);
     QVERIFY(nanovna::AxisSettingsDialog::parseAxisNumber(QStringLiteral("500 mm"), &value));

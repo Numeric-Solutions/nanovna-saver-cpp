@@ -425,8 +425,6 @@ void VnaController::disconnectDevice()
     pending_bandwidth_id_ = 0;
 }
 
-
-
 void VnaController::setSweepRange(std::int64_t start_hz, std::int64_t stop_hz, int segments,
                                   int points)
 {

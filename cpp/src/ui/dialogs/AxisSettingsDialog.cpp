@@ -19,6 +19,8 @@
 
 #include "ui/dialogs/AxisSettingsDialog.hpp"
 
+#include "core/Formatting.hpp"
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -59,10 +61,12 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
     auto_x_->setToolTip(QStringLiteral("Fit the X axis to the current sweep"));
     x_min_ = new QLineEdit(x_page);
     x_min_->setObjectName(QStringLiteral("axisXMin"));
-    x_min_->setToolTip(QStringLiteral("X-axis minimum; decimals and SI prefixes are accepted"));
+    x_min_->setToolTip(QStringLiteral(
+        "X-axis minimum; decimals and SI prefixes are accepted. Frequency axes use case-strict prefixes: k kilo, M mega, G giga, m milli. K and g are rejected. 0 Hz and negative limits are allowed."));
     x_max_ = new QLineEdit(x_page);
     x_max_->setObjectName(QStringLiteral("axisXMax"));
-    x_max_->setToolTip(QStringLiteral("X-axis maximum; must be greater than the minimum"));
+    x_max_->setToolTip(QStringLiteral(
+        "X-axis maximum; must be greater than the minimum. Frequency axes use case-strict prefixes: k kilo, M mega, G giga, m milli. K and g are rejected."));
     show_vertical_grid_ = new QCheckBox(QStringLiteral("Show Vertical Gridlines"), x_page);
     show_vertical_grid_->setObjectName(QStringLiteral("axisShowVerticalGrid"));
     show_minor_x_ = new QCheckBox(QStringLiteral("Show X Minor Ticks"), x_page);
@@ -72,6 +76,11 @@ AxisSettingsDialog::AxisSettingsDialog(QWidget *parent)
     x_form->addRow(QStringLiteral("Maximum"), x_max_);
     x_form->addRow(show_vertical_grid_);
     x_form->addRow(show_minor_x_);
+    range_error_ = new QLabel(x_page);
+    range_error_->setObjectName(QStringLiteral("axisRangeError"));
+    range_error_->setStyleSheet(QStringLiteral("color: #c62828;"));
+    range_error_->setWordWrap(true);
+    x_form->addRow(range_error_);
     tabs_->addTab(x_page, QStringLiteral("X-Axis"));
 
     auto *y_page = new QWidget(this);
@@ -883,9 +892,17 @@ void AxisSettingsDialog::onRangeTextEdited()
     }
     ChartAxisRange range = current_range_;
     if (!parseRangeEditors(&range, true)) {
+        QString xmin_error;
+        QString xmax_error;
+        double unused = 0.0;
+        const bool frequency_x = currentChartUsesFrequencyX();
+        static_cast<void>(parseAxisNumber(x_min_->text(), &unused, &xmin_error, frequency_x));
+        static_cast<void>(parseAxisNumber(x_max_->text(), &unused, &xmax_error, frequency_x));
+        setRangeError(!xmin_error.isEmpty() ? xmin_error : xmax_error);
         return;
     }
     current_range_ = range;
+    setRangeError({});
     const QObject *source = sender();
     markRangeEdited(source == x_min_ || source == x_max_, source == y_min_ || source == y_max_,
                     source == right_y_min_ || source == right_y_max_);
@@ -917,7 +934,11 @@ bool AxisSettingsDialog::parseRangeEditors(ChartAxisRange *range, bool require_c
         } else {
             double xmin = range->xMin;
             double xmax = range->xMax;
-            if (!parseAxisNumber(x_min_->text(), &xmin) || !parseAxisNumber(x_max_->text(), &xmax)
+            QString xmin_error;
+            QString xmax_error;
+            const bool frequency_x = currentChartUsesFrequencyX();
+            if (!parseAxisNumber(x_min_->text(), &xmin, &xmin_error, frequency_x)
+                || !parseAxisNumber(x_max_->text(), &xmax, &xmax_error, frequency_x)
                 || !(xmax > xmin)) {
                 x_ok = false;
             } else {
@@ -956,6 +977,9 @@ bool AxisSettingsDialog::parseRangeEditors(ChartAxisRange *range, bool require_c
             }
         }
     }
+    if (require_complete) {
+        return x_ok && y_ok && right_y_ok;
+    }
     return x_ok || y_ok || right_y_ok;
 }
 
@@ -967,10 +991,31 @@ QString AxisSettingsDialog::formatAxisNumber(double value)
     return QString::number(value, 'g', 12);
 }
 
-bool AxisSettingsDialog::parseAxisNumber(const QString &text, double *value)
+bool AxisSettingsDialog::currentChartUsesFrequencyX() const
+{
+    for (const AxisDialogChart &chart : charts_) {
+        if (chart.pane_index == current_pane_) {
+            return chart.x_is_frequency;
+        }
+    }
+    return true;
+}
+
+void AxisSettingsDialog::setRangeError(const QString &error)
+{
+    if (range_error_ != nullptr) {
+        range_error_->setText(error);
+    }
+}
+
+bool AxisSettingsDialog::parseAxisNumber(const QString &text, double *value, QString *error,
+                                         bool frequency_prefixes)
 {
     if (value == nullptr) {
         return false;
+    }
+    if (error != nullptr) {
+        error->clear();
     }
     QString raw = text.trimmed();
     if (raw.isEmpty() || isIncompleteNumber(raw)) {
@@ -1017,13 +1062,22 @@ bool AxisSettingsDialog::parseAxisNumber(const QString &text, double *value)
 
     double prefix = 1.0;
     const QChar last = raw.back();
+    if (frequency_prefixes) {
+        const QString hint = frequencyPrefixHint(raw);
+        if (!hint.isEmpty()) {
+            if (error != nullptr) {
+                *error = hint;
+            }
+            return false;
+        }
+    }
     if (last == QLatin1Char('G')) {
         prefix = 1.0e9;
         raw.chop(1);
     } else if (last == QLatin1Char('M')) {
         prefix = 1.0e6;
         raw.chop(1);
-    } else if (last == QLatin1Char('k') || last == QLatin1Char('K')) {
+    } else if (last == QLatin1Char('k') || (!frequency_prefixes && last == QLatin1Char('K'))) {
         prefix = 1.0e3;
         raw.chop(1);
     } else if (last == QLatin1Char('m')) {

@@ -304,7 +304,8 @@ The main window provides:
 - Serial panel: Rescan, `ReplayVNA (Demo)` plus discovered ports, Connect /
   Disconnect, optional Replay Touchstone load, device model / firmware /
   frequency limits, **Points/Seg** and bandwidth
-- Sweep panel: Start / Stop / Center / Span with 64-bit SI sync, segments,
+- Sweep panel: Start / Stop / Center / Span with 64-bit SI sync and
+  case-strict prefixes (`k`, `M`, `G`, `m`; `K` and `g` rejected), segments,
   live **Total** `N pts`, Single / Continuous / Averaged modes, across-sweep
   **Mean** / **Trimmed Mean** / **Median** combining, Sweep / Stop,
   oscilloscope-style Freeze / Pause (hidden in **Single** mode), and a
@@ -425,7 +426,9 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   fields, with SweepUpdate / MarkerModelRefresh / ConnectRefresh interrupts.
   Marker frequency fields keep unsaved typing across a marker refresh, and
   `Alt+Arrows` leave that unsaved text alone and do not scroll the left
-  panel. **Bandwidth** keeps a later committed or focused value when a
+  panel. Frequency fields treat `m` as milli and reject `K` and `g`.
+  Frequency-axis limits may be 0 Hz, negative, or sub-hertz.
+  **Bandwidth** keeps a later committed or focused value when a
   reply for an earlier request arrives, and follows the device when the
   latest request finishes, including a confirmation, clamp, or rejection
 - `test_dialog_calibration` — Calibration Save .cal Cancel, successful

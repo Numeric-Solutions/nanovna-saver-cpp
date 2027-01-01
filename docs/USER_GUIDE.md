@@ -71,7 +71,11 @@ run a synthetic sweep without USB hardware.
 **Sweep control** fields:
 
 - **Start** / **Stop** / **Center** / **Span** — SI frequencies such as
-  `3.6 MHz`. Editing Start/Stop updates Center/Span and vice versa.
+  `3.6 MHz`. Prefixes are case-strict: `k` is kilo, `M` is mega, `G` is
+  giga, and `m` is milli. Unlike the Python NanoVNA-Saver, lowercase `m`
+  means milli, not mega. Uppercase `K` and lowercase `g` are rejected;
+  use `k` for kilo and `G` for giga. A non-zero value below 1 Hz is
+  rejected. Editing Start/Stop updates Center/Span and vice versa.
 - **Segments** — 1–64 stitched segments for more than one device page of
   points.
 - **Total** — live `N pts` readout of **Points/Seg × Segments**.
@@ -374,6 +378,9 @@ The **Markers** panel starts with **M1** at 10 MHz and **M2** at 20 MHz.
 **Add** inserts a marker at the last marker frequency. **Remove** deletes
 the last marker. **Marker Style…** opens the marker appearance dialog.
 Each row has an enable checkbox, a frequency field, and a live RF readout.
+Marker frequencies use the same case-strict prefixes as **Sweep control**:
+`k` kilo, `M` mega, `G` giga, `m` milli. Uppercase `K` and lowercase `g`
+are rejected; use `k` for kilo and `G` for giga.
 While a marker frequency field has focus and unsaved typing, a marker
 refresh or sweep update leaves that half-typed value alone. Unfocused or
 unmodified marker frequency fields still follow the marker. After `Tab`,
@@ -502,7 +509,15 @@ double-click an axis.
 - **Style / Ticks** — **Minor ticks per major** (1–9, default 4) and
   **Axis font size** (7–18 pt, default 10 pt)
 
-Minimum / Maximum accept decimals and SI prefixes. **Apply**, **OK**,
+Minimum / Maximum accept decimals and SI prefixes. Frequency axes use
+case-strict prefixes (`k` kilo, `M` mega, `G` giga, `m` milli), so `5m`
+is 0.005 Hz and `5M` is 5 MHz. Uppercase `K` and lowercase `g` are
+rejected; use `k` for kilo and `G` for giga. Unlike the Python
+NanoVNA-Saver, lowercase `m` means milli. Frequency-axis limits may be
+0 Hz, negative, or below 1 Hz. Distance axes keep metres (`5 m` with a
+space) and millimetres (`5 mm`). Y axes keep milli, for example `5 ms`
+of group delay.
+**Apply**, **OK**,
 **Cancel**, and **Reset to Defaults** work as labeled. **Cancel** reverts
 only the axes and style you changed in the dialog. A drag, zoom, or
 auto/manual change on an axis you did not edit stays in place. If you change

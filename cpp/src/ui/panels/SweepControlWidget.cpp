@@ -61,16 +61,20 @@ SweepControlWidget::SweepControlWidget(VnaController *controller, QWidget *paren
     auto *form = form_;
     start_edit_ = new QLineEdit(this);
     start_edit_->setObjectName(QStringLiteral("sweepStart"));
-    start_edit_->setToolTip(QStringLiteral("Sweep start frequency, for example 3.6 MHz"));
+    start_edit_->setToolTip(QStringLiteral(
+        "Sweep start frequency, for example 3.6 MHz. Prefixes are case-strict: k kilo, M mega, G giga, m milli. Unlike the Python app, m is milli, not mega. Use k, not K."));
     stop_edit_ = new QLineEdit(this);
     stop_edit_->setObjectName(QStringLiteral("sweepStop"));
-    stop_edit_->setToolTip(QStringLiteral("Sweep stop frequency, for example 30 MHz"));
+    stop_edit_->setToolTip(QStringLiteral(
+        "Sweep stop frequency, for example 30 MHz. Prefixes are case-strict: k kilo, M mega, G giga, m milli. Unlike the Python app, m is milli, not mega. Use k, not K."));
     center_edit_ = new QLineEdit(this);
     center_edit_->setObjectName(QStringLiteral("sweepCenter"));
-    center_edit_->setToolTip(QStringLiteral("Sweep center frequency"));
+    center_edit_->setToolTip(QStringLiteral(
+        "Sweep center frequency. Prefixes are case-strict: k kilo, M mega, G giga, m milli. Use k, not K."));
     span_edit_ = new QLineEdit(this);
     span_edit_->setObjectName(QStringLiteral("sweepSpan"));
-    span_edit_->setToolTip(QStringLiteral("Sweep span from start to stop"));
+    span_edit_->setToolTip(QStringLiteral(
+        "Sweep span from start to stop. Prefixes are case-strict: k kilo, M mega, G giga, m milli. Use k, not K."));
     setFreqEdit(start_edit_, 3600000);
     setFreqEdit(stop_edit_, 30000000);
     form->addRow(QStringLiteral("Start"), start_edit_);

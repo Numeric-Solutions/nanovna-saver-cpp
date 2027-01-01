@@ -23,6 +23,7 @@
 
 #include <charconv>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <system_error>
 
@@ -53,10 +54,17 @@ const Format kFmtComplex{.max_nr_digits = 3,
 const Format kFmtComplexNeg{.max_nr_digits = 3, .allow_strip = true};
 const Format kFmtShort{.max_nr_digits = 4};
 const Format kFmtWavelength{.max_nr_digits = 4, .space_str = QStringLiteral(" ")};
-const Format kFmtParse{.parse_sloppy_unit = true,
-                       .parse_sloppy_kilo = true,
-                       .parse_clamp_min = 0.0};
+const Format kFmtParse{.parse_sloppy_unit = true, .parse_sloppy_kilo = false};
 const Format kFmtParseValue{.parse_sloppy_unit = true, .parse_sloppy_kilo = true};
+
+QString frequencyToken(QString text)
+{
+    text.remove(QLatin1Char(' '));
+    if (text.endsWith(QLatin1String("Hz"), Qt::CaseInsensitive)) {
+        text.chop(2);
+    }
+    return text;
+}
 
 QString formatFixed(double val, int decimals)
 {
@@ -199,13 +207,53 @@ QString formatYAxis(double val, const QString &unit)
     return Value(val, unit, kFmtShort).toString();
 }
 
+QString frequencyPrefixHint(const QString &text)
+{
+    const QString token = frequencyToken(text);
+    if (token.isEmpty()) {
+        return {};
+    }
+    const QChar last = token.back();
+    if (last == QLatin1Char('K')) {
+        return QStringLiteral("'K' is not a recognized prefix; use lowercase 'k' for kilo");
+    }
+    if (last == QLatin1Char('g')) {
+        return QStringLiteral("'g' is not a recognized prefix; use 'G' for giga");
+    }
+    return {};
+}
+
+std::optional<double> parseFrequencyHz(const QString &freq)
+{
+    if (!frequencyPrefixHint(freq).isEmpty()) {
+        return std::nullopt;
+    }
+    try {
+        const double hz = Value(freq, QStringLiteral("Hz"), kFmtParse).toDouble();
+        if (!std::isfinite(hz)) {
+            return std::nullopt;
+        }
+        return hz;
+    } catch (const std::exception &) {
+        return std::nullopt;
+    }
+}
+
 std::int64_t parseFrequency(const QString &freq)
 {
-    try {
-        return Value(freq, QStringLiteral("Hz"), kFmtParse).toInt();
-    } catch (const std::exception &) {
+    const auto hz = parseFrequencyHz(freq);
+    if (!hz.has_value()) {
         return -1;
     }
+    // Sweep and marker fields store integer hertz. A non-zero value below
+    // 1 Hz must not round to 0 Hz or 1 Hz.
+    if (*hz != 0.0 && std::abs(*hz) < 1.0) {
+        return -1;
+    }
+    if (*hz < 0.0) {
+        return -1;
+    }
+    return static_cast<std::int64_t>(std::nearbyint(*hz));
 }
 
 double parseValue(const QString &val, const QString &unit, const Format &fmt)

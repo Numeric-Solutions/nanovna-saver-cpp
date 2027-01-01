@@ -79,6 +79,7 @@ private slots:
     void unitToggleResetsZoomedViewport();
     void fractionalWheelZoom();
     void frequencyAxisZoomLimits();
+    void frequencyAxisKeepsSubHertzLimit();
     void dualYZoomPanAndBox();
 };
 
@@ -595,7 +596,19 @@ void TestChartMath::frequencyAxisZoomLimits()
     QVERIFY(viewport.xMin() < 0.0);
     QCOMPARE(viewport.xSpan(), span);
     viewport.zoomAroundCursor(50.0, 50.0, 1e-9);
-    QVERIFY(viewport.xSpan() >= 1.0);
+    // Frequency axes allow sub-hertz spans so limits can sit at 0 Hz or below.
+    QVERIFY(viewport.xSpan() > 0.0);
+    QVERIFY(viewport.xSpan() < span);
+}
+
+void TestChartMath::frequencyAxisKeepsSubHertzLimit()
+{
+    nanovna::ChartViewport viewport;
+    viewport.setFrequencyAxisLimits(true);
+    viewport.setPlotRect({0.0, 0.0, 100.0, 100.0});
+    viewport.setDataBounds({0.005, 4.0e7, -10.0, 0.0});
+    QCOMPARE(viewport.xMin(), 0.005);
+    QCOMPARE(viewport.xMax(), 4.0e7);
 }
 
 void TestChartMath::dualYZoomPanAndBox()

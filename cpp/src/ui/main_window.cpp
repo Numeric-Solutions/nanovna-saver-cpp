@@ -1903,6 +1903,7 @@ void MainWindow::refreshAxisSettingsDialogCharts()
         entry.pane_index = i;
         entry.title = chartKindPlotTypeName(layout_.chart_kinds[static_cast<std::size_t>(i)]);
         entry.range = chart->cartesianAxisRange();
+        entry.x_is_frequency = chart->chartKind() != ChartKind::Tdr;
         charts.push_back(entry);
     }
     if (axis_settings_dialog_->isVisible() && axis_edit_open_) {
