@@ -63,6 +63,10 @@ struct DeviceInfo {
     std::int64_t max_freq_hz = 900000000;
     int datapoints = 101;
     int bandwidth_hz = 0;
+    // Incremented each time the worker finishes a bandwidth request, including
+    // a no-op or a rejected set. SerialControlWidget ignores bandwidth values
+    // from replies whose id is not newer than the id at the user's commit.
+    int bandwidth_request_id = 0;
     std::vector<int> valid_datapoints;
     bool replay = false;
 };

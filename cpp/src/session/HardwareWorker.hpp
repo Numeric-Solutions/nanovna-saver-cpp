@@ -78,6 +78,7 @@ private:
     std::shared_ptr<VNA> vna_;
     std::shared_ptr<ReplayVNA> replay_;
     QString port_name_;
+    int bandwidth_request_id_ = 0;
     bool replay_mode_ = false;
 };
 

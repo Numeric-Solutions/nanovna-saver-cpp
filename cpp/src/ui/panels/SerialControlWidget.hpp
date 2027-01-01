@@ -58,6 +58,7 @@ private:
     void updateModelComboEnabled();
     [[nodiscard]] bool replaySelected() const;
     void snapPointsToDevice();
+    [[nodiscard]] bool bandwidthHasUnsavedTyping() const;
 
     VnaController *controller_ = nullptr;
     QComboBox *port_combo_ = nullptr;
@@ -68,6 +69,8 @@ private:
     QLabel *status_label_ = nullptr;
     QSpinBox *points_spin_ = nullptr;
     QSpinBox *bandwidth_spin_ = nullptr;
+    int bandwidth_request_id_at_commit_ = 0;
+    bool awaiting_bandwidth_ = false;
     bool refreshing_ = false;
 };
 

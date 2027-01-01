@@ -424,7 +424,10 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   marker, serial, Trace Style, Marker Style, Axis Settings, and Calibration
   fields, with SweepUpdate / MarkerModelRefresh / ConnectRefresh interrupts.
   Marker frequency fields keep unsaved typing across a marker refresh, and
-  `Alt+Arrows` leave that unsaved text alone
+  `Alt+Arrows` leave that unsaved text alone and do not scroll the left
+  panel. **Bandwidth** keeps a committed value when a stale DeviceInfo
+  reply still reports the previous hertz, and follows a later device
+  confirmation or a different value reported after that request
 - `test_dialog_calibration` — Calibration Save .cal Cancel, successful
   save of the typed parameters, failed write, declined overwrite,
   incomplete standards, refused Apply during a Continuous sweep, refused
@@ -434,7 +437,7 @@ Save dialogs append `.s1p`, `.s2p`, `.cal`, `.csv`, `.itx`, `.h5xp`, or
   those delays, empty-directory checks that include hidden files
   and directories, Close without Apply, reopen of unapplied typed text,
   Reset as a committed clear, sweepFinished while a parameter field is
-  focused,   window close without Apply, theme and plot changes while
+  focused, window close without Apply, theme and plot changes while
   unapplied typed text is showing, and Return or keypad Enter in every
   parameter field without capturing a standard or running Apply
 - `test_dialog_display_settings` — Display settings Cancel from View and

@@ -25,6 +25,7 @@
 
 #include <QComboBox>
 #include <QFileDialog>
+#include <QLineEdit>
 #include <QMetaType>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -154,7 +155,9 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     points_spin_->setValue(101);
     bandwidth_spin_ = new QSpinBox(this);
     bandwidth_spin_->setObjectName(QStringLiteral("serialBandwidth"));
-    bandwidth_spin_->setToolTip(QStringLiteral("Receiver IF bandwidth in hertz"));
+    bandwidth_spin_->setToolTip(QStringLiteral(
+        "Receiver IF bandwidth in hertz. Unsaved typing is kept while this field has focus. "
+        "A late device reply cannot restore the previous bandwidth after a committed change."));
     bandwidth_spin_->setRange(10, 100000);
     bandwidth_spin_->setKeyboardTracking(false);
     bandwidth_spin_->setValue(1000);
@@ -191,6 +194,8 @@ SerialControlWidget::SerialControlWidget(VnaController *controller, QWidget *par
     });
     connect(bandwidth_spin_, &QSpinBox::editingFinished, this, [this]() {
         if (controller_ != nullptr && controller_->isConnected()) {
+            awaiting_bandwidth_ = true;
+            bandwidth_request_id_at_commit_ = controller_->deviceInfo().bandwidth_request_id;
             controller_->setDeviceBandwidth(bandwidth_spin_->value());
         }
     });
@@ -324,6 +329,17 @@ int SerialControlWidget::points() const
     return points_spin_->value();
 }
 
+bool SerialControlWidget::bandwidthHasUnsavedTyping() const
+{
+    if (bandwidth_spin_ == nullptr || !bandwidth_spin_->hasFocus()) {
+        return false;
+    }
+    if (QLineEdit *edit = bandwidth_spin_->findChild<QLineEdit *>()) {
+        return edit->isModified();
+    }
+    return true;
+}
+
 void SerialControlWidget::setDriverOverride(VnaDriverOverride driver_override)
 {
     if (model_combo_ == nullptr) {
@@ -373,6 +389,7 @@ void SerialControlWidget::refresh()
     bandwidth_spin_->setEnabled(connected);
     load_replay_button_->setEnabled(true);
     if (!connected) {
+        awaiting_bandwidth_ = false;
         if (DatapointSpinBox *points = asDatapointSpinBox(points_spin_)) {
             points->setValidDatapoints({});
         }
@@ -408,8 +425,15 @@ void SerialControlWidget::refresh()
         points_spin_->setValue(points);
     }
     emit pointsChanged(points_spin_->value());
-    if (!bandwidth_spin_->hasFocus() && info.bandwidth_hz > 0) {
-        bandwidth_spin_->setValue(info.bandwidth_hz);
+    if (!bandwidthHasUnsavedTyping() && info.bandwidth_hz > 0) {
+        if (awaiting_bandwidth_) {
+            if (info.bandwidth_request_id > bandwidth_request_id_at_commit_) {
+                awaiting_bandwidth_ = false;
+                bandwidth_spin_->setValue(info.bandwidth_hz);
+            }
+        } else if (!bandwidth_spin_->hasFocus()) {
+            bandwidth_spin_->setValue(info.bandwidth_hz);
+        }
     }
     if (!editing_points && points != info.datapoints) {
         controller_->setDevicePoints(points);

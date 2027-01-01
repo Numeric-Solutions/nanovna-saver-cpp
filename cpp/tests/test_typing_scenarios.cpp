@@ -43,6 +43,8 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QtTest>
@@ -103,6 +105,9 @@ private slots:
     void serialPointsArrowsWhileConnected();
     void serialBandwidthTypingAndArrows();
     void serialBandwidthStaleDeviceInfoRestoresOldValue();
+    void serialBandwidthConfirmingReplyKeepsValue();
+    void serialBandwidthLaterDeviceChangeIsShown();
+    void serialBandwidthReplyKeepsTypedText();
     void dialogNumericTyping_data();
     void dialogNumericTyping();
     void dialogSpinPartials_data();
@@ -266,6 +271,57 @@ QString refreshUnmodifiedMarkerField(MainWindow &window, int marker_id, std::int
     }
     if (keep_focus && !edit->hasFocus()) {
         return QStringLiteral("%1 lost focus during unmodified refresh").arg(name);
+    }
+    return {};
+}
+
+QString abandonedMarkerEditShowsCurrentFrequency(MainWindow &window, TypingCommit commit)
+{
+    auto *controller = controllerOf(window);
+    auto *edit = window.findChild<QLineEdit *>(QStringLiteral("markerFreq_M1"));
+    if (controller == nullptr || edit == nullptr) {
+        return QStringLiteral("markerFreq_M1 or controller missing");
+    }
+    controller->markers().setFrequency(1, 10000000);
+    emit controller->markersChanged();
+    QApplication::processEvents();
+    TypingRequest request;
+    request.field.widget = edit;
+    request.field.name = QStringLiteral("markerFreq_M1");
+    request.field.committed_text = [controller]() {
+        const auto marker = controller->markers().marker(1);
+        return marker.has_value() ? QString::number(marker->freq_hz) : QStringLiteral("<missing>");
+    };
+    request.text = QStringLiteral("abc");
+    request.expected_visible = prefixVisibles(QStringLiteral("abc"));
+    request.committed_before = QStringLiteral("10000000");
+    QString error = typeOneKeyAtATime(request);
+    if (!error.isEmpty()) {
+        return error;
+    }
+    controller->markers().setFrequency(1, 15000000);
+    emit controller->markersChanged();
+    QApplication::processEvents();
+    if (visibleTypedText(edit) != QStringLiteral("abc")) {
+        return QStringLiteral("markerFreq_M1 shows '%1' after refresh while typing 'abc', expected 'abc'")
+            .arg(visibleTypedText(edit));
+    }
+    const auto moved = controller->markers().marker(1);
+    if (!moved.has_value() || moved->freq_hz != 15000000) {
+        return QStringLiteral("markerFreq_M1 refresh did not move the marker to 15 MHz");
+    }
+    error = commitTypedField(edit, commit, nullptr, QStringLiteral("markerFreq_M1"));
+    if (!error.isEmpty()) {
+        return error;
+    }
+    if (edit->text() != QStringLiteral("15MHz")) {
+        return QStringLiteral("markerFreq_M1 shows '%1' after abandoned 'abc' commit, expected '15MHz'")
+            .arg(edit->text());
+    }
+    const auto after = controller->markers().marker(1);
+    if (!after.has_value() || after->freq_hz != 15000000) {
+        return QStringLiteral("markerFreq_M1 frequency is %1 after abandoned edit, expected 15000000")
+            .arg(after.has_value() ? after->freq_hz : -1);
     }
     return {};
 }
@@ -780,13 +836,11 @@ void TestTypingScenarios::markerFrequencyMarkerModelRefreshKeepsTypedText()
                 error = commitTypedField(edit, TypingCommit::Tab, nullptr, name);
             }
             if (error.isEmpty()) {
-                const qint64 parsed = parseFrequency(QStringLiteral("12."));
                 const auto committed = controller->markers().marker(marker_id);
-                if (parsed > 0 && (!committed.has_value() || committed->freq_hz != parsed)) {
-                    error = QStringLiteral("%1 committed %2 after Tab, expected %3")
+                if (!committed.has_value() || committed->freq_hz != 12) {
+                    error = QStringLiteral("%1 committed %2 after Tab, expected 12")
                                 .arg(name)
-                                .arg(committed.has_value() ? committed->freq_hz : -1)
-                                .arg(parsed);
+                                .arg(committed.has_value() ? committed->freq_hz : -1);
                 }
             }
             if (error.isEmpty()) {
@@ -807,6 +861,12 @@ void TestTypingScenarios::markerFrequencyMarkerModelRefreshKeepsTypedText()
         }
         if (setup_error.isEmpty() && error.isEmpty()) {
             error = refreshUnmodifiedMarkerField(*window, 2, 28000000, true);
+        }
+        if (setup_error.isEmpty() && error.isEmpty()) {
+            error = abandonedMarkerEditShowsCurrentFrequency(*window, TypingCommit::Tab);
+        }
+        if (setup_error.isEmpty() && error.isEmpty()) {
+            error = abandonedMarkerEditShowsCurrentFrequency(*window, TypingCommit::Return);
         }
     }
     closeAndDestroy(window);
@@ -871,6 +931,41 @@ void TestTypingScenarios::markerFrequencyAltArrowKeepsTypedText()
                 error = QStringLiteral("Alt+Right committed a marker nudge while %1 was focused").arg(name);
                 break;
             }
+            const auto m1_before = controller->markers().marker(1);
+            const auto m2_before = controller->markers().marker(2);
+            const Qt::Key keys[] = {Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down};
+            const Qt::KeyboardModifiers mods[] = {Qt::AltModifier, Qt::AltModifier | Qt::ShiftModifier};
+            for (Qt::Key key : keys) {
+                for (Qt::KeyboardModifiers mod : mods) {
+                    QTest::keyClick(edit, key, mod);
+                    QApplication::processEvents();
+                    if (!edit->hasFocus()) {
+                        setup_error = QStringLiteral("%1 lost focus after Alt+Arrow").arg(name);
+                        break;
+                    }
+                    if (visibleTypedText(edit) != QStringLiteral("12.")) {
+                        error = QStringLiteral("%1 shows '%2' after Alt+Arrow while typing '12.', expected '12.'")
+                                    .arg(name, visibleTypedText(edit));
+                        break;
+                    }
+                    const auto m1_after = controller->markers().marker(1);
+                    const auto m2_after = controller->markers().marker(2);
+                    if (!m1_before.has_value() || !m2_before.has_value() || !m1_after.has_value()
+                        || !m2_after.has_value() || m1_after->freq_hz != m1_before->freq_hz
+                        || m2_after->freq_hz != m2_before->freq_hz) {
+                        error = QStringLiteral(
+                                    "Alt+Arrow committed a marker nudge while %1 was focused")
+                                    .arg(name);
+                        break;
+                    }
+                }
+                if (!setup_error.isEmpty() || !error.isEmpty()) {
+                    break;
+                }
+            }
+            if (!setup_error.isEmpty() || !error.isEmpty()) {
+                break;
+            }
             setup_error = commitTypedField(edit, TypingCommit::Tab, nullptr, name);
             if (!setup_error.isEmpty()) {
                 break;
@@ -878,6 +973,60 @@ void TestTypingScenarios::markerFrequencyAltArrowKeepsTypedText()
             error = requireMarkerFieldShowsCommitted(edit, controller, marker_id, name);
             if (!error.isEmpty()) {
                 break;
+            }
+        }
+        if (setup_error.isEmpty() && error.isEmpty()) {
+            auto *edit = window->findChild<QLineEdit *>(QStringLiteral("markerFreq_M1"));
+            auto *scroll = window->findChild<QScrollArea *>();
+            if (edit == nullptr) {
+                setup_error = QStringLiteral("markerFreq_M1 missing");
+            } else if (scroll == nullptr || scroll->verticalScrollBar() == nullptr) {
+                setup_error = QStringLiteral("left panel scroll area missing");
+            } else {
+                window->resize(640, 360);
+                QApplication::processEvents();
+                QScrollBar *bar = scroll->verticalScrollBar();
+                if (bar->maximum() <= 0) {
+                    setup_error = QStringLiteral("left panel did not become scrollable");
+                } else {
+                    TypingRequest request;
+                    request.field.widget = edit;
+                    request.field.name = QStringLiteral("markerFreq_M1");
+                    request.field.committed_text = [controller]() {
+                        const auto marker = controller->markers().marker(1);
+                        return marker.has_value() ? QString::number(marker->freq_hz)
+                                                  : QStringLiteral("<missing>");
+                    };
+                    request.text = QStringLiteral("12.");
+                    request.expected_visible = prefixVisibles(QStringLiteral("12."));
+                    const auto before = controller->markers().marker(1);
+                    request.committed_before =
+                        before.has_value() ? QString::number(before->freq_hz) : QString();
+                    request.require_committed_unchanged = true;
+                    setup_error = typeOneKeyAtATime(request);
+                    if (setup_error.isEmpty()) {
+                        bar->setValue(bar->maximum() / 2);
+                        QApplication::processEvents();
+                        const int scroll_before = bar->value();
+                        QTest::keyClick(edit, Qt::Key_Down, Qt::AltModifier);
+                        QApplication::processEvents();
+                        if (bar->value() != scroll_before) {
+                            error = QStringLiteral(
+                                        "Alt+Down scrolled the left panel from %1 to %2 while "
+                                        "markerFreq_M1 was modified")
+                                        .arg(scroll_before)
+                                        .arg(bar->value());
+                        } else if (visibleTypedText(edit) != QStringLiteral("12.")) {
+                            error = QStringLiteral(
+                                        "markerFreq_M1 shows '%1' after Alt+Down while typing "
+                                        "'12.', expected '12.'")
+                                        .arg(visibleTypedText(edit));
+                        } else {
+                            setup_error = commitTypedField(edit, TypingCommit::Tab, nullptr,
+                                                           QStringLiteral("markerFreq_M1"));
+                        }
+                    }
+                }
             }
         }
         if (setup_error.isEmpty() && error.isEmpty()) {
@@ -1244,17 +1393,158 @@ void TestTypingScenarios::serialBandwidthStaleDeviceInfoRestoresOldValue()
     }
     closeAndDestroy(window);
     QVERIFY2(setup_error.isEmpty(), qPrintable(setup_error));
-    // Confirmed: SerialControlWidget::refresh writes deviceInfo().bandwidth_hz
-    // into serialBandwidth whenever the spin does not have focus, so a
-    // DeviceInfo reply queued before Tab restores the previous bandwidth.
-    QEXPECT_FAIL("",
-                 "TODO: a late DeviceInfo reply restores the old serialBandwidth after Tab. "
-                 "This test assumes the fix is in the panel: SerialControlWidget must keep the "
-                 "committed 2000 Hz when that stale reply arrives. A VnaController-side fix that "
-                 "stops emitting the stale reply would fail with \"stale DeviceInfo with 201 "
-                 "points and 1000 Hz never arrived\"; adapt the wait to the new reply contract "
-                 "in that case. The fix PR must delete this QEXPECT_FAIL and keep the QVERIFY2.",
-                 Continue);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::serialBandwidthConfirmingReplyKeepsValue()
+{
+    QString setup_error;
+    QString error;
+    auto window = makeScenarioWindow();
+    if (setup_error.isEmpty()) {
+        setup_error = connectAndWait(*window);
+    }
+    auto *controller = window ? controllerOf(*window) : nullptr;
+    auto *bandwidth = window ? window->findChild<QSpinBox *>(QStringLiteral("serialBandwidth")) : nullptr;
+    if (setup_error.isEmpty() && (controller == nullptr || bandwidth == nullptr)) {
+        setup_error = QStringLiteral("serialBandwidth or controller missing");
+    }
+    if (setup_error.isEmpty()
+        && !QTest::qWaitFor(
+            [&]() {
+                return controller->deviceInfo().bandwidth_hz == 1000 && bandwidth->value() == 1000;
+            },
+            5000)) {
+        setup_error = QStringLiteral("ReplayVNA did not settle at 1000 Hz");
+    }
+    if (setup_error.isEmpty()) {
+        TypingRequest request;
+        request.field.widget = bandwidth;
+        request.field.name = QStringLiteral("serialBandwidth");
+        request.field.committed_updates_per_key = bandwidth->keyboardTracking();
+        request.field.committed_text = [bandwidth]() { return QString::number(bandwidth->value()); };
+        request.text = QStringLiteral("2000");
+        request.expected_visible = prefixVisibles(QStringLiteral("2000"), bandwidth->suffix());
+        request.committed_before = QString::number(bandwidth->value());
+        request.require_committed_unchanged = !bandwidth->keyboardTracking();
+        setup_error = typeOneKeyAtATime(request);
+    }
+    if (setup_error.isEmpty()) {
+        setup_error = commitTypedField(bandwidth, TypingCommit::Tab, nullptr, QStringLiteral("serialBandwidth"));
+    }
+    if (setup_error.isEmpty()
+        && !QTest::qWaitFor(
+            [&]() {
+                return controller->deviceInfo().bandwidth_hz == 2000 && bandwidth->value() == 2000;
+            },
+            5000)) {
+        error = QStringLiteral("confirming 2000 Hz DeviceInfo left spin %1 device %2, expected 2000")
+                    .arg(bandwidth->value())
+                    .arg(controller->deviceInfo().bandwidth_hz);
+    }
+    closeAndDestroy(window);
+    QVERIFY2(setup_error.isEmpty(), qPrintable(setup_error));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::serialBandwidthLaterDeviceChangeIsShown()
+{
+    QString setup_error;
+    QString error;
+    auto window = makeScenarioWindow();
+    if (setup_error.isEmpty()) {
+        setup_error = connectAndWait(*window);
+    }
+    auto *controller = window ? controllerOf(*window) : nullptr;
+    auto *bandwidth = window ? window->findChild<QSpinBox *>(QStringLiteral("serialBandwidth")) : nullptr;
+    if (setup_error.isEmpty() && (controller == nullptr || bandwidth == nullptr)) {
+        setup_error = QStringLiteral("serialBandwidth or controller missing");
+    }
+    if (setup_error.isEmpty()
+        && !QTest::qWaitFor(
+            [&]() {
+                return controller->deviceInfo().bandwidth_hz == 1000 && bandwidth->value() == 1000;
+            },
+            5000)) {
+        setup_error = QStringLiteral("ReplayVNA did not settle at 1000 Hz");
+    }
+    if (setup_error.isEmpty()) {
+        TypingRequest request;
+        request.field.widget = bandwidth;
+        request.field.name = QStringLiteral("serialBandwidth");
+        request.field.committed_updates_per_key = bandwidth->keyboardTracking();
+        request.field.committed_text = [bandwidth]() { return QString::number(bandwidth->value()); };
+        request.text = QStringLiteral("2000");
+        request.expected_visible = prefixVisibles(QStringLiteral("2000"), bandwidth->suffix());
+        request.committed_before = QString::number(bandwidth->value());
+        request.require_committed_unchanged = !bandwidth->keyboardTracking();
+        setup_error = typeOneKeyAtATime(request);
+    }
+    if (setup_error.isEmpty()) {
+        setup_error = commitTypedField(bandwidth, TypingCommit::Tab, nullptr, QStringLiteral("serialBandwidth"));
+    }
+    if (setup_error.isEmpty()
+        && !QTest::qWaitFor([&]() { return controller->deviceInfo().bandwidth_hz == 2000; }, 5000)) {
+        setup_error = QStringLiteral("device did not confirm 2000 Hz before the later change");
+    }
+    if (setup_error.isEmpty()) {
+        bandwidth->clearFocus();
+        QApplication::processEvents();
+        controller->setDeviceBandwidth(4000);
+        if (!QTest::qWaitFor(
+                [&]() {
+                    return controller->deviceInfo().bandwidth_hz == 4000 && bandwidth->value() == 4000;
+                },
+                5000)) {
+            error = QStringLiteral("later device bandwidth 4000 Hz left spin %1 device %2")
+                        .arg(bandwidth->value())
+                        .arg(controller->deviceInfo().bandwidth_hz);
+        }
+    }
+    closeAndDestroy(window);
+    QVERIFY2(setup_error.isEmpty(), qPrintable(setup_error));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void TestTypingScenarios::serialBandwidthReplyKeepsTypedText()
+{
+    QString setup_error;
+    QString error;
+    auto window = makeScenarioWindow();
+    if (setup_error.isEmpty()) {
+        setup_error = connectAndWait(*window);
+    }
+    auto *controller = window ? controllerOf(*window) : nullptr;
+    auto *bandwidth = window ? window->findChild<QSpinBox *>(QStringLiteral("serialBandwidth")) : nullptr;
+    if (setup_error.isEmpty() && (controller == nullptr || bandwidth == nullptr)) {
+        setup_error = QStringLiteral("serialBandwidth or controller missing");
+    }
+    if (setup_error.isEmpty()) {
+        TypingRequest request;
+        request.field.widget = bandwidth;
+        request.field.name = QStringLiteral("serialBandwidth");
+        request.field.committed_updates_per_key = bandwidth->keyboardTracking();
+        request.field.committed_text = [bandwidth]() { return QString::number(bandwidth->value()); };
+        request.text = QStringLiteral("2000");
+        request.expected_visible = prefixVisibles(QStringLiteral("2000"), bandwidth->suffix());
+        request.committed_before = QString::number(bandwidth->value());
+        request.require_committed_unchanged = !bandwidth->keyboardTracking();
+        setup_error = typeOneKeyAtATime(request);
+    }
+    if (setup_error.isEmpty()) {
+        const int next = controller->deviceInfo().datapoints == 101 ? 201 : 101;
+        controller->setDevicePoints(next);
+        if (!QTest::qWaitFor([&]() { return controller->deviceInfo().datapoints == next; }, 5000)) {
+            setup_error = QStringLiteral("DeviceInfo reply did not arrive while typing serialBandwidth");
+        } else if (visibleTypedText(bandwidth) != QStringLiteral("2000 Hz")) {
+            error = QStringLiteral("serialBandwidth shows '%1' after a DeviceInfo reply while typing, expected '2000 Hz'")
+                        .arg(visibleTypedText(bandwidth));
+        } else if (!bandwidth->hasFocus()) {
+            error = QStringLiteral("serialBandwidth lost focus after a DeviceInfo reply while typing");
+        }
+    }
+    closeAndDestroy(window);
+    QVERIFY2(setup_error.isEmpty(), qPrintable(setup_error));
     QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 

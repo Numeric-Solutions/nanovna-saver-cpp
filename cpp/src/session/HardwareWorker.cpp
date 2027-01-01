@@ -56,6 +56,7 @@ void HardwareWorker::closeHardware()
         transport_.reset();
     }
     port_name_.clear();
+    bandwidth_request_id_ = 0;
     replay_mode_ = false;
 }
 
@@ -73,6 +74,7 @@ DeviceInfo HardwareWorker::currentInfo() const
     info.max_freq_hz = vna_->sweepMaxFreqHz();
     info.datapoints = vna_->datapoints();
     info.bandwidth_hz = vna_->bandwidth();
+    info.bandwidth_request_id = bandwidth_request_id_;
     info.valid_datapoints = vna_->validDatapoints();
     info.replay = replay_mode_;
     return info;
@@ -186,13 +188,17 @@ void HardwareWorker::setDeviceBandwidth(int bandwidth_hz)
         return;
     }
     try {
-        if (vna_->bandwidth() == bandwidth_hz) {
-            return;
+        ++bandwidth_request_id_;
+        if (vna_->bandwidth() != bandwidth_hz) {
+            vna_->setBandwidth(bandwidth_hz);
         }
-        vna_->setBandwidth(bandwidth_hz);
+        // Always report the bandwidth the device actually holds. A clamp or a
+        // rejected set still advances bandwidth_request_id so the panel can
+        // show that later value instead of waiting forever for the request.
         emit deviceSettingsChanged(currentInfo());
     } catch (const std::exception &ex) {
         emit errorOccurred(QString::fromUtf8(ex.what()));
+        emit deviceSettingsChanged(currentInfo());
     }
 }
 

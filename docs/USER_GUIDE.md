@@ -44,7 +44,11 @@ of points requested from the VNA for each hardware sweep segment. One
 segment is faster and avoids PLL re-settling when the VNA supports the
 desired point count in a single sweep. After connect, the maximum rises
 to the device's highest valid point count, up to 25601 on LiteVNA.
-**Bandwidth** (Hz) applies while connected.
+**Bandwidth** (Hz) applies while connected. Unsaved typing is kept while the
+field has focus. After `Tab`, `Return`, or focus-out, a device reply that
+still reports the previous bandwidth does not rewrite the field. The field
+follows the device when that request finishes, including a confirmation, a
+clamp, or a rejection that leaves a different value.
 
 ### Open a Touchstone file or ReplayVNA
 
@@ -404,8 +408,9 @@ shortcuts also work inside a focused pop-out chart window.
 | Chart-focused `Shift+Arrows` | Focused chart, including a pop-out | Step every enabled marker |
 
 Plain `Left` / `Right` still move the cursor in a marker frequency field.
-`Alt+Arrows` are ignored while that field has unsaved typing; they still
-step the marker when the field is focused but unmodified.
+`Alt+Arrows` are ignored while that field has unsaved typing, and those
+keys do not scroll the left panel; they still step the marker when the
+field is focused but unmodified.
 Chart-focused arrows apply only while a chart has keyboard focus.
 
 ## Styling and configuration
