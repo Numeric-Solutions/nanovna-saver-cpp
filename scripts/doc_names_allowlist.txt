@@ -10,5 +10,6 @@ Middle third  # JMP zone description, not a control label
 Upper third  # JMP zone description, not a control label
 6.12 or newer  # Qt version requirement in cpp/README.md
 Linux Qt 6.12 ASan+UBSan  # GitHub Actions job name
+Linux Qt 6.12 clang-tidy  # GitHub Actions job name
 C++ CI  # GitHub Actions workflow name
 pyserial  # Python package required to regenerate golden files

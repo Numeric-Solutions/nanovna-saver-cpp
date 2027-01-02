@@ -1,0 +1,75 @@
+# NanoVNA-Saver C++ / Qt 6 port
+# Copyright (C) 2019, 2020 Rune B. Broberg
+# Copyright (C) 2020ff NanoVNA-Saver Authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# High-signal clang-tidy baseline. This is not a style guide: readability,
+# modernize, naming, and other restyling checks stay off. CI fails only on
+# findings in lines added or changed by the pull request or push.
+
+Checks: >
+  -*,
+  clang-analyzer-core.*,
+  -clang-analyzer-core.CallAndMessage,
+  clang-analyzer-cplusplus.NewDelete,
+  clang-analyzer-cplusplus.NewDeleteLeaks,
+  clang-analyzer-cplusplus.Move,
+  clang-analyzer-deadcode.*,
+  bugprone-use-after-move,
+  bugprone-dangling-handle,
+  bugprone-integer-division,
+  bugprone-suspicious-missing-comma,
+  bugprone-suspicious-semicolon,
+  bugprone-suspicious-string-compare,
+  bugprone-suspicious-memory-comparison,
+  bugprone-suspicious-memset-usage,
+  bugprone-suspicious-realloc-usage,
+  bugprone-suspicious-include,
+  bugprone-suspicious-enum-usage,
+  bugprone-branch-clone,
+  bugprone-undefined-memory-manipulation,
+  bugprone-incorrect-roundings,
+  bugprone-infinite-loop,
+  bugprone-swapped-arguments,
+  bugprone-sizeof-expression,
+  bugprone-too-small-loop-variable,
+  bugprone-string-integer-assignment,
+  bugprone-unused-return-value,
+  performance-unnecessary-copy-initialization,
+  performance-unnecessary-value-param,
+  performance-for-range-copy,
+  performance-move-const-arg,
+  cppcoreguidelines-init-variables,
+  cppcoreguidelines-pro-type-member-init
+
+# Why each group is enabled:
+# - clang-analyzer-core / NewDelete / Move / deadcode: null deref,
+#   use-after-free, leaks, moved-from use, and unread stores on teardown
+#   paths. CallAndMessage stays off: Qt Test QVERIFY() hides the null
+#   check from the analyzer and produced only test noise.
+# - bugprone-use-after-move / dangling-handle: stale values after a move
+#   and QStringView / string_view handle lifetime.
+# - bugprone-integer-division and the suspicious-* / copy-paste checks:
+#   truncated averages, duplicated branches, swapped args, and other
+#   mistakes the compiler does not flag.
+# - performance-*: accidental copies of sweep buffers and const-move
+#   that silently copies.
+# - cppcoreguidelines-init-variables / pro-type-member-init: unread or
+#   unset locals and members. Both were quiet on this tree.
+#
+# Dropped after the first full run:
+# - bugprone-unchecked-optional-access: 86 of 87 hits were tests that
+#   already QVERIFY(optional) before operator*.
+# - bugprone-narrowing-conversions: duplicates -Wconversion -Werror.
+# - bugprone-misplaced-widening-cast: every hit was a guarded
+#   non-negative index cast to size_t.
+# - concurrency-mt-unsafe: every hit was setlocale() in single-threaded
+#   tests.
+
+WarningsAsErrors: ''
+HeaderFilterRegex: '(^|.*/)cpp/(src|tests)/'
+SystemHeaders: false
+FormatStyle: none
+CheckOptions:
+  bugprone-unused-return-value.CheckedFunctions: '::std::async;::std::launder;::std::remove;::std::remove_if;::std::unique;::std::empty;::std::filesystem::exists;::QFile::open;::QSaveFile::open;::QSaveFile::commit;::QIODevice::open'
+  bugprone-dangling-handle.HandleClasses: 'std::basic_string_view;std::experimental::basic_string_view;QStringView'

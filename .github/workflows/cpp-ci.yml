@@ -153,6 +153,119 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build-sanitize --output-on-failure
 
+  linux-qt612-clang-tidy:
+    name: Linux Qt 6.12 clang-tidy
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cpp
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Linux GL / XKB / Wayland packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build \
+            pkg-config \
+            clang-tidy-18 \
+            libhdf5-dev \
+            libgl1-mesa-dev \
+            libglu1-mesa-dev \
+            libegl1-mesa-dev \
+            libgles2-mesa-dev \
+            libvulkan-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            '^libxcb.*-dev' \
+            libx11-xcb-dev \
+            libfontconfig1-dev \
+            libdbus-1-3 \
+            libxcb-cursor0 \
+            libxcb-icccm4 \
+            libxcb-image0 \
+            libxcb-keysyms1 \
+            libxcb-randr0 \
+            libxcb-render-util0 \
+            libxcb-shape0 \
+            libxcb-xinerama0 \
+            libxcb-xkb1
+
+      - name: Install Qt 6.12.1
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.12.1"
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          modules: "qtserialport qtcanvaspainter qtshadertools"
+          cache: true
+          install-deps: true
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${{ env.QT_ROOT_DIR }}" \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DNANOVNA_ENABLE_IGOR_H5XP=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Resolve clang-tidy diff base
+        id: tidy-base
+        working-directory: .
+        run: |
+          clang-tidy-18 --version
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            base_ref="origin/${{ github.base_ref }}"
+          elif [[ "${{ github.event_name }}" == "push" && "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]]; then
+            base_ref="${{ github.event.before }}"
+          else
+            base_ref="origin/main"
+          fi
+          echo "base_ref=${base_ref}" >> "$GITHUB_OUTPUT"
+          echo "clang-tidy diff base: ${base_ref}"
+
+      - name: Run clang-tidy
+        working-directory: .
+        run: |
+          ./scripts/clang_tidy.sh changed \
+            --build-dir cpp/build \
+            --base-ref "${{ steps.tidy-base.outputs.base_ref }}" \
+            --report cpp/build/clang-tidy-full.txt \
+            --clang-tidy clang-tidy-18
+
+      - name: Publish full clang-tidy report
+        if: always()
+        working-directory: .
+        run: |
+          if [[ -f cpp/build/clang-tidy-full.txt ]]; then
+            {
+              echo '## clang-tidy full report'
+              echo
+              echo 'Existing findings do not fail this job. The job fails only on warnings in added or changed lines.'
+              echo
+              echo '```'
+              cat cpp/build/clang-tidy-full.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload full clang-tidy report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clang-tidy-full-report
+          path: cpp/build/clang-tidy-full.txt
+          if-no-files-found: ignore
+
   windows-qt612:
     name: Windows Qt 6.12
     # Windows CI is paused while iterating on Linux; run manually or re-enable later.

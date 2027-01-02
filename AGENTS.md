@@ -79,7 +79,8 @@ These rules come from recurring review findings. Apply them on every UI, docs, a
 - **Reference / file spec:** match the Python reference and the format spec. Check golden vectors as described below. Do not edit `cpp/tests/golden/*.json` by hand.
 - **Memory / lifetime / threads:** disconnect before destroy. Do not keep raw pointers past the owner's lifetime (see coding conventions).
   - Open and use the serial port on the thread it lives on. `SerialTransport::movePortToThread()` can move it. Hand results to the GUI with queued signals.
-  - The sanitizer job and CodeQL C/C++ scan catch many lifetime bugs. Still destroy the owner while a control has focus, a menu is open, or a signal is in flight.
+  - The sanitizer job, CodeQL C/C++ scan, and clang-tidy baseline catch many lifetime bugs. Still destroy the owner while a control has focus, a menu is open, or a signal is in flight.
+  - Run `./scripts/clang_tidy.sh changed` after a Release configure/build, or `./scripts/clang_tidy.sh full` for the backlog report. CI job **Linux Qt 6.12 clang-tidy** fails only on findings in added or changed lines.
 - **Review fixes:** after a fix, re-check neighboring paths (chart menu and View menu, typing and refresh, pan and clamp).
 - **Save files / settings:** write through `QSaveFile` or a temp file, check every close, and never truncate the destination before the data is validated.
   - Keep settings backward compatible; corrupt values fall back to defaults.
@@ -157,7 +158,9 @@ compare numerical results within documented tolerances.
 
 See [`cpp/README.md`](cpp/README.md). Linux CI builds Release and, in a
 separate job, Debug with ASan + UBSan (`-DNANOVNA_ENABLE_SANITIZERS=ON`).
-CodeQL scans Python and, with a manual Qt 6.12 Release build, C/C++.
+A third Linux job runs the curated clang-tidy baseline from
+`.clang-tidy` against `compile_commands.json`. CodeQL scans Python and,
+with a manual Qt 6.12 Release build, C/C++.
 Reproduce the sanitizer suite locally with `./scripts/build.sh --sanitize`
 or, from `cpp/`:
 

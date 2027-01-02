@@ -152,6 +152,30 @@ so Markdown bold UI names and quoted messages in `docs/USER_GUIDE.md` and this
 README match strings in `cpp/src`. Run that check, and
 `python3 scripts/test_check_doc_names.py`, from the repository root.
 
+**Linux Qt 6.12 clang-tidy** reuses the Release Qt 6.12.1 configure, builds
+once so moc/autogen headers exist, and runs `clang-tidy-18` with the curated
+checks in `.clang-tidy`. The job fails only on findings in lines added or
+changed versus the pull-request base or the previous push. A full-repo
+report is written to the job summary and uploaded as
+`clang-tidy-full-report`; that backlog does not fail the job. Qt, PocketFFT,
+and `src/NanoVNASaver/` are outside the header filter.
+
+Local runs need `clang-tidy-18` and a compile database:
+
+```bash
+cmake -S cpp -B cpp/build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH=/path/to/Qt/6.12.1/gcc_64 \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build cpp/build
+./scripts/clang_tidy.sh changed
+./scripts/clang_tidy.sh full
+```
+
+`changed` is the default and compares against the merge base with
+`origin/main`. `full` prints every finding under `cpp/src` and `cpp/tests`
+and exits 0 unless `--fail-on-findings` is set.
+
 CodeQL also runs on pushes to `main`, on pull requests, and on the weekly
 schedule. Python keeps the default query suite. C/C++ uses
 `security-extended` and a manual Qt 6.12.1 Release build that matches the
