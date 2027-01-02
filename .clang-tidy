@@ -6,17 +6,18 @@
 # High-signal clang-tidy baseline. This is not a style guide: readability,
 # modernize, naming, and other restyling checks stay off. CI fails only on
 # findings in lines added or changed by the pull request or push.
+# cpp/tests/.clang-tidy disables the two checks that Qt Test macros make noisy.
 
 Checks: >
   -*,
   clang-analyzer-core.*,
-  -clang-analyzer-core.CallAndMessage,
   clang-analyzer-cplusplus.NewDelete,
   clang-analyzer-cplusplus.NewDeleteLeaks,
   clang-analyzer-cplusplus.Move,
   clang-analyzer-deadcode.*,
   bugprone-use-after-move,
   bugprone-dangling-handle,
+  bugprone-unchecked-optional-access,
   bugprone-integer-division,
   bugprone-suspicious-missing-comma,
   bugprone-suspicious-semicolon,
@@ -44,11 +45,11 @@ Checks: >
 
 # Why each group is enabled:
 # - clang-analyzer-core / NewDelete / Move / deadcode: null deref,
-#   use-after-free, leaks, moved-from use, and unread stores on teardown
-#   paths. CallAndMessage stays off: Qt Test QVERIFY() hides the null
-#   check from the analyzer and produced only test noise.
-# - bugprone-use-after-move / dangling-handle: stale values after a move
-#   and QStringView / string_view handle lifetime.
+#   calling a method on null, use-after-free, leaks, moved-from use,
+#   and unread stores on teardown paths.
+# - bugprone-use-after-move / dangling-handle / unchecked-optional-access:
+#   stale values after a move, QStringView / string_view lifetime, and
+#   missing optional checks in production code.
 # - bugprone-integer-division and the suspicious-* / copy-paste checks:
 #   truncated averages, duplicated branches, swapped args, and other
 #   mistakes the compiler does not flag.
@@ -58,18 +59,22 @@ Checks: >
 #   unset locals and members. Both were quiet on this tree.
 #
 # Dropped after the first full run:
-# - bugprone-unchecked-optional-access: 86 of 87 hits were tests that
-#   already QVERIFY(optional) before operator*.
 # - bugprone-narrowing-conversions: duplicates -Wconversion -Werror.
-# - bugprone-misplaced-widening-cast: every hit was a guarded
-#   non-negative index cast to size_t.
+# - bugprone-misplaced-widening-cast: mostly guarded index casts; two
+#   hits widen datapoints_+extra and points_*segments_ after int math.
 # - concurrency-mt-unsafe: every hit was setlocale() in single-threaded
 #   tests.
+#
+# CallAndMessage and unchecked-optional-access stay on here and are
+# turned off only in cpp/tests/.clang-tidy, where QVERIFY() hides the
+# preceding null / optional check from the analyzer.
 
 WarningsAsErrors: ''
 HeaderFilterRegex: '(^|.*/)cpp/(src|tests)/'
 SystemHeaders: false
 FormatStyle: none
 CheckOptions:
-  bugprone-unused-return-value.CheckedFunctions: '::std::async;::std::launder;::std::remove;::std::remove_if;::std::unique;::std::empty;::std::filesystem::exists;::QFile::open;::QSaveFile::open;::QSaveFile::commit;::QIODevice::open'
+  # clang-tidy 18 defaults, plus the Qt open/commit names. The option
+  # replaces the default list, so unique_ptr::release stays included.
+  bugprone-unused-return-value.CheckedFunctions: '::std::async;::std::launder;::std::remove;::std::remove_if;::std::unique;::std::unique_ptr::release;::std::basic_string::empty;::std::vector::empty;::std::back_inserter;::std::distance;::std::find;::std::find_if;::std::inserter;::std::lower_bound;::std::make_pair;::std::map::count;::std::map::find;::std::map::lower_bound;::std::multimap::equal_range;::std::multimap::upper_bound;::std::set::count;::std::set::find;::std::setfill;::std::setprecision;::std::setw;::std::upper_bound;::std::vector::at;::bsearch;::ferror;::feof;::isalnum;::isalpha;::isblank;::iscntrl;::isdigit;::isgraph;::islower;::isprint;::ispunct;::isspace;::isupper;::iswalnum;::iswprint;::iswspace;::isxdigit;::memchr;::memcmp;::strcmp;::strcoll;::strncmp;::strpbrk;::strrchr;::strspn;::strstr;::wcscmp;::access;::bind;::connect;::difftime;::dlsym;::fnmatch;::getaddrinfo;::getopt;::htonl;::htons;::iconv_open;::inet_addr;::isascii;::isatty;::mmap;::newlocale;::openat;::pathconf;::pthread_equal;::pthread_getspecific;::pthread_mutex_trylock;::readdir;::readlink;::recvmsg;::regexec;::scandir;::semget;::setjmp;::shm_open;::shmget;::sigismember;::strcasecmp;::strsignal;::ttyname;::QFile::open;::QSaveFile::open;::QSaveFile::commit;::QIODevice::open'
   bugprone-dangling-handle.HandleClasses: 'std::basic_string_view;std::experimental::basic_string_view;QStringView'

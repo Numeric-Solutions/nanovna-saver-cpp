@@ -30,6 +30,7 @@ report_path=""
 clang_tidy_bin="${CLANG_TIDY:-}"
 jobs="${CLANG_TIDY_JOBS:-}"
 required_major="${CLANG_TIDY_REQUIRED_MAJOR:-18}"
+file_timeout="${CLANG_TIDY_FILE_TIMEOUT:-600}"
 
 usage() {
     cat <<'EOF'
@@ -40,6 +41,8 @@ Run the curated clang-tidy baseline on cpp/src and cpp/tests.
 Modes:
   changed   Fail on findings in lines added or changed versus the merge
             base with origin/main (default). Existing backlog is ignored.
+            Local mode diffs the working tree against that merge base and
+            treats untracked cpp/src and cpp/tests sources as fully changed.
   full      Print every finding in our C++ sources. Does not fail unless
             --fail-on-findings is set.
 
@@ -51,9 +54,15 @@ Options:
   --report PATH        Write the full-repo report to PATH
   --clang-tidy PATH    clang-tidy binary (default: clang-tidy-18, then
                        clang-tidy)
-  --jobs N             Parallel clang-tidy jobs
+  --jobs N             Parallel clang-tidy jobs (default: nproc)
   --fail-on-findings   In full mode, exit 1 when any finding is reported
   -h, --help           Show this help
+
+Each file is limited to CLANG_TIDY_FILE_TIMEOUT seconds (default: 600).
+
+A header change is analyzed only when a translation unit in
+compile_commands.json includes that header. A changed .cpp that is missing
+from the compile database is reported as a warning.
 
 The compile database must come from a configured CMake build, for example:
 
@@ -159,11 +168,13 @@ if [[ -z "${report_path}" ]]; then
     report_path="${build_dir}/clang-tidy-full.txt"
 fi
 
+# Drop a stale local report so a failed run cannot look current.
+rm -f "${report_path}"
+
 python3 - "${repo_root}" "${compile_commands}" "${clang_tidy_bin}" "${jobs}" \
     "${mode}" "${base_ref}" "${report_path}" "${fail_on_findings}" \
-    "${gcc_install_dir}" <<'PY'
+    "${gcc_install_dir}" "${file_timeout}" <<'PY'
 import json
-import os
 import re
 import subprocess
 import sys
@@ -180,12 +191,15 @@ base_ref = sys.argv[6]
 report_path = Path(sys.argv[7])
 fail_on_findings = sys.argv[8] == "1"
 gcc_install_dir = sys.argv[9] if len(sys.argv) > 9 else ""
+file_timeout = max(1, int(sys.argv[10])) if len(sys.argv) > 10 else 600
 
 FINDING_RE = re.compile(
     r"^(?P<file>.*?):(?P<line>\d+):(?P<col>\d+): "
     r"(?P<severity>warning|error): (?P<message>.*) \[(?P<check>[^\]]+)\]\s*$"
 )
+HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 SOURCE_SUFFIXES = {".cpp", ".cc", ".cxx", ".hpp", ".h", ".hh"}
+IMPL_SUFFIXES = {".cpp", ".cc", ".cxx"}
 
 
 def is_our_source(path: Path) -> bool:
@@ -217,7 +231,7 @@ def load_translation_units() -> list[Path]:
         if not raw.is_absolute():
             raw = Path(entry.get("directory", compile_commands.parent)) / raw
         path = raw.resolve()
-        if path.suffix not in {".cpp", ".cc", ".cxx"}:
+        if path.suffix not in IMPL_SUFFIXES:
             continue
         if not is_our_source(path):
             continue
@@ -231,7 +245,7 @@ def load_translation_units() -> list[Path]:
     return units
 
 
-def run_tidy(path: Path) -> str:
+def run_tidy(path: Path) -> tuple[Path, int, str]:
     cmd = [
         clang_tidy,
         "-p",
@@ -242,19 +256,19 @@ def run_tidy(path: Path) -> str:
     if gcc_install_dir:
         cmd.append(f"--extra-arg=--gcc-install-dir={gcc_install_dir}")
     cmd.append(str(path))
-    proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True)
-    output = (proc.stdout or "") + (proc.stderr or "")
-    failed_parse = (
-        "Error while processing" in output
-        or "error: unknown key" in output
-        or "clang-diagnostic-error" in output
-        or ("error:" in output and not FINDING_RE.search(output))
-    )
-    if proc.returncode not in (0, 1) or failed_parse:
-        raise SystemExit(
-            f"scripts/clang_tidy.sh: clang-tidy failed on {path} (exit {proc.returncode}):\n{output}"
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            timeout=file_timeout,
         )
-    return output
+    except subprocess.TimeoutExpired as exc:
+        output = ((exc.stdout or "") + (exc.stderr or "")).strip()
+        return path, 124, f"timed out after {file_timeout}s\n{output}"
+    output = (proc.stdout or "") + (proc.stderr or "")
+    return path, proc.returncode, output
 
 
 def parse_findings(text: str) -> list[dict]:
@@ -312,60 +326,128 @@ def git_output(args: list[str]) -> str:
     return proc.stdout
 
 
-def merge_base(ref: str) -> str:
-    git_output(["rev-parse", "--verify", ref])
-    return git_output(["merge-base", "HEAD", ref]).strip()
-
-
-def changed_lines(base: str) -> dict[str, set[int]]:
-    diff = git_output(
-        ["diff", "-U0", "--no-color", f"{base}...HEAD", "--", "cpp/src", "cpp/tests"]
+def git_ok(args: list[str]) -> bool:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
     )
-    # Unstaged / uncommitted edits also count so a local inject is visible.
-    diff += git_output(["diff", "-U0", "--no-color", "HEAD", "--", "cpp/src", "cpp/tests"])
+    return proc.returncode == 0
+
+
+def resolve_base_ref(ref: str) -> str:
+    if git_ok(["cat-file", "-e", f"{ref}^{{commit}}"]):
+        return ref
+    if git_ok(["cat-file", "-e", "HEAD^1^{commit}"]):
+        print(
+            f"scripts/clang_tidy.sh: base {ref} is missing; falling back to HEAD^1",
+            flush=True,
+        )
+        return "HEAD^1"
+    raise SystemExit(f"scripts/clang_tidy.sh: base {ref} is not a valid commit")
+
+
+def merge_base(ref: str) -> str:
+    resolved = resolve_base_ref(ref)
+    return git_output(["merge-base", "HEAD", resolved]).strip()
+
+
+def parse_diff(diff: str) -> dict[str, set[int]]:
     changed: dict[str, set[int]] = defaultdict(set)
     current = None
-    new_line = 0
     for line in diff.splitlines():
-        if line.startswith("+++ b/"):
-            current = line[6:]
-            continue
-        if line.startswith("@@"):
-            match = re.search(r"\+(\d+)(?:,(\d+))?", line)
-            if not match:
+        if line.startswith("+++ "):
+            path = line[4:]
+            if path == "/dev/null":
                 current = None
-                continue
-            new_line = int(match.group(1))
+            elif path.startswith("b/"):
+                current = path[2:]
+            else:
+                current = path
             continue
-        if current is None:
+        if not line.startswith("@@") or current is None:
             continue
-        if line.startswith("+") and not line.startswith("+++"):
-            changed[current].add(new_line)
-            new_line += 1
-        elif line.startswith("-") and not line.startswith("---"):
+        match = HUNK_RE.match(line)
+        if not match:
             continue
-        else:
-            new_line += 1
+        start = int(match.group(1))
+        count = int(match.group(2)) if match.group(2) is not None else 1
+        if count > 0:
+            changed[current].update(range(start, start + count))
     return changed
 
 
-def write_report(findings: list[dict], units: list[Path], version: str) -> str:
+def add_untracked(changed: dict[str, set[int]]) -> None:
+    listing = git_output(
+        ["ls-files", "--others", "--exclude-standard", "--", "cpp/src", "cpp/tests"]
+    )
+    for rel in listing.splitlines():
+        path = repo_root / rel
+        if not path.is_file() or path.suffix not in SOURCE_SUFFIXES:
+            continue
+        text = path.read_text(errors="replace")
+        line_count = len(text.splitlines())
+        if text and not text.endswith("\n"):
+            line_count = max(line_count, 1)
+        if line_count:
+            changed[rel].update(range(1, line_count + 1))
+
+
+def changed_lines(base: str) -> dict[str, set[int]]:
+    # One working-tree diff against the merge base keeps line numbers aligned
+    # with clang-tidy, including uncommitted local edits.
+    diff = git_output(
+        [
+            "diff",
+            "-U0",
+            "--no-ext-diff",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            base,
+            "--",
+            "cpp/src",
+            "cpp/tests",
+        ]
+    )
+    changed = parse_diff(diff)
+    add_untracked(changed)
+    return changed
+
+
+def write_report(
+    findings: list[dict],
+    units: list[Path],
+    version: str,
+    failures: list[tuple[str, int, str]],
+    warnings: list[str],
+) -> str:
     counts = Counter(item["check"] for item in findings)
     lines = [
         "NanoVNA-Saver clang-tidy full report",
         version.strip(),
         f"translation units: {len(units)}",
         f"findings: {len(findings)}",
-        "",
-        "Counts per check:",
     ]
+    if failures:
+        lines.append("INCOMPLETE: clang-tidy failed on one or more files")
+    lines.extend(["", "Counts per check:"])
     if counts:
         for check, count in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0])):
             lines.append(f"  {count:5d}  {check}")
     else:
         lines.append("  (none)")
-    lines.append("")
-    lines.append("Findings:")
+    if warnings:
+        lines.extend(["", "Warnings:"])
+        lines.extend(f"  {item}" for item in warnings)
+    if failures:
+        lines.extend(["", "Failures:"])
+        for rel, code, output in failures:
+            lines.append(f"  {rel}: exit {code}")
+            for raw in output.strip().splitlines()[:20]:
+                lines.append(f"    {raw}")
+    lines.extend(["", "Findings:"])
     if findings:
         for item in findings:
             lines.append(
@@ -381,38 +463,69 @@ def write_report(findings: list[dict], units: list[Path], version: str) -> str:
 
 
 units = load_translation_units()
+unit_rels = {str(path.relative_to(repo_root)) for path in units}
 version = subprocess.check_output([clang_tidy, "--version"], text=True)
 print(f"clang-tidy: {clang_tidy}")
 print(version.strip())
 print(f"compile_commands: {compile_commands}")
 print(f"translation units: {len(units)}")
 print(f"jobs: {jobs}")
+print(f"per-file timeout: {file_timeout}s")
+
+changed = {}
+base = ""
+warnings: list[str] = []
+if mode == "changed":
+    base = merge_base(base_ref)
+    changed = changed_lines(base)
+    print(f"changed-mode merge base: {base} ({base_ref})")
+    print(f"changed files: {len(changed)}")
+    for rel in sorted(changed):
+        path = repo_root / rel
+        if path.suffix in IMPL_SUFFIXES and rel not in unit_rels:
+            warning = (
+                f"changed file {rel} is missing from compile_commands.json "
+                "and was not analyzed"
+            )
+            warnings.append(warning)
+            print(f"warning: {warning}")
+    if any(Path(rel).suffix in {".h", ".hh", ".hpp"} for rel in changed):
+        print(
+            "note: a changed header is analyzed only when a compile_commands.json "
+            "translation unit includes it"
+        )
+    if not changed:
+        print("no changed C++ lines; running the backlog report only")
 
 outputs = []
+failures: list[tuple[str, int, str]] = []
 with ThreadPoolExecutor(max_workers=jobs) as pool:
     futures = {pool.submit(run_tidy, path): path for path in units}
     done = 0
     for future in as_completed(futures):
-        path = futures[future]
-        outputs.append(future.result())
+        path, code, output = future.result()
+        rel = str(path.relative_to(repo_root))
+        if code != 0:
+            failures.append((rel, code, output))
+        else:
+            outputs.append(output)
         done += 1
         if done == 1 or done == len(units) or done % 10 == 0:
-            print(f"analyzed {done}/{len(units)}: {path.relative_to(repo_root)}", flush=True)
+            print(f"analyzed {done}/{len(units)}: {rel}", flush=True)
 
 findings = parse_findings("\n".join(outputs))
-report = write_report(findings, units, version)
+report = write_report(findings, units, version, failures, warnings)
 print(f"full report: {report_path}")
 print(report, end="")
+
+if failures:
+    print("INCOMPLETE: clang-tidy failed on one or more files")
+    raise SystemExit(1)
 
 if mode == "full":
     if fail_on_findings and findings:
         raise SystemExit(1)
     raise SystemExit(0)
-
-base = merge_base(base_ref)
-changed = changed_lines(base)
-print(f"changed-mode merge base: {base} ({base_ref})")
-print(f"changed files: {len(changed)}")
 
 changed_findings = [
     item

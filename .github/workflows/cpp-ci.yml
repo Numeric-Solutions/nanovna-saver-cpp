@@ -156,6 +156,7 @@ jobs:
   linux-qt612-clang-tidy:
     name: Linux Qt 6.12 clang-tidy
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: cpp
@@ -221,42 +222,74 @@ jobs:
       - name: Resolve clang-tidy diff base
         id: tidy-base
         working-directory: .
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           clang-tidy-18 --version
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            base_ref="origin/${{ github.base_ref }}"
-          elif [[ "${{ github.event_name }}" == "push" && "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]]; then
-            base_ref="${{ github.event.before }}"
+          fallback_head_parent() {
+            if git cat-file -e "HEAD^1^{commit}" 2>/dev/null; then
+              printf '%s\n' "HEAD^1"
+            else
+              printf '%s\n' "HEAD"
+            fi
+          }
+          if [[ "${EVENT_NAME}" == "pull_request" ]]; then
+            base_ref="origin/${BASE_REF}"
+            if ! git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
+              echo "::warning::clang-tidy base ${base_ref} is missing; falling back to HEAD^1"
+              base_ref="$(fallback_head_parent)"
+            fi
+          elif [[ "${EVENT_NAME}" == "push" ]]; then
+            if [[ -z "${PUSH_BEFORE}" || "${PUSH_BEFORE}" == "0000000000000000000000000000000000000000" ]]; then
+              echo "::warning::push base SHA is missing or all zeros; falling back to HEAD^1"
+              base_ref="$(fallback_head_parent)"
+            elif ! git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+              echo "::warning::push base ${PUSH_BEFORE} is not in this clone; falling back to HEAD^1"
+              base_ref="$(fallback_head_parent)"
+            else
+              base_ref="${PUSH_BEFORE}"
+            fi
           else
             base_ref="origin/main"
+            if ! git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
+              echo "::warning::clang-tidy base ${base_ref} is missing; falling back to HEAD^1"
+              base_ref="$(fallback_head_parent)"
+            fi
           fi
           echo "base_ref=${base_ref}" >> "$GITHUB_OUTPUT"
           echo "clang-tidy diff base: ${base_ref}"
 
       - name: Run clang-tidy
         working-directory: .
+        env:
+          CLANG_TIDY_BASE_REF: ${{ steps.tidy-base.outputs.base_ref }}
         run: |
           ./scripts/clang_tidy.sh changed \
             --build-dir cpp/build \
-            --base-ref "${{ steps.tidy-base.outputs.base_ref }}" \
+            --base-ref "${CLANG_TIDY_BASE_REF}" \
             --report cpp/build/clang-tidy-full.txt \
-            --clang-tidy clang-tidy-18
+            --clang-tidy clang-tidy-18 \
+            --jobs "$(nproc)"
 
       - name: Publish full clang-tidy report
         if: always()
         working-directory: .
         run: |
-          if [[ -f cpp/build/clang-tidy-full.txt ]]; then
-            {
-              echo '## clang-tidy full report'
-              echo
+          {
+            echo '## clang-tidy full report'
+            echo
+            if [[ -f cpp/build/clang-tidy-full.txt ]]; then
               echo 'Existing findings do not fail this job. The job fails only on warnings in added or changed lines.'
               echo
               echo '```'
               cat cpp/build/clang-tidy-full.txt
               echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+            else
+              echo 'No clang-tidy report was written. The analysis did not finish, so this job has no backlog listing.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload full clang-tidy report
         if: always()
@@ -264,7 +297,7 @@ jobs:
         with:
           name: clang-tidy-full-report
           path: cpp/build/clang-tidy-full.txt
-          if-no-files-found: ignore
+          if-no-files-found: warn
 
   windows-qt612:
     name: Windows Qt 6.12

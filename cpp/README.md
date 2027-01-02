@@ -154,11 +154,16 @@ README match strings in `cpp/src`. Run that check, and
 
 **Linux Qt 6.12 clang-tidy** reuses the Release Qt 6.12.1 configure, builds
 once so moc/autogen headers exist, and runs `clang-tidy-18` with the curated
-checks in `.clang-tidy`. The job fails only on findings in lines added or
-changed versus the pull-request base or the previous push. A full-repo
-report is written to the job summary and uploaded as
-`clang-tidy-full-report`; that backlog does not fail the job. Qt, PocketFFT,
-and `src/NanoVNASaver/` are outside the header filter.
+checks in `.clang-tidy`. `cpp/tests/.clang-tidy` inherits that baseline and
+turns off `clang-analyzer-core.CallAndMessage` and
+`bugprone-unchecked-optional-access`, which Qt Test `QVERIFY` macros make
+noisy. The job fails only on findings in lines added or changed versus the
+pull-request base or the previous push. A full-repo report is written to the
+job summary and uploaded as `clang-tidy-full-report`; that backlog does not
+fail the job. Qt, PocketFFT, and `src/NanoVNASaver/` are outside the header
+filter. A changed header is analyzed only when a `compile_commands.json`
+translation unit includes it. A changed `.cpp` missing from that database is
+reported as a warning.
 
 Local runs need `clang-tidy-18` and a compile database:
 
@@ -172,9 +177,11 @@ cmake --build cpp/build
 ./scripts/clang_tidy.sh full
 ```
 
-`changed` is the default and compares against the merge base with
-`origin/main`. `full` prints every finding under `cpp/src` and `cpp/tests`
-and exits 0 unless `--fail-on-findings` is set.
+`changed` is the default and diffs the working tree against the merge base
+with `origin/main`, including uncommitted and untracked `cpp/src` and
+`cpp/tests` sources. `full` prints every finding under `cpp/src` and
+`cpp/tests` and exits 0 unless `--fail-on-findings` is set. A nonzero
+`clang-tidy` exit fails the run and marks the report `INCOMPLETE`.
 
 CodeQL also runs on pushes to `main`, on pull requests, and on the weekly
 schedule. Python keeps the default query suite. C/C++ uses
