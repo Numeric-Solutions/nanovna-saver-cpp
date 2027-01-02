@@ -1,0 +1,11 @@
+# NanoVNA-Saver C++ / Qt 6 port
+# Copyright (C) 2019, 2020 Rune B. Broberg
+# Copyright (C) 2020ff NanoVNA-Saver Authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Qt Test QVERIFY() / QVERIFY2() abort on failure, but the analyzer and
+# the optional checker do not treat those macros as guards. Keep the
+# parent baseline and drop only those two noisy checks in tests.
+
+InheritParentConfig: true
+Checks: '-clang-analyzer-core.CallAndMessage,-bugprone-unchecked-optional-access'
